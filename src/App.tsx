@@ -31,6 +31,8 @@ import { EdgeSurface } from "./components/EdgeSurface";
 import { ShelfTypeIcon } from "./components/ShelfTypeIcon";
 import { WifiPanel } from "./components/WifiPanel";
 import { BluetoothPanel } from "./components/BluetoothPanel";
+import { TopBarLeft } from "./components/TopBarLeft";
+import { TopBarRight } from "./components/TopBarRight";
 import {
 	Cpu,
 	MemoryStick,
@@ -493,6 +495,12 @@ function App() {
 	}, []);
 
 	const [time, setTime] = useState("");
+	const [dateStr, setDateStr] = useState("");
+	const [topBarPopupActive, setTopBarPopupActive] = useState(false);
+	const handleTopBarPopupChange = useCallback((active: boolean) => {
+		setTopBarPopupActive(active);
+		invoke("set_menu_open", { open: active, rect: null }).catch(() => {});
+	}, []);
 	const [isHovered, setIsHovered] = useState(false);
 	// Expanded into a panel by a click. Hover alone only peeks.
 	const [isOpen, setIsOpen] = useState(false);
@@ -728,21 +736,15 @@ function App() {
 
 	useEffect(() => {
 		const updateRect = () => {
-			if (bloomRef.current && windowLabel === "main") {
-				// Activity bubbles sit beside the pill and must stay clickable too.
-				const rects = [bloomRef.current, musicBubbleRef.current, shelfBubbleRef.current]
-					.filter((el): el is NonNullable<typeof el> => el !== null)
-					.map((el) => el.getBoundingClientRect());
-				const left = Math.min(...rects.map((r) => r.left));
-				const top = Math.min(...rects.map((r) => r.top));
-				const right = Math.max(...rects.map((r) => r.right));
-				const bottom = Math.max(...rects.map((r) => r.bottom));
+			if (windowLabel === "main") {
+				const isExpandedOrOpen = isOpen || topBarPopupActive || isHovered;
+				const panelHeight = isExpandedOrOpen ? 420 : 36;
 				invoke("update_notch_rect", {
 					rect: {
-						x: Math.round(left),
-						y: Math.round(top),
-						width: Math.round(right - left),
-						height: Math.round(bottom - top)
+						x: 0,
+						y: 0,
+						width: Math.round(window.innerWidth || 1920),
+						height: panelHeight
 					}
 				}).catch(() => {});
 			}
@@ -751,14 +753,11 @@ function App() {
 
 		updateRect();
 		window.addEventListener("resize", updateRect);
-		const observer = new ResizeObserver(updateRect);
-		if (bloomRef.current) observer.observe(bloomRef.current);
 
 		return () => {
 			window.removeEventListener("resize", updateRect);
-			observer.disconnect();
 		};
-	}, [isExpanded, isHidden, windowLabel, scale]);
+	}, [isOpen, isHovered, topBarPopupActive, isExpanded, isHidden, windowLabel, scale]);
 
 	useEffect(() => {
 		if (!windowLabel) return;
@@ -1990,7 +1989,7 @@ function App() {
 		}
 	}, [collapsedMode, bloomMode, isOpen]);
 
-	// Update time
+	// Update time and date
 	useEffect(() => {
 		const updateTime = () => {
 			const now = new Date();
@@ -1999,6 +1998,13 @@ function App() {
 					hour: "2-digit",
 					minute: "2-digit",
 					hour12: !timeFormat24h
+				})
+			);
+			setDateStr(
+				now.toLocaleDateString([], {
+					weekday: "short",
+					day: "numeric",
+					month: "short"
 				})
 			);
 		};
@@ -2511,7 +2517,8 @@ function App() {
 	const showMusicOnStatusHover =
 		!isOpen && isHovered && bloomMode === "status" && settingsMusicModeEnabled &&
 		mediaInfo.has_media && (!musicActivityVisible || !settingsMusicCompactNotch);
-	const showCompactMusicIcons = isMusicMode || showMusicOnStatusHover;
+	const showCompactMusicIcons =
+		isMusicMode || showMusicOnStatusHover || (mediaInfo.has_media && settingsMusicModeEnabled);
 
 	// The 24-hour clock is ~16px narrower than the 12-hour one.
 	const clock24hTrim = timeFormat24h ? 16 : 0;
@@ -2608,6 +2615,74 @@ function App() {
 				)}
 			</AnimatePresence>
 
+			{/* Unified Solid Top Bar */}
+			<div className="unified-topbar">
+				<TopBarLeft onMenuOpenChange={handleTopBarPopupChange} />
+
+				<div
+					className="topbar-section topbar-center"
+					onClick={(e) => {
+						e.stopPropagation();
+						if (!isOpen || bloomMode !== "calendar") {
+							setBloomMode("calendar");
+							setIsOpen(true);
+						} else {
+							setIsOpen(false);
+						}
+					}}
+					onWheel={() => {
+						if (!mediaInfo.has_media) return;
+						if (bloomMode === "calendar") {
+							setBloomMode("music");
+							setIsOpen(true);
+						} else if (bloomMode === "music") {
+							setBloomMode("calendar");
+							setIsOpen(true);
+						}
+					}}
+				>
+					<div className="topbar-center-clock">
+						<span className="topbar-time-text">{time}</span>
+						{dateStr && <span className="topbar-date-text">• {dateStr}</span>}
+					</div>
+
+					{mediaInfo.has_media && (
+						<div
+							className="topbar-media-badge"
+							onClick={(e) => {
+								e.stopPropagation();
+								if (!isOpen || bloomMode !== "music") {
+									setBloomMode("music");
+									setIsOpen(true);
+								} else {
+									setIsOpen(false);
+								}
+							}}
+							title={`${mediaInfo.title || "Playing"} - ${mediaInfo.artist || ""}`}
+						>
+							<MusicNoteIcon size={12} />
+							<span className="topbar-media-title">
+								{mediaInfo.title || "Media Playing"}
+							</span>
+						</div>
+					)}
+				</div>
+
+				<TopBarRight
+					batteryLevel={batteryLevel}
+					isCharging={isCharging}
+					onWifiClick={() => {
+						if (!isOpen || bloomMode !== "wifi") {
+							setBloomMode("wifi");
+							setIsOpen(true);
+						} else {
+							setIsOpen(false);
+						}
+					}}
+					onActivePopupChange={handleTopBarPopupChange}
+				/>
+			</div>
+
 			<div
 				style={{
 					zoom: scale,
@@ -2636,7 +2711,7 @@ function App() {
 						opacity: 0
 					}}
 					animate={{
-						y: !isReady ? 250 : isVisible ? (isHidden ? -100 : 0) : -150,
+						y: !isReady ? 250 : isOpen ? 38 : isVisible ? (isHidden ? -100 : 0) : -150,
 						width: !isReady
 							? 34
 							: isExpanded && isVisible && !isHidden
@@ -2645,7 +2720,7 @@ function App() {
 									? 39.1
 									: 30.6,
 						height: !isReady ? 34 : getDynamicHeight(),
-						opacity: isVisible ? 1 : 0,
+						opacity: isOpen && isVisible && !isHidden ? 1 : 0,
 						scaleX: 1,
 						scaleY: 1,
 						borderTopLeftRadius: isImpacted ? 0 : 18,
@@ -2653,7 +2728,7 @@ function App() {
 						borderBottomLeftRadius: isCalendarMode ? 28 : 18,
 						borderBottomRightRadius: isCalendarMode ? 28 : 18,
 						filter: isVisible ? "blur(0px)" : "blur(8px)",
-						pointerEvents: isVisible ? "auto" : "none"
+						pointerEvents: isOpen && isVisible ? "auto" : "none"
 					}}
 					onClick={(e) => {
 						e.stopPropagation();

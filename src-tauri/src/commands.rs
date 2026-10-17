@@ -4200,3 +4200,254 @@ pub async fn activate_tray_icon(tray_id: String) -> Result<(), String> {
         .await
         .map_err(|e| e.to_string())?
 }
+
+#[tauri::command]
+pub async fn open_control_panel() -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(|| unsafe {
+        use windows::Win32::UI::Shell::ShellExecuteW;
+        use windows::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
+        let result = ShellExecuteW(
+            None,
+            windows::core::w!("open"),
+            windows::core::w!("control.exe"),
+            windows::core::PCWSTR::null(),
+            windows::core::PCWSTR::null(),
+            SW_SHOWNORMAL,
+        );
+        if result.0 as usize <= 32 {
+            Err("Could not open Control Panel".into())
+        } else {
+            Ok(())
+        }
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+pub async fn open_this_pc() -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(|| unsafe {
+        use windows::Win32::UI::Shell::ShellExecuteW;
+        use windows::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
+        let result = ShellExecuteW(
+            None,
+            windows::core::w!("open"),
+            windows::core::w!("explorer.exe"),
+            windows::core::w!("shell:MyComputerFolder"),
+            windows::core::PCWSTR::null(),
+            SW_SHOWNORMAL,
+        );
+        if result.0 as usize <= 32 {
+            Err("Could not open This PC".into())
+        } else {
+            Ok(())
+        }
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+pub async fn open_shell_folder(folder: String) -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(move || unsafe {
+        use windows::Win32::UI::Shell::ShellExecuteW;
+        use windows::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
+        let shell_arg = match folder.as_str() {
+            "users" => windows::core::w!("shell:UsersFilesFolder"),
+            "downloads" => windows::core::w!("shell:Downloads"),
+            "documents" => windows::core::w!("shell:Personal"),
+            _ => windows::core::w!("shell:MyComputerFolder"),
+        };
+        let result = ShellExecuteW(
+            None,
+            windows::core::w!("open"),
+            windows::core::w!("explorer.exe"),
+            shell_arg,
+            windows::core::PCWSTR::null(),
+            SW_SHOWNORMAL,
+        );
+        if result.0 as usize <= 32 {
+            Err(format!("Could not open folder: {}", folder))
+        } else {
+            Ok(())
+        }
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+pub async fn system_power_action(action: String) -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(move || unsafe {
+        match action.as_str() {
+            "sleep" => {
+                use windows::Win32::UI::Shell::ShellExecuteW;
+                use windows::Win32::UI::WindowsAndMessaging::SW_HIDE;
+                let _ = ShellExecuteW(
+                    None,
+                    windows::core::w!("open"),
+                    windows::core::w!("rundll32.exe"),
+                    windows::core::w!("powrprof.dll,SetSuspendState 0,1,0"),
+                    windows::core::PCWSTR::null(),
+                    SW_HIDE,
+                );
+                Ok(())
+            }
+            "restart" => {
+                let _ = std::process::Command::new("shutdown.exe")
+                    .args(["/r", "/t", "0"])
+                    .spawn();
+                Ok(())
+            }
+            "poweroff" => {
+                let _ = std::process::Command::new("shutdown.exe")
+                    .args(["/s", "/t", "0"])
+                    .spawn();
+                Ok(())
+            }
+            _ => Err("Unknown power action".into()),
+        }
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+pub async fn switch_virtual_desktop(direction: i32) -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(move || unsafe {
+        use windows::Win32::UI::Input::KeyboardAndMouse::{
+            SendInput, INPUT, INPUT_0, KEYBDINPUT, KEYEVENTF_KEYUP, VIRTUAL_KEY, VK_CONTROL,
+            VK_LEFT, VK_LWIN, VK_RIGHT,
+        };
+
+        let target_arrow = if direction < 0 { VK_LEFT } else { VK_RIGHT };
+        let count = direction.abs().max(1);
+
+        for _ in 0..count {
+            let press = |vk: VIRTUAL_KEY, up: bool| INPUT {
+                r#type: windows::Win32::UI::Input::KeyboardAndMouse::INPUT_KEYBOARD,
+                Anonymous: INPUT_0 {
+                    ki: KEYBDINPUT {
+                        wVk: vk,
+                        wScan: 0,
+                        dwFlags: if up { KEYEVENTF_KEYUP } else { Default::default() },
+                        time: 0,
+                        dwExtraInfo: 0,
+                    },
+                },
+            };
+
+            let inputs = [
+                press(VK_LWIN, false),
+                press(VK_CONTROL, false),
+                press(target_arrow, false),
+                press(target_arrow, true),
+                press(VK_CONTROL, true),
+                press(VK_LWIN, true),
+            ];
+
+            SendInput(&inputs, std::mem::size_of::<INPUT>() as i32);
+            std::thread::sleep(std::time::Duration::from_millis(60));
+        }
+        Ok(())
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+#[derive(serde::Serialize, serde::Deserialize, Clone, Debug)]
+pub struct PowerPreset {
+    pub guid: String,
+    pub name: String,
+    pub is_active: bool,
+}
+
+#[tauri::command]
+pub async fn get_power_presets() -> Result<Vec<PowerPreset>, String> {
+    tauri::async_runtime::spawn_blocking(|| {
+        let output = std::process::Command::new("powercfg.exe")
+            .arg("/list")
+            .output()
+            .map_err(|e| e.to_string())?;
+
+        let text = String::from_utf8_lossy(&output.stdout);
+        let mut list = Vec::new();
+
+        for line in text.lines() {
+            if let Some(idx) = line.find("GUID:") {
+                let rest = line[idx + 5..].trim();
+                let parts: Vec<&str> = rest.split_whitespace().collect();
+                if let Some(guid) = parts.first() {
+                    let is_active = line.contains('*');
+                    let name = if let (Some(s), Some(e)) = (line.find('('), line.find(')')) {
+                        if s < e {
+                            line[s + 1..e].trim().to_string()
+                        } else {
+                            "Power Scheme".to_string()
+                        }
+                    } else {
+                        "Power Scheme".to_string()
+                    };
+                    list.push(PowerPreset {
+                        guid: guid.to_string(),
+                        name,
+                        is_active,
+                    });
+                }
+            }
+        }
+        Ok(list)
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+pub async fn set_power_preset(guid: String) -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let _ = std::process::Command::new("powercfg.exe")
+            .args(["/setactive", &guid])
+            .output();
+        Ok(())
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+pub async fn get_foreground_app_name() -> Result<String, String> {
+    tauri::async_runtime::spawn_blocking(|| unsafe {
+        use windows::Win32::UI::WindowsAndMessaging::{
+            GetForegroundWindow, GetWindowTextW, GetWindowThreadProcessId,
+        };
+        let hwnd = GetForegroundWindow();
+        if hwnd.0.is_null() {
+            return Ok("Desktop".into());
+        }
+
+        let mut text = [0u16; 512];
+        let len = GetWindowTextW(hwnd, &mut text);
+        let title = if len > 0 {
+            String::from_utf16_lossy(&text[..len as usize])
+        } else {
+            String::new()
+        };
+
+        let mut pid = 0u32;
+        GetWindowThreadProcessId(hwnd, Some(&mut pid));
+        if let Some(path) = crate::commands::process_image_path(pid) {
+            let app_name = crate::commands::app_display_name(&path, Some(hwnd));
+            if !app_name.is_empty() {
+                return Ok(app_name);
+            }
+        }
+
+        if !title.is_empty() {
+            Ok(title)
+        } else {
+            Ok("Desktop".into())
+        }
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}

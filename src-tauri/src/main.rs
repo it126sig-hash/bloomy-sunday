@@ -209,7 +209,15 @@ fn main() {
             bluetooth::bluetooth_discovery,
             bluetooth::bluetooth_pair,
             bluetooth::bluetooth_pairing_respond,
-            bluetooth::bluetooth_unpair
+            bluetooth::bluetooth_unpair,
+            open_control_panel,
+            open_this_pc,
+            open_shell_folder,
+            system_power_action,
+            switch_virtual_desktop,
+            get_power_presets,
+            set_power_preset,
+            get_foreground_app_name
         ])
         .setup(|app| {
             init_taskbar_marker(app.handle());
