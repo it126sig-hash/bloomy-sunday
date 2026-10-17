@@ -205,29 +205,20 @@ const Dock = memo(function Dock() {
 	const iconPickerTargetRef = useRef<string | null>(null);
 	const toastTimerRef = useRef<any>(null);
 	const dockRef = useRef<HTMLDivElement>(null);
-	const [popupBottom, setPopupBottom] = useState(56);
 	const pinnedItemsRef = useRef<AppInfo[]>([]);
 	const handleAppClickRef = useRef<(app: AppInfo) => void>(() => {});
 	const [scale, setScale] = useState(() =>
 		parseFloat(localStorage.getItem("bloom-scale") || "1.0")
 	);
-	const [viewportWidth, setViewportWidth] = useState(() => window.innerWidth);
+	const [viewportHeight, setViewportHeight] = useState(() => window.innerHeight);
 
 	useEffect(() => {
-		const onResize = () => setViewportWidth(window.innerWidth);
+		const onResize = () => {
+			setViewportHeight(window.innerHeight);
+		};
 		window.addEventListener("resize", onResize);
 		return () => window.removeEventListener("resize", onResize);
 	}, []);
-
-	// Measure the dock pill when the popup opens; the card tucks ~14px
-	// behind the pill (which paints above it), so the seam stays fused even
-	// if the measurement is off by a few px at some scale.
-	useEffect(() => {
-		if (showAddPopup) {
-			const h = dockRef.current?.getBoundingClientRect().height ?? 0;
-			if (h > 0) setPopupBottom(h / (scale || 1) - 14);
-		}
-	}, [showAddPopup, scale]);
 
 	const isCurrentlyHovered = isDockHovered || isEdgeHovered;
 	const [interactionState, setInteractionState] = useState<"active" | "grace" | "none">("none");
@@ -252,14 +243,11 @@ const Dock = memo(function Dock() {
 		((dockMode === "smart" && isOverlapped && interactionState === "none") ||
 			(dockMode === "peek" && interactionState === "none"));
 
-	// Adaptive mode (fixed dock only): stretch into a full-width taskbar while a
-	// standard maximized window is in the foreground, so the reserved strip no
-	// longer looks like a cut-out around the centered pill.
+	// Adaptive mode (fixed dock only): stretch into a full-height taskbar while a
+	// standard maximized window is in the foreground.
 	const isAdaptive =
 		dockAdaptive && dockMode === "fixed" && isMaximized && isExpanded && !isHidden && isVisible;
-	// Nearly full width — 24px margin per side at the visual (scaled) size.
-	// Pre-transform: visual = width * scale, so width = (viewport - 48*scale) / scale.
-	const adaptiveWidth = (viewportWidth - 48 * scale) / scale;
+	const adaptiveHeight = (viewportHeight - 48 * scale) / scale;
 
 	useEffect(() => {
 		let cleared = false;
@@ -311,10 +299,10 @@ const Dock = memo(function Dock() {
 				const hasPreview = !!previewData;
 				invoke("update_dock_rect", {
 					rect: {
-						x: Math.round(rect.x) - (hasPreview ? 500 : 0),
-						y: Math.round(rect.y) - (hasPreview ? 320 : 0),
-						width: Math.round(rect.width) + (hasPreview ? 1000 : 0),
-						height: Math.round(rect.height) + (hasPreview ? 320 : 0)
+						x: Math.round(rect.x),
+						y: Math.round(rect.y) - (hasPreview ? 200 : 0),
+						width: Math.round(rect.width) + (hasPreview ? 500 : 0),
+						height: Math.round(rect.height) + (hasPreview ? 400 : 0)
 					}
 				}).catch(() => {});
 			}
@@ -1094,8 +1082,8 @@ const Dock = memo(function Dock() {
 					width: "100%",
 					height: "100%",
 					display: "flex",
-					justifyContent: "center",
-					alignItems: "flex-end"
+					justifyContent: "flex-start",
+					alignItems: "center"
 				}}
 			>
 				<motion.div
@@ -1109,7 +1097,7 @@ const Dock = memo(function Dock() {
 						setPressedApp(null);
 					}}
 					initial={{
-						y: -800,
+						x: -800,
 						opacity: 1,
 						width: 34,
 						height: 34,
@@ -1119,19 +1107,20 @@ const Dock = memo(function Dock() {
 						borderBottomRightRadius: 17
 					}}
 					animate={{
-						y: !isReady ? -800 : isVisible ? (isHidden ? 100 : 0) : 150,
-						width:
-							isExpanded && !isHidden && isVisible ? (isAdaptive ? adaptiveWidth : "auto") : 34,
-						height: isExpanded && !isHidden && isVisible ? "auto" : 34,
-						borderTopLeftRadius: (isImpacted || isExpanded) && !isHidden && isVisible ? 18 : 17,
+						x: !isReady ? -800 : isVisible ? (isHidden ? -100 : 0) : -150,
+						y: 0,
+						width: isExpanded && !isHidden && isVisible ? "auto" : 34,
+						height:
+							isExpanded && !isHidden && isVisible ? (isAdaptive ? adaptiveHeight : "auto") : 34,
+						borderTopLeftRadius: (isImpacted || isExpanded) && !isHidden && isVisible ? 0 : 17,
 						borderTopRightRadius: (isImpacted || isExpanded) && !isHidden && isVisible ? 18 : 17,
 						borderBottomLeftRadius: (isImpacted || isExpanded) && !isHidden && isVisible ? 0 : 17,
-						borderBottomRightRadius: (isImpacted || isExpanded) && !isHidden && isVisible ? 0 : 17,
+						borderBottomRightRadius: (isImpacted || isExpanded) && !isHidden && isVisible ? 18 : 17,
 						opacity: isVisible ? 1 : 0,
 						scale: scale
 					}}
 					transition={{
-						y: { type: "spring", stiffness: 400, damping: 35, mass: 0.8 },
+						x: { type: "spring", stiffness: 400, damping: 35, mass: 0.8 },
 						width: { type: "spring", stiffness: 250, damping: 22, mass: 0.8 },
 						height: { type: "spring", stiffness: 250, damping: 22, mass: 0.8 },
 						layout: isDragging ? { duration: 0 } : { type: "spring", stiffness: 300, damping: 25 },
@@ -1142,10 +1131,10 @@ const Dock = memo(function Dock() {
 						opacity: { type: "tween", duration: 0.2 },
 						scale: { duration: 0 }
 					}}
-					style={{ originX: 0.5, originY: 1, minWidth: 34 }}
+					style={{ originX: 0, originY: 0.5, minHeight: 34 }}
 					onContextMenu={(e) => handleContextMenu(e, null)}
 				>
-					<EdgeSurface edge="bottom" flares={isExpanded && !isHidden} />
+					<EdgeSurface edge="left" flares={isExpanded && !isHidden} />
 					<AnimatePresence>
 						{isExpanded && (
 							<motion.div
@@ -1213,14 +1202,14 @@ const Dock = memo(function Dock() {
 										<div
 											className="dock-app-divider"
 											role="separator"
-											aria-orientation="vertical"
+											aria-orientation="horizontal"
 										/>
 									</>
 								)}
 
 								<Reorder.Group
 									as="div"
-									axis="x"
+									axis="y"
 									values={pinnedItems.map(itemKey)}
 									onReorder={handleReorder}
 									className="dock-reorder-group"
@@ -1268,8 +1257,8 @@ const Dock = memo(function Dock() {
 														hoveredApp === itemKey(app) && (
 															<motion.div
 																className={`preview-tooltip ${previewData.previews.length > 1 ? "multi" : ""}`}
-																initial={{ opacity: 0, y: 10, scale: 0.95 }}
-																animate={{ opacity: 1, y: 0, scale: 1 }}
+																initial={{ opacity: 0, x: -10, scale: 0.95 }}
+																animate={{ opacity: 1, x: 0, scale: 1 }}
 																exit={{ opacity: 0, scale: 0.95 }}
 																transition={{ duration: 0.15 }}
 																onMouseEnter={() => {
@@ -1389,7 +1378,7 @@ const Dock = memo(function Dock() {
 										<div
 											className="dock-app-divider"
 											role="separator"
-											aria-orientation="vertical"
+											aria-orientation="horizontal"
 										/>
 									)}
 
@@ -1432,8 +1421,8 @@ const Dock = memo(function Dock() {
 												hoveredApp === itemKey(app) && (
 													<motion.div
 														className={`preview-tooltip ${previewData.previews.length > 1 ? "multi" : ""}`}
-														initial={{ opacity: 0, y: 10, scale: 0.95 }}
-														animate={{ opacity: 1, y: 0, scale: 1 }}
+														initial={{ opacity: 0, x: -10, scale: 0.95 }}
+														animate={{ opacity: 1, x: 0, scale: 1 }}
 														exit={{ opacity: 0, scale: 0.95 }}
 														transition={{ duration: 0.15 }}
 														onMouseEnter={() => {
@@ -1543,7 +1532,7 @@ const Dock = memo(function Dock() {
 										<div
 											className="dock-app-divider"
 											role="separator"
-											aria-orientation="vertical"
+											aria-orientation="horizontal"
 										/>
 										{dockExtras.map((extra) => renderExtra(extra))}
 									</>
@@ -1844,7 +1833,6 @@ const Dock = memo(function Dock() {
 						scale={scale}
 						runningApps={activeApps}
 						pinned={pinnedApps}
-						bottom={popupBottom}
 					/>
 				)}
 			</AnimatePresence>
@@ -1873,8 +1861,7 @@ function AddAppPopup({
 	containerRef,
 	scale,
 	runningApps,
-	pinned,
-	bottom
+	pinned
 }: {
 	onClose: () => void;
 	onAdd: (app: AppInfo) => void;
@@ -1882,7 +1869,6 @@ function AddAppPopup({
 	scale: number;
 	runningApps: AppInfo[];
 	pinned: AppInfo[];
-	bottom: number;
 }) {
 	const [apps, setApps] = useState<AppInfo[]>([]);
 	const [search, setSearch] = useState("");
@@ -2056,17 +2042,17 @@ function AddAppPopup({
 	}, [flat, listIcons]);
 
 	return (
-		<div className="add-popup-anchor" style={{ zoom: scale, bottom }}>
+		<div className="add-popup-anchor" style={{ zoom: scale }}>
 			<motion.div
 				ref={containerRef}
 				className="add-app-popup"
-				style={{ transformOrigin: "bottom center" }}
-				initial={{ opacity: 0, scaleY: 0 }}
-				animate={{ opacity: 1, scaleY: 1 }}
-				exit={{ opacity: 0, scaleY: 0, transition: { duration: 0.16, ease: "easeIn" } }}
+				style={{ transformOrigin: "center left" }}
+				initial={{ opacity: 0, scaleX: 0 }}
+				animate={{ opacity: 1, scaleX: 1 }}
+				exit={{ opacity: 0, scaleX: 0, transition: { duration: 0.16, ease: "easeIn" } }}
 				transition={{
 					opacity: { duration: 0.15 },
-					scaleY: { type: "spring", stiffness: 300, damping: 28, mass: 0.9 }
+					scaleX: { type: "spring", stiffness: 300, damping: 28, mass: 0.9 }
 				}}
 				onClick={(e) => e.stopPropagation()}
 			>

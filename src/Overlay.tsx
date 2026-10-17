@@ -169,21 +169,50 @@ const MIXER_EMPTY_COLUMNS = 2;
 // immediately instead of growing out of the empty-state width.
 let lastKnownSessions: AudioSession[] = [];
 
-function VolumeNotch({
+// ─── Unified Volume & Brightness Controls Notch ─────────────────────────────
+
+const SunIcon = ({ brightness }: { brightness: number }) => (
+	<motion.div
+		className="brightness-icon-container"
+		animate={{ rotate: (brightness / 100) * 180 }}
+		transition={{ type: "spring", stiffness: 200, damping: 25 }}
+	>
+		<svg width="20" height="20" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
+			<circle cx="12" cy="12" r="5" stroke="currentColor" strokeWidth="2.5" />
+			<path
+				d="M12 2V4M12 20V22M4.93 4.93L6.34 6.34M17.66 17.66L19.07 19.07M2 12H4M20 12H22M4.93 19.07L6.34 17.66M17.66 6.34L19.07 4.93"
+				stroke="currentColor"
+				strokeWidth="2.5"
+				strokeLinecap="round"
+			/>
+		</svg>
+	</motion.div>
+);
+
+function ControlsNotch({
 	volume,
 	isMuted,
 	onVolumeChange,
 	mixerExpanded,
-	onMixerExpandedChange
+	onMixerExpandedChange,
+	brightness,
+	onBrightnessChange,
+	volumeEnabled = true,
+	brightnessEnabled = true
 }: {
 	volume: number;
 	isMuted: boolean;
 	onVolumeChange: (vol: number) => void;
 	mixerExpanded: boolean;
 	onMixerExpandedChange: (expanded: boolean) => void;
+	brightness: number;
+	onBrightnessChange: (val: number) => void;
+	volumeEnabled?: boolean;
+	brightnessEnabled?: boolean;
 }) {
 	const percentage = Math.round(volume * 100);
-	const barRef = useRef<HTMLDivElement>(null);
+	const volumeBarRef = useRef<HTMLDivElement>(null);
+	const brightnessBarRef = useRef<HTMLDivElement>(null);
 	const shellRef = useRef<HTMLDivElement>(null);
 	const draggingRef = useRef<number | null>(null);
 
@@ -192,6 +221,9 @@ function VolumeNotch({
 	const [sessionsError, setSessionsError] = useState(false);
 	const [showPercentage, setShowPercentage] = useState(false);
 	const percentageTimeoutRef = useRef<any>(null);
+
+	const showBoth = volumeEnabled && brightnessEnabled;
+	const baseWidth = showBoth ? 76 : 42;
 
 	// Panel width follows the app count (empty state keeps room for the message).
 	const mixerColumns =
@@ -211,8 +243,7 @@ function VolumeNotch({
 		};
 	}, [volume]);
 
-	// A slider drag can end anywhere (including outside the panel); clear the
-	// drag marker globally so the polling refresh stops preserving its local value.
+	// A slider drag can end anywhere; clear the drag marker globally.
 	useEffect(() => {
 		const clearDrag = () => {
 			draggingRef.current = null;
@@ -257,8 +288,7 @@ function VolumeNotch({
 		return () => clearInterval(interval);
 	}, [mixerExpanded, refreshSessions]);
 
-	// Report the shell bounds (notch + expanded panel) so the mouse hook keeps
-	// the whole card clickable and closes it as soon as the cursor leaves.
+	// Report the shell bounds so the mouse hook keeps the card interactive.
 	const expandedRef = useRef(mixerExpanded);
 	useEffect(() => {
 		expandedRef.current = mixerExpanded;
@@ -289,9 +319,6 @@ function VolumeNotch({
 		};
 	}, [mixerExpanded, reportPanelBounds]);
 
-	// Slider drags fire many times per second. Coalesce into one backend call
-	// per ~60ms and always flush the final value, so releasing quickly doesn't
-	// leave the backend (and the next poll) snapped back to a stale volume.
 	const pendingAppVolumes = useRef<Map<number, number>>(new Map());
 	const appVolumeFlushRef = useRef<any>(null);
 
@@ -319,7 +346,6 @@ function VolumeNotch({
 		[flushAppVolumes]
 	);
 
-	// Send anything still queued when the panel goes away.
 	useEffect(
 		() => () => {
 			if (appVolumeFlushRef.current !== null) {
@@ -340,38 +366,64 @@ function VolumeNotch({
 		[sessions]
 	);
 
-	const handleBarInteraction = (e: React.MouseEvent | React.TouchEvent) => {
-		if (!barRef.current) return;
-		const rect = barRef.current.getBoundingClientRect();
+	const handleVolumeBarInteraction = (e: React.MouseEvent | React.TouchEvent) => {
+		if (!volumeBarRef.current) return;
+		const rect = volumeBarRef.current.getBoundingClientRect();
 		const clientY = "touches" in e ? e.touches[0].clientY : e.clientY;
 		const relativeY = rect.bottom - clientY;
 		const newVolume = Math.max(0, Math.min(1, relativeY / rect.height));
 		onVolumeChange(newVolume);
 	};
 
-	const startDrag = useMouseSliderDrag((clientY) => {
-			if (!barRef.current) return;
-			const rect = barRef.current.getBoundingClientRect();
-			const relativeY = rect.bottom - clientY;
-			const newVolume = Math.max(0, Math.min(1, relativeY / rect.height));
-			onVolumeChange(newVolume);
+	const startVolumeDrag = useMouseSliderDrag((clientY) => {
+		if (!volumeBarRef.current) return;
+		const rect = volumeBarRef.current.getBoundingClientRect();
+		const relativeY = rect.bottom - clientY;
+		const newVolume = Math.max(0, Math.min(1, relativeY / rect.height));
+		onVolumeChange(newVolume);
 	});
-	const handleMouseDown = (e: React.MouseEvent) => {
-		startDrag(e.clientY);
+
+	const handleBrightnessBarInteraction = (e: React.MouseEvent | React.TouchEvent) => {
+		if (!brightnessBarRef.current) return;
+		const rect = brightnessBarRef.current.getBoundingClientRect();
+		const clientY = "touches" in e ? e.touches[0].clientY : e.clientY;
+		const relativeY = rect.bottom - clientY;
+		const newBrightness = Math.max(0, Math.min(100, (relativeY / rect.height) * 100));
+		onBrightnessChange(newBrightness);
+	};
+
+	const startBrightnessDrag = useMouseSliderDrag((clientY) => {
+		if (!brightnessBarRef.current) return;
+		const rect = brightnessBarRef.current.getBoundingClientRect();
+		const relativeY = rect.bottom - clientY;
+		const newBrightness = Math.max(0, Math.min(100, (relativeY / rect.height) * 100));
+		onBrightnessChange(newBrightness);
+	});
+
+	const handleVolumeWheel = (e: React.WheelEvent) => {
+		e.stopPropagation();
+		const delta = e.deltaY < 0 ? 0.02 : -0.02;
+		const next = Math.max(0, Math.min(1, Math.round((volume + delta) * 100) / 100));
+		onVolumeChange(next);
+	};
+
+	const handleBrightnessWheel = (e: React.WheelEvent) => {
+		e.stopPropagation();
+		const delta = e.deltaY < 0 ? 2 : -2;
+		const next = Math.max(0, Math.min(100, Math.round(brightness + delta)));
+		onBrightnessChange(next);
 	};
 
 	return (
 		<motion.div
-			className="volume-notch-wrapper"
-			style={{ transformOrigin: "left center" }}
+			className="controls-notch-wrapper"
+			style={{ transformOrigin: "right center" }}
 			initial={{ scaleX: 0, scaleY: 0.5, opacity: 0, filter: "blur(12px)", y: "-50%" }}
 			animate={{ scaleX: 1, scaleY: 1, opacity: 1, filter: "blur(0px)", y: "-50%" }}
 			exit={
 				mixerExpanded
 					? {
-							// Retract the expanded card as one surface. Scaling X would
-							// squash the app list into the edge.
-							x: -64,
+							x: 64,
 							opacity: 0,
 							filter: "blur(8px)",
 							y: "-50%",
@@ -388,55 +440,14 @@ function VolumeNotch({
 			}
 			transition={{ type: "spring", stiffness: 450, damping: 25, mass: 0.7 }}
 		>
-			<EdgeSurface edge="left" />
+			<EdgeSurface edge="right" />
 			<motion.div
 				ref={shellRef}
-				className="volume-notch"
-				animate={{ width: mixerExpanded ? 42 + mixerPanelWidth : 42 }}
+				className="controls-notch"
+				animate={{ width: mixerExpanded ? baseWidth + mixerPanelWidth : baseWidth }}
 				transition={{ type: "spring", bounce: 0, duration: 0.35 }}
 				onAnimationComplete={reportPanelBounds}
 			>
-				<motion.div
-					className="volume-notch-content-group"
-					initial={{ opacity: 0, x: -10 }}
-					animate={{ opacity: 1, x: 0 }}
-					exit={{ opacity: 0, x: -5, transition: { duration: 0.15 } }}
-					transition={{ delay: 0.05, duration: 0.2, ease: "easeOut" }}
-				>
-					<div
-						ref={barRef}
-						className="volume-notch-bar"
-						onMouseDown={handleMouseDown}
-						onTouchStart={handleBarInteraction}
-						style={{ cursor: "pointer" }}
-					>
-						<motion.div
-							className="volume-notch-fill"
-							initial={false}
-							animate={{ height: isMuted ? "0%" : `${percentage}%` }}
-							transition={{ type: "spring", stiffness: 300, damping: 35 }}
-						/>
-					</div>
-					<button
-						className={`volume-notch-action ${mixerExpanded ? "active" : ""} ${
-							showPercentage ? "showing-percent" : ""
-						}`}
-						onClick={(e) => {
-							e.stopPropagation();
-							onMixerExpandedChange(!mixerExpanded);
-						}}
-						title="App volume mixer"
-					>
-						<span className="volume-notch-action-icon">
-							<SpeakerIcon size={16} muted={isMuted} />
-						</span>
-						<span className="volume-notch-action-mixer">
-							<MixerIcon size={16} />
-						</span>
-						<span className="volume-notch-action-percent">{isMuted ? "0%" : `${percentage}%`}</span>
-					</button>
-				</motion.div>
-
 				<AnimatePresence>
 					{mixerExpanded && (
 						<motion.div
@@ -446,7 +457,7 @@ function VolumeNotch({
 							animate={{ opacity: 1 }}
 							exit={{
 								opacity: 0,
-								x: -18,
+								x: 18,
 								transition: {
 									x: { duration: 0.28, ease: [0.32, 0.72, 0, 1] },
 									opacity: { duration: 0.18, delay: 0.1 }
@@ -480,104 +491,76 @@ function VolumeNotch({
 						</motion.div>
 					)}
 				</AnimatePresence>
+
+				<div className="controls-notch-sliders" style={{ width: baseWidth }}>
+					{volumeEnabled && (
+						<div
+							className="controls-column volume-column"
+							onWheel={handleVolumeWheel}
+						>
+							<div
+								ref={volumeBarRef}
+								className="volume-notch-bar"
+								onMouseDown={(e) => startVolumeDrag(e.clientY)}
+								onTouchStart={handleVolumeBarInteraction}
+								style={{ cursor: "pointer" }}
+								title={`Volume: ${percentage}% (Scroll to adjust)`}
+							>
+								<motion.div
+									className="volume-notch-fill"
+									initial={false}
+									animate={{ height: isMuted ? "0%" : `${percentage}%` }}
+									transition={{ type: "spring", stiffness: 300, damping: 35 }}
+								/>
+							</div>
+							<button
+								className={`volume-notch-action ${mixerExpanded ? "active" : ""} ${
+									showPercentage ? "showing-percent" : ""
+								}`}
+								onClick={(e) => {
+									e.stopPropagation();
+									onMixerExpandedChange(!mixerExpanded);
+								}}
+								title="App volume mixer"
+							>
+								<span className="volume-notch-action-icon">
+									<SpeakerIcon size={16} muted={isMuted} />
+								</span>
+								<span className="volume-notch-action-mixer">
+									<MixerIcon size={16} />
+								</span>
+								<span className="volume-notch-action-percent">{isMuted ? "0%" : `${percentage}%`}</span>
+							</button>
+						</div>
+					)}
+
+					{brightnessEnabled && (
+						<div
+							className="controls-column brightness-column"
+							onWheel={handleBrightnessWheel}
+						>
+							<div
+								ref={brightnessBarRef}
+								className="brightness-notch-bar"
+								onMouseDown={(e) => startBrightnessDrag(e.clientY)}
+								onTouchStart={handleBrightnessBarInteraction}
+								style={{ cursor: "pointer" }}
+								title={`Brightness: ${brightness}% (Scroll to adjust)`}
+							>
+								<motion.div
+									className="brightness-notch-fill"
+									initial={false}
+									animate={{ height: `${brightness}%` }}
+									transition={{ type: "spring", stiffness: 300, damping: 35 }}
+								/>
+							</div>
+							<div className="brightness-notch-icon">
+								<SunIcon brightness={brightness} />
+							</div>
+						</div>
+					)}
+				</div>
 			</motion.div>
-		</motion.div>
-	);
-}
-
-// ─── Brightness Notch ───────────────────────────────────────────────────────
-
-const SunIcon = ({ brightness }: { brightness: number }) => (
-	<motion.div
-		className="brightness-icon-container"
-		animate={{ rotate: (brightness / 100) * 180 }}
-		transition={{ type: "spring", stiffness: 200, damping: 25 }}
-	>
-		<svg width="20" height="20" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
-			<circle cx="12" cy="12" r="5" stroke="currentColor" strokeWidth="2.5" />
-			<path
-				d="M12 2V4M12 20V22M4.93 4.93L6.34 6.34M17.66 17.66L19.07 19.07M2 12H4M20 12H22M4.93 19.07L6.34 17.66M17.66 6.34L19.07 4.93"
-				stroke="currentColor"
-				strokeWidth="2.5"
-				strokeLinecap="round"
-			/>
-		</svg>
-	</motion.div>
-);
-
-function BrightnessNotch({
-	brightness,
-	onBrightnessChange
-}: {
-	brightness: number;
-	onBrightnessChange: (val: number) => void;
-}) {
-	const barRef = useRef<HTMLDivElement>(null);
-
-	const handleBarInteraction = (e: React.MouseEvent | React.TouchEvent) => {
-		if (!barRef.current) return;
-		const rect = barRef.current.getBoundingClientRect();
-		const clientY = "touches" in e ? e.touches[0].clientY : e.clientY;
-		const relativeY = rect.bottom - clientY;
-		const newBrightness = Math.max(0, Math.min(100, (relativeY / rect.height) * 100));
-		onBrightnessChange(newBrightness);
-	};
-
-	const startDrag = useMouseSliderDrag((clientY) => {
-			if (!barRef.current) return;
-			const rect = barRef.current.getBoundingClientRect();
-			const relativeY = rect.bottom - clientY;
-			const newBrightness = Math.max(0, Math.min(100, (relativeY / rect.height) * 100));
-			onBrightnessChange(newBrightness);
-	});
-	const handleMouseDown = (e: React.MouseEvent) => {
-		startDrag(e.clientY);
-	};
-
-	return (
-		<motion.div
-			className="brightness-notch-wrapper"
-			style={{ transformOrigin: "right center" }}
-			initial={{ scaleX: 0, scaleY: 0.5, opacity: 0, filter: "blur(12px)", y: "-50%" }}
-			animate={{ scaleX: 1, scaleY: 1, opacity: 1, filter: "blur(0px)", y: "-50%" }}
-			exit={{
-				scaleX: 0,
-				scaleY: 0.8,
-				opacity: 0,
-				filter: "blur(12px)",
-				y: "-50%",
-				transition: { duration: 0.2, ease: [0.32, 0.72, 0, 1] }
-			}}
-			transition={{ type: "spring", stiffness: 450, damping: 25, mass: 0.7 }}
-		>
-			<div className="brightness-notch">
-				<EdgeSurface edge="right" />
-				<motion.div
-					className="brightness-notch-content-group"
-					initial={{ opacity: 0, x: 10 }}
-					animate={{ opacity: 1, x: 0 }}
-					exit={{ opacity: 0, x: 5, transition: { duration: 0.15 } }}
-					transition={{ delay: 0.05, duration: 0.2, ease: "easeOut" }}
-				>
-					<div
-						ref={barRef}
-						className="brightness-notch-bar"
-						onMouseDown={handleMouseDown}
-						onTouchStart={handleBarInteraction}
-						style={{ cursor: "pointer" }}
-					>
-						<motion.div
-							className="brightness-notch-fill"
-							initial={false}
-							animate={{ height: `${brightness}%` }}
-							transition={{ type: "spring", stiffness: 300, damping: 35 }}
-						/>
-					</div>
-					<div className="brightness-notch-icon">
-						<SunIcon brightness={brightness} />
-					</div>
-				</motion.div>
-			</div>
 		</motion.div>
 	);
 }
@@ -589,7 +572,7 @@ function OverlayApp() {
 		return initTheme();
 	}, []);
 
-	type Mode = "idle" | "volume" | "brightness" | "splash" | "updating";
+	type Mode = "idle" | "controls" | "splash" | "updating";
 	const [mode, setMode] = useState<Mode>("idle");
 	const [updateStatus, setUpdateStatus] = useState<string>("checking");
 	const [updateProgress, setUpdateProgress] = useState(0);
@@ -720,14 +703,14 @@ function OverlayApp() {
 			const { volume: newVolume, is_muted } = event.payload;
 			setVolume(newVolume);
 			setIsMuted(is_muted);
-			setMode("volume");
+			setMode("controls");
 			resetHideTimeout();
 		});
 
 		const volEdgePromise = listen<boolean>("volume-edge-hover", (event) => {
 			if (splashActiveRef.current || !volumeOverlayEnabled || !volumeEdgeEnabled) return;
 			if (event.payload) {
-				setMode("volume");
+				setMode("controls");
 				if (timeoutRef.current) clearTimeout(timeoutRef.current);
 			} else {
 				if (timeoutRef.current) clearTimeout(timeoutRef.current);
@@ -743,14 +726,14 @@ function OverlayApp() {
 			invoke("hide_native_osd");
 			const { brightness: newBrightness } = event.payload;
 			setBrightness(newBrightness);
-			setMode("brightness");
+			setMode("controls");
 			resetHideTimeout();
 		});
 
 		const brightEdgePromise = listen<boolean>("brightness-edge-hover", (event) => {
 			if (splashActiveRef.current || !brightnessOverlayEnabled || !brightnessEdgeEnabled) return;
 			if (event.payload) {
-				setMode("brightness");
+				setMode("controls");
 				if (timeoutRef.current) clearTimeout(timeoutRef.current);
 			} else {
 				if (timeoutRef.current) clearTimeout(timeoutRef.current);
@@ -801,16 +784,11 @@ function OverlayApp() {
 		"bloom-scale": setScale
 	});
 
-	// Side effects: reset overlay mode to idle when overlay is disabled
+	// Side effects: reset overlay mode to idle when both overlays are disabled
 	useEffect(() => {
 		if (splashActiveRef.current) return;
-		if (!volumeOverlayEnabled && mode === "volume") setMode("idle");
-	}, [volumeOverlayEnabled, mode]);
-
-	useEffect(() => {
-		if (splashActiveRef.current) return;
-		if (!brightnessOverlayEnabled && mode === "brightness") setMode("idle");
-	}, [brightnessOverlayEnabled, mode]);
+		if (!volumeOverlayEnabled && !brightnessOverlayEnabled && mode === "controls") setMode("idle");
+	}, [volumeOverlayEnabled, brightnessOverlayEnabled, mode]);
 
 	// ── Window Visibility Management ──
 	useEffect(() => {
@@ -855,7 +833,7 @@ function OverlayApp() {
 		(newVol: number) => {
 			setVolume(newVol);
 			setIsMuted(newVol === 0);
-			setMode("volume");
+			setMode("controls");
 			resetHideTimeout();
 			sendVolume(newVol);
 		},
@@ -902,14 +880,12 @@ function OverlayApp() {
 	const handleBrightnessChange = useCallback(
 		(newBrightness: number) => {
 			setBrightness(newBrightness);
-			setMode("brightness");
+			setMode("controls");
 			resetHideTimeout();
 			sendBrightness(newBrightness);
 		},
 		[resetHideTimeout, sendBrightness]
 	);
-
-	const isLeft = mode === "volume";
 
 	return (
 		<div className="overlay-container">
@@ -976,7 +952,7 @@ function OverlayApp() {
 						height: "100%",
 						display: "flex",
 						alignItems: "center",
-						justifyContent: isLeft ? "flex-start" : "flex-end",
+						justifyContent: "flex-end",
 						width: "100%"
 					}}
 				>
@@ -986,21 +962,18 @@ function OverlayApp() {
 							if (mixerExpandedRef.current) collapseMixer();
 						}}
 					>
-						{mode === "volume" && (
-							<VolumeNotch
+						{mode === "controls" && (
+							<ControlsNotch
 								volume={volume}
 								isMuted={isMuted}
 								onVolumeChange={handleVolumeChange}
 								mixerExpanded={mixerExpanded}
 								onMixerExpandedChange={handleMixerExpandedChange}
-								key="volume-island"
-							/>
-						)}
-						{mode === "brightness" && (
-							<BrightnessNotch
 								brightness={brightness}
 								onBrightnessChange={handleBrightnessChange}
-								key="brightness-island"
+								volumeEnabled={volumeOverlayEnabled}
+								brightnessEnabled={brightnessOverlayEnabled}
+								key="controls-island"
 							/>
 						)}
 					</AnimatePresence>

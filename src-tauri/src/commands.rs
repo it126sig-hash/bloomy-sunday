@@ -182,7 +182,7 @@ pub async fn init_dock(app: AppHandle, mode: String) {
             // register_dock_appbar calls show() internally too, and handles retries
             register_dock_appbar(dock_win.clone());
         } else {
-            // Auto-hide mode: position at bottom of screen.
+            // Auto-hide mode: position at left of screen.
             // Retry until primary_monitor() is available (can fail on autostart before shell).
             let dock_clone = dock_win.clone();
             tauri::async_runtime::spawn(async move {
@@ -194,9 +194,9 @@ pub async fn init_dock(app: AppHandle, mode: String) {
                     // Never use a hardcoded fallback — wrong values produce off-screen placement.
                     // Extract HWND as isize before any await (raw pointer is not Send).
                     let hwnd_val = dock_clone.hwnd().map(|h| h.0 as isize).unwrap_or(0);
-                    let ph = dock_clone
+                    let pw = dock_clone
                         .outer_size()
-                        .map(|s| s.height as i32)
+                        .map(|s| s.width as i32)
                         .unwrap_or(0);
                     let monitor_info = dock_clone.primary_monitor().ok().flatten().map(|m| {
                         let s = m.size();
@@ -209,7 +209,7 @@ pub async fn init_dock(app: AppHandle, mode: String) {
 
                     if hwnd_val != 0 {
                         if let Some((m_size, m_pos)) = monitor_info {
-                            if ph <= 10 {
+                            if pw <= 10 {
                                 // outer_size() not ready yet — retry next tick
                                 if attempt < 19 {
                                     tokio::time::sleep(tokio::time::Duration::from_millis(200))
@@ -217,7 +217,9 @@ pub async fn init_dock(app: AppHandle, mode: String) {
                                 }
                                 continue;
                             }
-                            let final_y = m_pos.y + m_size.height as i32 - ph;
+                            let final_x = m_pos.x;
+                            let final_y = m_pos.y;
+                            let final_h = m_size.height as i32;
                             let positioned = unsafe {
                                 use windows::Win32::Foundation::HWND;
                                 use windows::Win32::UI::WindowsAndMessaging::{
@@ -228,20 +230,20 @@ pub async fn init_dock(app: AppHandle, mode: String) {
                                 let moved = SetWindowPos(
                                     hwnd,
                                     None,
-                                    m_pos.x,
+                                    final_x,
                                     final_y,
-                                    m_size.width as i32,
-                                    ph,
+                                    pw,
+                                    final_h,
                                     SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED,
                                 )
                                 .is_ok();
                                 let mut rect = windows::Win32::Foundation::RECT::default();
                                 moved
                                     && GetWindowRect(hwnd, &mut rect).is_ok()
-                                    && rect.left == m_pos.x
+                                    && rect.left == final_x
                                     && rect.top == final_y
-                                    && rect.right - rect.left == m_size.width as i32
-                                    && rect.bottom - rect.top == ph
+                                    && rect.right - rect.left == pw
+                                    && rect.bottom - rect.top == final_h
                             };
                             if !positioned {
                                 tokio::time::sleep(tokio::time::Duration::from_millis(200)).await;

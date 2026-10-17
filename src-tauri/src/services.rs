@@ -1592,15 +1592,15 @@ pub fn setup_system_worker(app_handle: AppHandle) -> Sender<SystemCommand> {
                                         if let Ok(dock_rect_lock) = DOCK_RECT.lock() {
                                             if let Some(dr) = *dock_rect_lock {
                                                 let scale = cached_scale;
-                                                let d_left = (dr.x as f64 * scale) as i32;
-                                                let d_right =
-                                                    d_left + (dr.width as f64 * scale) as i32;
-                                                let res_h = (56.0 * scale) as i32;
-                                                let trigger_y = screen_rect.bottom - res_h;
+                                                let d_top = (dr.y as f64 * scale) as i32;
+                                                let d_bottom =
+                                                    d_top + (dr.height as f64 * scale) as i32;
+                                                let res_w = (56.0 * scale) as i32;
+                                                let trigger_x = screen_rect.left + res_w;
 
-                                                if rect.left < d_right - 4
-                                                    && rect.right > d_left + 4
-                                                    && rect.bottom > trigger_y + 4
+                                                if rect.top < d_bottom - 4
+                                                    && rect.bottom > d_top + 4
+                                                    && rect.left < trigger_x + 4
                                                 {
                                                     should_overlap = true;
                                                 }
@@ -2132,18 +2132,18 @@ fn setup_volume_mixer_watchdog(app_handle: AppHandle) {
         if inside {
             continue;
         }
-        let at_left_edge = app_handle
+        let at_right_edge = app_handle
             .primary_monitor()
             .ok()
             .flatten()
             .is_some_and(|m| {
                 let pos = m.position();
                 let size = m.size();
-                pt.x <= pos.x + 8 && pt.y >= pos.y && pt.y <= pos.y + size.height as i32
+                pt.x >= pos.x + size.width as i32 - 8 && pt.y >= pos.y && pt.y <= pos.y + size.height as i32
             });
-        if !at_left_edge && MH_LAST_LEFT_EDGE_HOVER.swap(0, Ordering::Relaxed) != 0 {
-            MH_LEFT_EXPIRY_MS.store(0, Ordering::Relaxed);
-            let _ = app_handle.emit("volume-edge-hover", false);
+        if !at_right_edge && MH_LAST_RIGHT_EDGE_HOVER.swap(0, Ordering::Relaxed) != 0 {
+            MH_RIGHT_EXPIRY_MS.store(0, Ordering::Relaxed);
+            let _ = app_handle.emit("brightness-edge-hover", false);
         }
     });
 }
@@ -2682,9 +2682,9 @@ fn dock_edge_armed_for(
         .map(|s| (s.0 as i32, s.1 as i32))
         .unwrap_or((1920, 1080));
 
-    let in_band = cursor.y >= (mon_y + mon_h - (BOTTOM_EDGE_BAND_PX * scale) as i32)
-        && cursor.x >= mon_x
-        && cursor.x <= (mon_x + mon_w);
+    let in_band = cursor.x <= (mon_x + (BOTTOM_EDGE_BAND_PX * scale) as i32)
+        && cursor.y >= mon_y
+        && cursor.y <= (mon_y + mon_h);
 
     if !in_band {
         MH_DOCK_EDGE_ENTER_MS.store(0, Ordering::Relaxed);
@@ -2795,7 +2795,7 @@ fn update_dock_interaction(
                     {
                         is_click_interactive = true;
                     }
-                    dock_span = Some((rx, rx + rw));
+                    dock_span = Some((ry, ry + rh));
                 }
             }
 
@@ -2820,29 +2820,29 @@ fn update_dock_interaction(
         }
     }
 
-    // Hot-edge detection (Bottom edge). Only a dwelled (armed) edge, a dock
+    // Hot-edge detection (Left edge). Only a dwelled (armed) edge, a dock
     // hover, or a recent hover reveals the dock — a pass through the band does
     // not.
     let in_dock_hover = DOCK_IS_HOVERED.load(Ordering::Relaxed);
     let scale = dock_win.scale_factor().unwrap_or(1.0);
     let edge_armed = dock_edge_armed_for(app_handle, cursor, now, scale);
-    let at_bottom_edge = cursor.y >= (mon_y + mon_h - (BOTTOM_EDGE_BAND_PX * scale) as i32)
-        && cursor.x >= mon_x
-        && cursor.x <= (mon_x + mon_w);
+    let at_left_edge = cursor.x <= (mon_x + (BOTTOM_EDGE_BAND_PX * scale) as i32)
+        && cursor.y >= mon_y
+        && cursor.y <= (mon_y + mon_h);
 
     if edge_armed || in_dock_hover {
         is_hovered = true;
         MH_DOCK_EXPIRY_MS.store(now + 500, Ordering::Relaxed);
     }
 
-    // Approaching along the bottom edge keeps the dock interactive while near
-    // its horizontal span, so the reveal can't be clicked through mid-animation.
+    // Approaching along the left edge keeps the dock interactive while near
+    // its vertical span, so the reveal can't be clicked through mid-animation.
     // Only an armed edge may claim the strip; the corners and a mere pass stay
     // click-through.
-    if at_bottom_edge && edge_armed {
-        if let Some((span_left, span_right)) = dock_span {
+    if at_left_edge && edge_armed {
+        if let Some((span_top, span_bottom)) = dock_span {
             let edge_pad = (60.0 * scale) as i32;
-            if cursor.x >= span_left - edge_pad && cursor.x <= span_right + edge_pad {
+            if cursor.y >= span_top - edge_pad && cursor.y <= span_bottom + edge_pad {
                 is_click_interactive = true;
             }
         }
@@ -2968,62 +2968,42 @@ fn process_mouse_position(app_handle: &AppHandle, cursor: windows::Win32::Founda
             cursor.x >= rx && cursor.x <= rx + rw && cursor.y >= ry && cursor.y <= ry + rh
         });
 
-        // --- Left Edge (Volume) ---
-        if !fg_fs {
-            let at_left_edge =
-                cursor.x <= (mon_x + 8) && cursor.y >= mon_y && cursor.y <= (mon_y + mon_h);
-
-            // The collapsed card extends past the 8px edge band, so once the
-            // edge hover is established, keep it alive while the cursor is
-            // over the card too (otherwise pausing on the mixer button lets
-            // the hover expire and the HUD hides mid-click).
-            let over_card = !at_left_edge
-                && !in_mixer
-                && MH_LAST_LEFT_EDGE_HOVER.load(Ordering::Relaxed) != 0
-                && app_handle
-                    .primary_monitor()
-                    .ok()
-                    .flatten()
-                    .is_some_and(|m| {
-                        let bloom_scale = crate::utils::get_bloom_scale(app_handle);
-                        let ms = m.size();
-                        let mp = m.position();
-                        let sc = m.scale_factor() * bloom_scale;
-                        let nw = (42.0 * sc) as i32;
-                        let nh = (196.0 * sc) as i32;
-                        let nx = mp.x;
-                        let ny = mp.y + (ms.height as i32 / 2) - (nh / 2);
-                        cursor.x >= nx
-                            && cursor.x <= nx + nw
-                            && cursor.y >= ny
-                            && cursor.y <= ny + nh
-                    });
-
-            if at_left_edge || in_mixer || over_card {
-                MH_LEFT_EXPIRY_MS.store(now + 500, Ordering::Relaxed);
-            }
-
-            let final_left_hover = now < MH_LEFT_EXPIRY_MS.load(Ordering::Relaxed);
-            let prev = MH_LAST_LEFT_EDGE_HOVER.load(Ordering::Relaxed);
-            let new_val = if final_left_hover { 1 } else { 0 };
-            if prev != new_val {
-                let _ = app_handle.emit("volume-edge-hover", final_left_hover);
-                MH_LAST_LEFT_EDGE_HOVER.store(new_val, Ordering::Relaxed);
-            }
-        } else {
-            let prev = MH_LAST_LEFT_EDGE_HOVER.load(Ordering::Relaxed);
-            if prev != 0 {
-                let _ = app_handle.emit("volume-edge-hover", false);
-                MH_LAST_LEFT_EDGE_HOVER.store(0, Ordering::Relaxed);
-            }
+        // Left edge volume is now combined with brightness on the right edge.
+        // Clear any stale left-edge hover state.
+        let prev_left = MH_LAST_LEFT_EDGE_HOVER.load(Ordering::Relaxed);
+        if prev_left != 0 {
+            let _ = app_handle.emit("volume-edge-hover", false);
+            MH_LAST_LEFT_EDGE_HOVER.store(0, Ordering::Relaxed);
         }
 
-        // --- Right Edge (Brightness) ---
+        // --- Right Edge (Controls: Volume & Brightness) ---
         if !fg_fs {
             let at_right_edge =
                 cursor.x >= (mon_x + mon_w - 8) && cursor.y >= mon_y && cursor.y <= (mon_y + mon_h);
 
-            if at_right_edge {
+            let over_card = !at_right_edge
+                && (in_mixer
+                    || (MH_LAST_RIGHT_EDGE_HOVER.load(Ordering::Relaxed) != 0
+                        && app_handle
+                            .primary_monitor()
+                            .ok()
+                            .flatten()
+                            .is_some_and(|m| {
+                                let bloom_scale = crate::utils::get_bloom_scale(app_handle);
+                                let ms = m.size();
+                                let mp = m.position();
+                                let sc = m.scale_factor() * bloom_scale;
+                                let nw = (88.0 * sc) as i32;
+                                let nh = (200.0 * sc) as i32;
+                                let nx = mp.x + ms.width as i32 - nw;
+                                let ny = mp.y + (ms.height as i32 / 2) - (nh / 2);
+                                cursor.x >= nx
+                                    && cursor.x <= nx + nw
+                                    && cursor.y >= ny
+                                    && cursor.y <= ny + nh
+                            })));
+
+            if at_right_edge || in_mixer || over_card {
                 MH_RIGHT_EXPIRY_MS.store(now + 500, Ordering::Relaxed);
             }
 
@@ -3054,40 +3034,22 @@ fn process_mouse_position(app_handle: &AppHandle, cursor: windows::Win32::Founda
                     MH_LAST_OV_IGNORE.store(1, Ordering::Relaxed);
                 }
             } else {
-                // The overlay applies `bloom-scale` as CSS zoom, so the cards
-                // are larger than 42x196 CSS px for non-default scales.
                 let bloom_scale = crate::utils::get_bloom_scale(app_handle);
-                let over_left = in_mixer
+                let over_right = in_mixer
                     || if let Ok(Some(m)) = ov_win.primary_monitor() {
                         let ms = m.size();
                         let mp = m.position();
                         let sc = m.scale_factor() * bloom_scale;
-                        let nw = (42.0 * sc) as i32;
-                        let nh = (196.0 * sc) as i32;
-                        let nx = mp.x;
+                        let nw = (88.0 * sc) as i32;
+                        let nh = (200.0 * sc) as i32;
+                        let nx = mp.x + ms.width as i32 - nw;
                         let ny = mp.y + (ms.height as i32 / 2) - (nh / 2);
-                        cursor.x >= nx
-                            && cursor.x <= nx + nw
-                            && cursor.y >= ny
-                            && cursor.y <= ny + nh
+                        cursor.x >= nx && cursor.x <= nx + nw && cursor.y >= ny && cursor.y <= ny + nh
                     } else {
                         false
                     };
 
-                let over_right = if let Ok(Some(m)) = ov_win.primary_monitor() {
-                    let ms = m.size();
-                    let mp = m.position();
-                    let sc = m.scale_factor() * bloom_scale;
-                    let nw = (42.0 * sc) as i32;
-                    let nh = (196.0 * sc) as i32;
-                    let nx = mp.x + ms.width as i32 - nw;
-                    let ny = mp.y + (ms.height as i32 / 2) - (nh / 2);
-                    cursor.x >= nx && cursor.x <= nx + nw && cursor.y >= ny && cursor.y <= ny + nh
-                } else {
-                    false
-                };
-
-                let should_ignore = !(over_left || over_right);
+                let should_ignore = !over_right;
                 let prev = MH_LAST_OV_IGNORE.load(Ordering::Relaxed);
                 let new_val = if should_ignore { 1 } else { 0 };
                 if prev != new_val {
@@ -3609,10 +3571,10 @@ fn register_dock_appbar_inner(window: tauri::WebviewWindow, attempt: i32) {
         let scale = monitor.scale_factor();
         let bloom_scale = crate::utils::get_bloom_scale(window.app_handle());
 
-        // ph = full physical window height. outer_size() can return 0 before the
+        // pw = full physical window width. outer_size() can return 0 before the
         // window has rendered. Never guess a value — bail and let the retry wrapper handle it.
-        let ph = window.outer_size().map(|s| s.height as i32).unwrap_or(0);
-        if ph <= 0 {
+        let pw = window.outer_size().map(|s| s.width as i32).unwrap_or(0);
+        if pw <= 10 {
             if attempt < 10 {
                 let w = window.clone();
                 tauri::async_runtime::spawn(async move {
@@ -3635,7 +3597,7 @@ fn register_dock_appbar_inner(window: tauri::WebviewWindow, attempt: i32) {
         unsafe {
             use windows::Win32::Foundation::RECT;
             use windows::Win32::UI::Shell::{
-                SHAppBarMessage, ABE_BOTTOM, ABM_NEW, ABM_QUERYPOS, ABM_REMOVE, ABM_SETPOS,
+                SHAppBarMessage, ABE_LEFT, ABM_NEW, ABM_QUERYPOS, ABM_REMOVE, ABM_SETPOS,
                 APPBARDATA,
             };
             use windows::Win32::UI::WindowsAndMessaging::{
@@ -3674,34 +3636,31 @@ fn register_dock_appbar_inner(window: tauri::WebviewWindow, attempt: i32) {
                 DOCK_APPBAR_REGISTERED.store(true, Ordering::Relaxed);
             }
 
-            abd.uEdge = ABE_BOTTOM;
+            abd.uEdge = ABE_LEFT;
             abd.rc = RECT {
                 left: m_pos.x,
-                top: m_pos.y + m_size.height as i32 - pr,
-                right: m_pos.x + m_size.width as i32,
+                top: m_pos.y,
+                right: m_pos.x + pr,
                 bottom: m_pos.y + m_size.height as i32,
             };
 
             SHAppBarMessage(ABM_QUERYPOS, &mut abd);
             SHAppBarMessage(ABM_SETPOS, &mut abd);
 
-            // Critical: Force the window to the actual bottom of the screen,
-            // ignoring what ABM_SETPOS might have tried to "correct" (like stacking on invisible taskbar)
-            let final_y = m_pos.y + m_size.height as i32 - ph;
-            let final_width = abd.rc.right - abd.rc.left;
-            if final_width <= 0 {
-                return;
-            }
+            // Force the window to the actual left of the screen:
+            let final_x = m_pos.x;
+            let final_y = m_pos.y;
+            let final_height = m_size.height as i32;
 
             let mut current_rect = RECT::default();
             let mut already_positioned = false;
             if GetWindowRect(hwnd, &mut current_rect).is_ok() {
                 let current_width = current_rect.right - current_rect.left;
                 let current_height = current_rect.bottom - current_rect.top;
-                if current_rect.left == abd.rc.left
+                if current_rect.left == final_x
                     && current_rect.top == final_y
-                    && current_width == final_width
-                    && current_height == ph
+                    && current_width == pw
+                    && current_height == final_height
                 {
                     already_positioned = true;
                 }
@@ -3711,10 +3670,10 @@ fn register_dock_appbar_inner(window: tauri::WebviewWindow, attempt: i32) {
                 && SetWindowPos(
                     hwnd,
                     None,
-                    abd.rc.left,
+                    final_x,
                     final_y,
-                    final_width,
-                    ph,
+                    pw,
+                    final_height,
                     SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED,
                 )
                 .is_err()
@@ -3723,10 +3682,10 @@ fn register_dock_appbar_inner(window: tauri::WebviewWindow, attempt: i32) {
             }
             let mut placed = RECT::default();
             if GetWindowRect(hwnd, &mut placed).is_err()
-                || placed.left != abd.rc.left
+                || placed.left != final_x
                 || placed.top != final_y
-                || placed.right - placed.left != final_width
-                || placed.bottom - placed.top != ph
+                || placed.right - placed.left != pw
+                || placed.bottom - placed.top != final_height
             {
                 return;
             }
