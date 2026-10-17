@@ -3,8 +3,12 @@ name: Release
 on:
   push:
     tags:
-      - "v*"
   workflow_dispatch:
+    inputs:
+      version:
+        description: 'Version to release (e.g. 3.10.0). Leave empty to use package.json version.'
+        required: false
+        default: ''
 
 jobs:
   release:
@@ -42,14 +46,22 @@ jobs:
           workspaces: src-tauri
 
       - name: Verify version matches tag
+        id: ver
         shell: bash
         run: |
-          if [ "${GITHUB_REF_TYPE}" != "tag" ]; then
-            echo "::error::This workflow must run on a version tag (e.g. v3.8.7)."
-            exit 1
+          if [ "${GITHUB_REF_TYPE}" = "tag" ]; then
+            TAG="${GITHUB_REF_NAME}"
+          elif [ -n "${{ inputs.version }}" ]; then
+            TAG="${{ inputs.version }}"
+            if [[ ! "$TAG" =~ ^v ]]; then
+              TAG="v$TAG"
+            fi
+          else
+            PKG_VER=$(bun -e "console.log(JSON.parse(require('fs').readFileSync('package.json','utf8')).version)")
+            TAG="v${PKG_VER}"
           fi
 
-          VERSION="${GITHUB_REF_NAME#v}"
+          VERSION="${TAG#v}"
           if [[ $VERSION =~ ^[0-9]+\.[0-9]+$ ]]; then
             VERSION="$VERSION.0"
           fi
@@ -58,19 +70,22 @@ jobs:
           CONF_VERSION=$(bun -e "console.log(JSON.parse(require('fs').readFileSync('src-tauri/tauri.conf.json','utf8')).version)")
           CARGO_VERSION=$(sed -n 's/^version = "\(.*\)"/\1/p' src-tauri/Cargo.toml | head -n 1)
 
-          echo "Tag: $VERSION | package.json: $PKG_VERSION | tauri.conf.json: $CONF_VERSION | Cargo.toml: $CARGO_VERSION"
+          echo "Tag: $TAG | Version: $VERSION | package.json: $PKG_VERSION | tauri.conf.json: $CONF_VERSION | Cargo.toml: $CARGO_VERSION"
 
           if [ "$PKG_VERSION" != "$VERSION" ] || [ "$CONF_VERSION" != "$VERSION" ] || [ "$CARGO_VERSION" != "$VERSION" ]; then
             echo "::error::Version files do not match tag $VERSION. Run 'bun run bump $VERSION' and commit before tagging."
             exit 1
           fi
 
+          echo "tag_name=${TAG}" >> "$GITHUB_OUTPUT"
+          echo "version=${VERSION}" >> "$GITHUB_OUTPUT"
+
       - name: Generate release notes
         id: notes
         shell: bash
         run: |
-          TAG="${GITHUB_REF_NAME}"
-          VERSION="${TAG#v}"
+          TAG="${{ steps.ver.outputs.tag_name }}"
+          VERSION="${{ steps.ver.outputs.version }}"
           PREV_TAG=$(git tag --sort=-version:refname | grep '^v' | sed -n '2p')
           if [ -n "$PREV_TAG" ]; then
             RANGE="${PREV_TAG}..HEAD"
@@ -143,13 +158,10 @@ jobs:
         uses: tauri-apps/tauri-action@84b9d35b5fc46c1e45415bdb6144030364f7ebc5 # v0
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
-          TAURI_SIGNING_PASSWORD: ${{ secrets.TAURI_SIGNING_PASSWORD }}
         with:
-          tagName: ${{ github.ref_name }}
-          releaseName: "Bloom ${{ github.ref_name }}"
+          tagName: ${{ steps.ver.outputs.tag_name }}
+          releaseName: "Bloom ${{ steps.ver.outputs.tag_name }}"
           releaseBody: ${{ steps.notes.outputs.body }}
           releaseDraft: false
           prerelease: false
-          includeUpdaterJson: true
-          updaterJsonPreferNsis: true
+          includeUpdaterJson: false
