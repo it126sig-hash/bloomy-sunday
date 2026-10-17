@@ -4436,7 +4436,7 @@ pub async fn get_foreground_app_name() -> Result<String, String> {
         let mut pid = 0u32;
         GetWindowThreadProcessId(hwnd, Some(&mut pid));
         if let Some(path) = crate::commands::process_image_path(pid) {
-            let app_name = crate::commands::app_display_name(&path, Some(hwnd));
+            let app_name = crate::commands::app_display_name(&path, None);
             if !app_name.is_empty() {
                 return Ok(app_name);
             }
