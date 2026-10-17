@@ -2179,6 +2179,42 @@ pub fn open_notification_center() {
 }
 
 #[tauri::command]
+pub async fn open_quick_settings() -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(move || unsafe {
+        use windows::Win32::UI::Input::KeyboardAndMouse::{
+            SendInput, INPUT, INPUT_0, KEYBDINPUT, KEYEVENTF_KEYUP, VIRTUAL_KEY, VK_LWIN,
+        };
+
+        let press = |vk: VIRTUAL_KEY, up: bool| INPUT {
+            r#type: windows::Win32::UI::Input::KeyboardAndMouse::INPUT_KEYBOARD,
+            Anonymous: INPUT_0 {
+                ki: KEYBDINPUT {
+                    wVk: vk,
+                    wScan: 0,
+                    dwFlags: if up { KEYEVENTF_KEYUP } else { Default::default() },
+                    time: 0,
+                    dwExtraInfo: 0,
+                },
+            },
+        };
+
+        let a_key = VIRTUAL_KEY(0x41); // 'A' key for Win+A Quick Settings
+        let inputs = [
+            press(VK_LWIN, false),
+            press(a_key, false),
+            press(a_key, true),
+            press(VK_LWIN, true),
+        ];
+
+        SendInput(&inputs, std::mem::size_of::<INPUT>() as i32);
+        Ok(())
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+
+#[tauri::command]
 pub fn open_system_tray() {
     // The native taskbar is already available when the dock is disabled.
     if !dock_enabled() {

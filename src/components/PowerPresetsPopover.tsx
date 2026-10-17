@@ -105,10 +105,11 @@ export function PowerPresetsPopover({
 			{isOpen && (
 				<motion.div
 					className="topbar-popover power-presets-popover"
-					initial={{ opacity: 0, y: -8, scale: 0.96 }}
-					animate={{ opacity: 1, y: 0, scale: 1 }}
-					exit={{ opacity: 0, y: -8, scale: 0.96 }}
-					transition={{ type: "spring", stiffness: 450, damping: 28 }}
+					initial={{ opacity: 0, scaleY: 0.1, scaleX: 0.96 }}
+					animate={{ opacity: 1, scaleY: 1, scaleX: 1 }}
+					exit={{ opacity: 0, scaleY: 0.1, scaleX: 0.96 }}
+					style={{ originY: 0 }}
+					transition={{ type: "spring", stiffness: 480, damping: 32, mass: 0.8 }}
 					onClick={(e) => e.stopPropagation()}
 				>
 					<div className="topbar-popover-header">

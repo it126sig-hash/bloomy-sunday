@@ -78,10 +78,11 @@ export function SystrayPopover({ isOpen, onClose }: SystrayPopoverProps) {
 				<motion.div
 					ref={popoverRef}
 					className="topbar-popover systray-popover"
-					initial={{ opacity: 0, y: -8, scale: 0.96 }}
-					animate={{ opacity: 1, y: 0, scale: 1 }}
-					exit={{ opacity: 0, y: -8, scale: 0.96 }}
-					transition={{ type: "spring", stiffness: 450, damping: 28 }}
+					initial={{ opacity: 0, scaleY: 0.1, scaleX: 0.96 }}
+					animate={{ opacity: 1, scaleY: 1, scaleX: 1 }}
+					exit={{ opacity: 0, scaleY: 0.1, scaleX: 0.96 }}
+					style={{ originY: 0 }}
+					transition={{ type: "spring", stiffness: 480, damping: 32, mass: 0.8 }}
 					onClick={(e) => e.stopPropagation()}
 					onContextMenu={(e) => e.preventDefault()}
 				>

@@ -2671,14 +2671,6 @@ function App() {
 				<TopBarRight
 					batteryLevel={batteryLevel}
 					isCharging={isCharging}
-					onWifiClick={() => {
-						if (!isOpen || bloomMode !== "wifi") {
-							setBloomMode("wifi");
-							setIsOpen(true);
-						} else {
-							setIsOpen(false);
-						}
-					}}
 					onActivePopupChange={handleTopBarPopupChange}
 				/>
 			</div>
@@ -2711,7 +2703,7 @@ function App() {
 						opacity: 0
 					}}
 					animate={{
-						y: !isReady ? 250 : isOpen ? 38 : isVisible ? (isHidden ? -100 : 0) : -150,
+						y: !isReady ? 250 : isOpen ? 36 : isVisible ? (isHidden ? -100 : 0) : -150,
 						width: !isReady
 							? 34
 							: isExpanded && isVisible && !isHidden
@@ -2723,10 +2715,10 @@ function App() {
 						opacity: isOpen && isVisible && !isHidden ? 1 : 0,
 						scaleX: 1,
 						scaleY: 1,
-						borderTopLeftRadius: isImpacted ? 0 : 18,
-						borderTopRightRadius: isImpacted ? 0 : 18,
-						borderBottomLeftRadius: isCalendarMode ? 28 : 18,
-						borderBottomRightRadius: isCalendarMode ? 28 : 18,
+						borderTopLeftRadius: 0,
+						borderTopRightRadius: 0,
+						borderBottomLeftRadius: isCalendarMode ? 24 : 18,
+						borderBottomRightRadius: isCalendarMode ? 24 : 18,
 						filter: isVisible ? "blur(0px)" : "blur(8px)",
 						pointerEvents: isOpen && isVisible ? "auto" : "none"
 					}}
@@ -2754,7 +2746,7 @@ function App() {
 						default: { type: "spring", stiffness: 500, damping: 30, mass: 1 }
 					}}
 				>
-					<EdgeSurface edge="top" flares={isImpacted} />
+					<EdgeSurface edge="top" flares={false} />
 					<AnimatePresence>
 						{isMusicMode && settingsAmbienceEnabled && albumArtUrl && isOpen && !isCalendarMode && (
 							<motion.div

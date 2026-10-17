@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback } from "react";
+import { useState, useEffect, useCallback, useRef } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import {
@@ -13,6 +13,8 @@ import {
 } from "lucide-react";
 import { PowerPresetsPopover } from "./PowerPresetsPopover";
 import { SystrayPopover } from "./SystrayPopover";
+import { WifiPopover } from "./WifiPopover";
+import { ControlCenterPopover } from "./ControlCenterPopover";
 
 interface WifiStatus {
 	enabled: boolean;
@@ -23,23 +25,23 @@ interface WifiStatus {
 interface TopBarRightProps {
 	batteryLevel: number;
 	isCharging: boolean;
-	onWifiClick?: () => void;
 	onActivePopupChange?: (hasPopup: boolean) => void;
 }
+
+type PopoverId = "systray" | "wifi" | "battery" | "control_center" | null;
 
 export function TopBarRight({
 	batteryLevel,
 	isCharging,
-	onWifiClick,
 	onActivePopupChange
 }: TopBarRightProps) {
-	const [powerOpen, setPowerOpen] = useState(false);
-	const [trayOpen, setTrayOpen] = useState(false);
+	const [activePopover, setActivePopover] = useState<PopoverId>(null);
 	const [wifiStatus, setWifiStatus] = useState<WifiStatus>({
 		enabled: true,
 		connected: false,
 		ssid: undefined
 	});
+	const containerRef = useRef<HTMLDivElement>(null);
 
 	const fetchWifi = useCallback(async () => {
 		try {
@@ -63,11 +65,33 @@ export function TopBarRight({
 	}, [fetchWifi]);
 
 	useEffect(() => {
-		onActivePopupChange?.(powerOpen || trayOpen);
-	}, [powerOpen, trayOpen, onActivePopupChange]);
+		onActivePopupChange?.(activePopover !== null);
+	}, [activePopover, onActivePopupChange]);
+
+	// Close popovers on click outside
+	useEffect(() => {
+		if (!activePopover) return;
+
+		const handlePointerDown = (e: MouseEvent) => {
+			if (containerRef.current && !containerRef.current.contains(e.target as Node)) {
+				setActivePopover(null);
+			}
+		};
+
+		document.addEventListener("pointerdown", handlePointerDown);
+		return () => {
+			document.removeEventListener("pointerdown", handlePointerDown);
+		};
+	}, [activePopover]);
+
+	const togglePopover = (id: PopoverId, e: React.MouseEvent) => {
+		e.stopPropagation();
+		setActivePopover((prev) => (prev === id ? null : id));
+	};
 
 	const handleOpenSettings = async (e: React.MouseEvent) => {
 		e.stopPropagation();
+		setActivePopover(null);
 		try {
 			await invoke("open_settings_window");
 		} catch (err) {
@@ -77,6 +101,7 @@ export function TopBarRight({
 
 	const handleOpenNotifications = async (e: React.MouseEvent) => {
 		e.stopPropagation();
+		setActivePopover(null);
 		try {
 			await invoke("open_notification_center");
 		} catch (err) {
@@ -84,71 +109,81 @@ export function TopBarRight({
 		}
 	};
 
-	const handleOpenControlPanel = async (e: React.MouseEvent) => {
+	const handleControlCenterContextMenu = async (e: React.MouseEvent) => {
+		e.preventDefault();
 		e.stopPropagation();
+		setActivePopover(null);
 		try {
-			await invoke("open_control_panel");
-		} catch {
-			await invoke("open_dock_extra", { kind: "folder", path: "control.exe" }).catch(() => {});
+			// Right-click triggers Windows Quick Settings (Win+A)
+			await invoke("open_quick_settings");
+		} catch (err) {
+			console.error("Failed to open Windows quick settings:", err);
 		}
 	};
 
-	const togglePowerPopover = (e: React.MouseEvent) => {
-		e.stopPropagation();
-		setTrayOpen(false);
-		setPowerOpen((prev) => !prev);
-	};
-
-	const toggleTrayPopover = (e: React.MouseEvent) => {
-		e.stopPropagation();
-		setPowerOpen(false);
-		setTrayOpen((prev) => !prev);
+	const handleToggleWifi = async () => {
+		try {
+			await invoke("wifi_toggle");
+		} catch {
+			// Ignore
+		}
 	};
 
 	return (
-		<div className="topbar-section topbar-right">
-			{/* 1. Bloom Settings icon */}
-			<button
-				type="button"
-				className="topbar-btn"
-				onClick={handleOpenSettings}
-				title="Bloom Settings"
-			>
-				<Settings size={15} />
-			</button>
-
-			<span className="topbar-separator">|</span>
-
-			{/* 2. Notification Bell icon */}
-			<button
-				type="button"
-				className="topbar-btn"
-				onClick={handleOpenNotifications}
-				title="Notifications"
-			>
-				<Bell size={15} />
-			</button>
-
-			<span className="topbar-separator">|</span>
-
-			{/* 3. Control Panel icon */}
-			<button
-				type="button"
-				className="topbar-btn"
-				onClick={handleOpenControlPanel}
-				title="Windows Control Panel"
-			>
-				<SlidersHorizontal size={15} />
-			</button>
-
-			<span className="topbar-separator">|</span>
-
-			{/* 4. Battery icon + level */}
+		<div className="topbar-section topbar-right" ref={containerRef}>
+			{/* 1. System Tray icon */}
 			<div className="topbar-item-wrap">
 				<button
 					type="button"
-					className={`topbar-btn topbar-battery-btn ${powerOpen ? "active" : ""}`}
-					onClick={togglePowerPopover}
+					className={`topbar-btn topbar-tray-btn ${activePopover === "systray" ? "active" : ""}`}
+					onClick={(e) => togglePopover("systray", e)}
+					title="System Tray"
+				>
+					<Grid2X2 size={15} />
+				</button>
+
+				<SystrayPopover
+					isOpen={activePopover === "systray"}
+					onClose={() => setActivePopover(null)}
+				/>
+			</div>
+
+			<span className="topbar-separator">|</span>
+
+			{/* 2. Wi-Fi icon + SSID */}
+			<div className="topbar-item-wrap">
+				<button
+					type="button"
+					className={`topbar-btn topbar-wifi-btn ${activePopover === "wifi" ? "active" : ""}`}
+					onClick={(e) => togglePopover("wifi", e)}
+					title={`Wi-Fi: ${wifiStatus.connected ? wifiStatus.ssid || "Connected" : "Not connected"}\nClick to view networks`}
+				>
+					{wifiStatus.connected ? (
+						<Wifi size={15} />
+					) : (
+						<WifiOff size={15} style={{ opacity: 0.5 }} />
+					)}
+					{wifiStatus.connected && wifiStatus.ssid && (
+						<span className="topbar-stat-text topbar-wifi-ssid">{wifiStatus.ssid}</span>
+					)}
+				</button>
+
+				<WifiPopover
+					isOpen={activePopover === "wifi"}
+					onClose={() => setActivePopover(null)}
+					enabled={wifiStatus.enabled}
+					onToggle={handleToggleWifi}
+				/>
+			</div>
+
+			<span className="topbar-separator">|</span>
+
+			{/* 3. Battery icon + level */}
+			<div className="topbar-item-wrap">
+				<button
+					type="button"
+					className={`topbar-btn topbar-battery-btn ${activePopover === "battery" ? "active" : ""}`}
+					onClick={(e) => togglePopover("battery", e)}
 					title={`Battery: ${batteryLevel}% ${isCharging ? "(Charging)" : ""}\nClick for Power Presets`}
 				>
 					{isCharging ? (
@@ -160,8 +195,8 @@ export function TopBarRight({
 				</button>
 
 				<PowerPresetsPopover
-					isOpen={powerOpen}
-					onClose={() => setPowerOpen(false)}
+					isOpen={activePopover === "battery"}
+					onClose={() => setActivePopover(null)}
 					batteryLevel={batteryLevel}
 					isCharging={isCharging}
 				/>
@@ -169,39 +204,48 @@ export function TopBarRight({
 
 			<span className="topbar-separator">|</span>
 
-			{/* 5. Wi-Fi icon + SSID */}
+			{/* 4. Control Center icon */}
+			<div className="topbar-item-wrap">
+				<button
+					type="button"
+					className={`topbar-btn topbar-cc-btn ${activePopover === "control_center" ? "active" : ""}`}
+					onClick={(e) => togglePopover("control_center", e)}
+					onContextMenu={handleControlCenterContextMenu}
+					title="Control Center (Left-click: Bloom CC, Right-click: Windows Win+A)"
+				>
+					<SlidersHorizontal size={15} />
+				</button>
+
+				<ControlCenterPopover
+					isOpen={activePopover === "control_center"}
+					onClose={() => setActivePopover(null)}
+					onOpenWifi={() => setActivePopover("wifi")}
+				/>
+			</div>
+
+			<span className="topbar-separator">|</span>
+
+			{/* 5. Notification Bell icon */}
 			<button
 				type="button"
-				className="topbar-btn topbar-wifi-btn"
-				onClick={(e) => {
-					e.stopPropagation();
-					setPowerOpen(false);
-					setTrayOpen(false);
-					onWifiClick?.();
-				}}
-				title={`Wi-Fi: ${wifiStatus.connected ? wifiStatus.ssid || "Connected" : "Not connected"}\nClick to open Wi-Fi settings`}
+				className="topbar-btn"
+				onClick={handleOpenNotifications}
+				title="Notifications"
 			>
-				{wifiStatus.connected ? <Wifi size={15} /> : <WifiOff size={15} style={{ opacity: 0.5 }} />}
-				{wifiStatus.connected && wifiStatus.ssid && (
-					<span className="topbar-stat-text topbar-wifi-ssid">{wifiStatus.ssid}</span>
-				)}
+				<Bell size={15} />
 			</button>
 
 			<span className="topbar-separator">|</span>
 
-			{/* 6. System Tray icon */}
-			<div className="topbar-item-wrap">
-				<button
-					type="button"
-					className={`topbar-btn topbar-tray-btn ${trayOpen ? "active" : ""}`}
-					onClick={toggleTrayPopover}
-					title="System Tray"
-				>
-					<Grid2X2 size={15} />
-				</button>
-
-				<SystrayPopover isOpen={trayOpen} onClose={() => setTrayOpen(false)} />
-			</div>
+			{/* 6. Bloom Settings icon (far right) */}
+			<button
+				type="button"
+				className="topbar-btn"
+				onClick={handleOpenSettings}
+				title="Bloom Settings"
+			>
+				<Settings size={15} />
+			</button>
 		</div>
 	);
 }

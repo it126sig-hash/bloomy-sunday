@@ -114,6 +114,7 @@ fn main() {
             open_wifi_settings,
             open_sound_settings,
             open_notification_center,
+            open_quick_settings,
             open_system_tray,
             set_ignore_cursor_events,
             set_window_height,
