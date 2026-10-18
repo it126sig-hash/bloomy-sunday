@@ -10,7 +10,8 @@ use crate::services::{
 };
 use crate::state::*;
 use crate::types::{
-    AppInfo, AudioSessionInfo, BrightnessChangeEvent, IntRect, VolumeChangeEvent, WifiStatus,
+    AppInfo, AudioSessionInfo, BrightnessChangeEvent, IntRect, VirtualDesktopInfo, VolumeChangeEvent,
+    WifiStatus,
 };
 use crate::utils::*;
 use std::collections::HashMap;
@@ -133,6 +134,11 @@ pub async fn update_notch_rect(rect: IntRect) {
     if let Ok(mut r) = NOTCH_RECT.lock() {
         *r = Some(rect);
     }
+}
+
+#[tauri::command]
+pub async fn set_notch_open(open: bool) {
+    crate::state::NOTCH_IS_OPEN.store(open, std::sync::atomic::Ordering::Relaxed);
 }
 
 #[tauri::command]
@@ -459,7 +465,7 @@ pub async fn change_dock_mode(app: AppHandle, mode: String) {
 pub async fn change_notch_mode(app: AppHandle, mode: String) {
     if let Some(main_win) = app.get_webview_window("main") {
         if mode == "fixed" {
-            crate::services::apply_main_appbar_mode(&app, true);
+            crate::services::apply_main_appbar_mode(&app, false);
         } else {
             let _ = main_win.show();
             // Locked helper so a concurrent display/power event cannot
@@ -4292,6 +4298,9 @@ pub async fn open_shell_folder(folder: String) -> Result<(), String> {
             "users" => windows::core::w!("shell:UsersFilesFolder"),
             "downloads" => windows::core::w!("shell:Downloads"),
             "documents" => windows::core::w!("shell:Personal"),
+            "music" => windows::core::w!("shell:My Music"),
+            "video" | "videos" => windows::core::w!("shell:My Video"),
+            "thispc" | "this-pc" => windows::core::w!("shell:MyComputerFolder"),
             _ => windows::core::w!("shell:MyComputerFolder"),
         };
         let result = ShellExecuteW(
@@ -4401,7 +4410,11 @@ pub struct PowerPreset {
 #[tauri::command]
 pub async fn get_power_presets() -> Result<Vec<PowerPreset>, String> {
     tauri::async_runtime::spawn_blocking(|| {
+        use std::os::windows::process::CommandExt;
+        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+
         let output = std::process::Command::new("powercfg.exe")
+            .creation_flags(CREATE_NO_WINDOW)
             .arg("/list")
             .output()
             .map_err(|e| e.to_string())?;
@@ -4441,7 +4454,11 @@ pub async fn get_power_presets() -> Result<Vec<PowerPreset>, String> {
 #[tauri::command]
 pub async fn set_power_preset(guid: String) -> Result<(), String> {
     tauri::async_runtime::spawn_blocking(move || {
+        use std::os::windows::process::CommandExt;
+        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+
         let _ = std::process::Command::new("powercfg.exe")
+            .creation_flags(CREATE_NO_WINDOW)
             .args(["/setactive", &guid])
             .output();
         Ok(())
@@ -4483,6 +4500,112 @@ pub async fn get_foreground_app_name() -> Result<String, String> {
         } else {
             Ok("Desktop".into())
         }
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+pub async fn get_virtual_desktops() -> Result<Vec<VirtualDesktopInfo>, String> {
+    tauri::async_runtime::spawn_blocking(move || unsafe {
+        use windows::core::PCWSTR;
+        use windows::Win32::System::Registry::{
+            RegCloseKey, RegOpenKeyExW, RegQueryValueExW, HKEY, HKEY_CURRENT_USER, KEY_READ,
+            REG_BINARY, REG_SZ, REG_VALUE_TYPE,
+        };
+
+        let subkey = windows::core::w!("Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\VirtualDesktops");
+        let mut hkey = HKEY::default();
+        if RegOpenKeyExW(HKEY_CURRENT_USER, subkey, Some(0), KEY_READ, &mut hkey).is_err() {
+            return Ok(vec![VirtualDesktopInfo {
+                id: 0,
+                name: "Workspace 1".into(),
+                is_active: true,
+                wallpaper: None,
+            }]);
+        }
+
+        let query_raw = |key: HKEY, val_name: &str, expected: REG_VALUE_TYPE| -> Option<Vec<u8>> {
+            let wide_name: Vec<u16> = val_name.encode_utf16().chain(Some(0)).collect();
+            let mut kind = REG_VALUE_TYPE::default();
+            let mut size = 0u32;
+            let _ = RegQueryValueExW(key, PCWSTR(wide_name.as_ptr()), None, Some(&mut kind), None, Some(&mut size));
+            if kind != expected || size == 0 || size > 65536 {
+                return None;
+            }
+            let mut buf = vec![0u8; size as usize];
+            if RegQueryValueExW(key, PCWSTR(wide_name.as_ptr()), None, Some(&mut kind), Some(buf.as_mut_ptr()), Some(&mut size)).is_ok() {
+                buf.truncate(size as usize);
+                Some(buf)
+            } else {
+                None
+            }
+        };
+
+        let query_string = |key: HKEY, val_name: &str| -> Option<String> {
+            let bytes = query_raw(key, val_name, REG_SZ)?;
+            let chars: Vec<u16> = bytes
+                .chunks_exact(2)
+                .map(|b| u16::from_le_bytes([b[0], b[1]]))
+                .take_while(|c| *c != 0)
+                .collect();
+            String::from_utf16(&chars).ok()
+        };
+
+        let current_guid = query_raw(hkey, "CurrentVirtualDesktop", REG_BINARY);
+        let ids_raw = query_raw(hkey, "VirtualDesktopIDs", REG_BINARY);
+
+        let mut list = Vec::new();
+
+        if let Some(ids) = ids_raw {
+            let chunk_count = ids.len() / 16;
+            for i in 0..chunk_count {
+                let chunk = &ids[i * 16..(i + 1) * 16];
+                let is_active = current_guid.as_ref().map_or(i == 0, |cur| cur.as_slice() == chunk);
+
+                let d1 = u32::from_le_bytes([chunk[0], chunk[1], chunk[2], chunk[3]]);
+                let d2 = u16::from_le_bytes([chunk[4], chunk[5]]);
+                let d3 = u16::from_le_bytes([chunk[6], chunk[7]]);
+                let guid_str = format!(
+                    "{{{:08X}-{:04X}-{:04X}-{:02X}{:02X}-{:02X}{:02X}{:02X}{:02X}{:02X}{:02X}}}",
+                    d1, d2, d3,
+                    chunk[8], chunk[9],
+                    chunk[10], chunk[11], chunk[12], chunk[13], chunk[14], chunk[15]
+                );
+
+                let desktop_path = format!("Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\VirtualDesktops\\Desktops\\{}", guid_str);
+                let wide_path: Vec<u16> = desktop_path.encode_utf16().chain(Some(0)).collect();
+                let mut dkey = HKEY::default();
+                let mut name = None;
+                let mut wallpaper = None;
+                if RegOpenKeyExW(HKEY_CURRENT_USER, PCWSTR(wide_path.as_ptr()), Some(0), KEY_READ, &mut dkey).is_ok() {
+                    name = query_string(dkey, "Name");
+                    wallpaper = query_string(dkey, "Wallpaper");
+                    let _ = RegCloseKey(dkey);
+                }
+
+                let final_name = name.filter(|s| !s.trim().is_empty()).unwrap_or_else(|| format!("Workspace {}", i + 1));
+                list.push(VirtualDesktopInfo {
+                    id: i,
+                    name: final_name,
+                    is_active,
+                    wallpaper,
+                });
+            }
+        }
+
+        let _ = RegCloseKey(hkey);
+
+        if list.is_empty() {
+            list.push(VirtualDesktopInfo {
+                id: 0,
+                name: "Workspace 1".into(),
+                is_active: true,
+                wallpaper: None,
+            });
+        }
+
+        Ok(list)
     })
     .await
     .map_err(|e| e.to_string())?

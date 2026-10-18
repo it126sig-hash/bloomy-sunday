@@ -1,3 +1,5 @@
+@import "./components/ControlCenter.css";
+
 html,
 body {
 	margin: 0;
@@ -891,15 +893,34 @@ body {
 	overflow-x: hidden;
 	width: 100%;
 	padding: 2px 0;
-	scrollbar-width: thin;
-	scrollbar-color: rgba(255, 255, 255, 0.18) transparent;
+	scrollbar-width: none;
+	-ms-overflow-style: none;
 }
 .sidebar-apps-scroll::-webkit-scrollbar {
-	width: 3px;
+	display: none;
+	width: 0;
+	height: 0;
 }
-.sidebar-apps-scroll::-webkit-scrollbar-thumb {
-	background: rgba(255, 255, 255, 0.2);
-	border-radius: 3px;
+
+.sidebar-scroll-arrow {
+	width: 24px;
+	height: 12px;
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	background: transparent;
+	border: none;
+	padding: 0;
+	color: var(--c-text-muted, rgba(255, 255, 255, 0.4));
+	cursor: pointer;
+	border-radius: 4px;
+	transition: all 0.2s ease;
+	flex-shrink: 0;
+	margin: 1px 0;
+}
+.sidebar-scroll-arrow:hover {
+	color: var(--c-accent, #e2869b);
+	background: rgba(226, 134, 155, 0.15);
 }
 
 .sidebar-reorder-group {
@@ -968,7 +989,7 @@ body {
 .window-title-vertical {
 	writing-mode: vertical-rl;
 	transform: rotate(180deg);
-	font-family: 'JetBrains Mono', Consolas, monospace;
+	font-family: "JetBrains Mono", Consolas, monospace;
 	font-size: 11px;
 	font-weight: 500;
 	letter-spacing: 0.5px;
@@ -1019,7 +1040,10 @@ body {
 	justify-content: center;
 	cursor: pointer;
 	padding: 0;
-	transition: background 0.25s, color 0.25s, transform 0.25s var(--c-ease);
+	transition:
+		background 0.25s,
+		color 0.25s,
+		transform 0.25s var(--c-ease);
 }
 .sys-btn:hover,
 .sys-btn.active {
@@ -1034,7 +1058,7 @@ body {
 	display: flex;
 	flex-direction: column;
 	align-items: center;
-	font-family: 'JetBrains Mono', Consolas, monospace;
+	font-family: "JetBrains Mono", Consolas, monospace;
 	font-size: 10px;
 	font-weight: 600;
 	line-height: 1.25;
@@ -1044,7 +1068,9 @@ body {
 	border-radius: 8px;
 	user-select: none;
 	cursor: pointer;
-	transition: background 0.2s, color 0.2s;
+	transition:
+		background 0.2s,
+		color 0.2s;
 }
 .sidebar-clock:hover,
 .sidebar-clock.active {
@@ -1062,7 +1088,9 @@ body {
 
 /* Top Bar & Popover Smooth Drop Shadow */
 .topbar-shadow {
-	box-shadow: 0 20px 50px -10px rgba(22, 14, 32, 0.55), 0 8px 20px -6px rgba(0, 0, 0, 0.35);
+	box-shadow:
+		0 20px 50px -10px rgba(22, 14, 32, 0.55),
+		0 8px 20px -6px rgba(0, 0, 0, 0.35);
 }
 
 /* Subtle Inner Card Border */
@@ -1084,10 +1112,10 @@ body {
 	top: -20px;
 	left: 0;
 	width: 20px;
-	height: 20px;
-	background: radial-gradient(circle at 100% 0%, transparent 20px, #1a1920 20.5px);
+	height: 21px;
 	pointer-events: none;
 	z-index: 10;
+	overflow: visible;
 }
 
 .tray-ear-bottom {
@@ -1095,31 +1123,99 @@ body {
 	bottom: -20px;
 	left: 0;
 	width: 20px;
-	height: 20px;
-	background: radial-gradient(circle at 100% 100%, transparent 20px, #1a1920 20.5px);
+	height: 21px;
 	pointer-events: none;
 	z-index: 10;
+	overflow: visible;
 }
 
-/* Unified Popover Container (Attached to 40px left sidebar) */
+/* Unified Popover Container (Attached to left sidebar) */
 .unified-notch-popover {
 	position: fixed;
-	left: 40px;
-	background: #1a1920;
+	left: calc(var(--c-sidebar-w) - 1px);
+	background: var(--c-frame-bg);
+	backdrop-filter: blur(28px);
+	-webkit-backdrop-filter: blur(28px);
 	border-radius: 0 24px 24px 0;
-	border-top: 1px solid rgba(255, 255, 255, 0.08);
-	border-bottom: 1px solid rgba(255, 255, 255, 0.08);
-	border-right: 1px solid rgba(255, 255, 255, 0.08);
+	border-top: 1px solid var(--c-border);
+	border-bottom: 1px solid var(--c-border);
+	border-right: 1px solid var(--c-border);
 	border-left: none;
-	box-shadow: 0 20px 50px -10px rgba(22, 14, 32, 0.55), 0 8px 20px -6px rgba(0, 0, 0, 0.35);
+	box-shadow:
+		14px 18px 40px -10px rgba(0, 0, 0, 0.5),
+		6px 6px 16px -4px rgba(0, 0, 0, 0.3);
 	z-index: 60;
 	pointer-events: auto;
+	transform-origin: left center;
 }
 
 /* 1. Bottom-Left Tray Notch Popover */
 .tray-notch-popover {
-	bottom: 16px;
-	width: 290px;
+	width: 320px;
+}
+
+/* Start Menu Notch Popover */
+.start-menu-notch-popover {
+	width: 200px;
+	padding: 10px 8px;
+	box-sizing: border-box;
+	display: flex;
+	flex-direction: column;
+	gap: 2px;
+}
+
+.start-menu-section-label {
+	font-size: 10px;
+	font-weight: 600;
+	text-transform: uppercase;
+	letter-spacing: 0.6px;
+	color: var(--c-text-muted);
+	padding: 4px 10px 2px;
+}
+
+.start-menu-item {
+	display: flex;
+	align-items: center;
+	gap: 10px;
+	width: 100%;
+	padding: 7px 10px;
+	border-radius: 8px;
+	border: none;
+	background: transparent;
+	color: var(--c-text-main);
+	font-size: 12.5px;
+	font-weight: 500;
+	cursor: pointer;
+	transition:
+		background 0.15s var(--c-ease),
+		color 0.15s var(--c-ease);
+	box-sizing: border-box;
+	text-align: left;
+}
+
+.start-menu-item:hover {
+	background: var(--c-card-hover);
+	color: #ffffff;
+}
+
+.light-mode .start-menu-item:hover {
+	color: var(--c-text-main);
+}
+
+.start-menu-item.power-off:hover {
+	background: rgba(255, 69, 58, 0.2);
+	color: #ff453a;
+}
+
+.start-menu-divider {
+	height: 1px;
+	background: var(--c-border);
+	margin: 5px 6px;
+}
+
+.sidebar-launcher-btn.active {
+	background: var(--c-card-bg);
+	transform: scale(1.1);
 }
 
 /* Popover Mini Switcher Header */
@@ -1228,7 +1324,7 @@ body {
 
 .app-hover-count {
 	font-size: 9.5px;
-	font-family: 'JetBrains Mono', Consolas, monospace;
+	font-family: "JetBrains Mono", Consolas, monospace;
 	padding: 2px 6px;
 	border-radius: 10px;
 	background: rgba(255, 255, 255, 0.06);
@@ -1392,7 +1488,7 @@ body {
 .thumb-footer-info {
 	font-size: 8.5px;
 	color: rgba(255, 255, 255, 0.4);
-	font-family: 'JetBrains Mono', Consolas, monospace;
+	font-family: "JetBrains Mono", Consolas, monospace;
 	white-space: nowrap;
 	overflow: hidden;
 	text-overflow: ellipsis;
@@ -1414,7 +1510,7 @@ body {
 .clock-time-big {
 	font-size: 20px;
 	font-weight: 700;
-	font-family: 'JetBrains Mono', Consolas, monospace;
+	font-family: "JetBrains Mono", Consolas, monospace;
 	color: #fff;
 	line-height: 1;
 }
@@ -1485,3 +1581,154 @@ body {
 	background: #141419;
 }
 
+/* ==================== DOCK SYSTRAY VIEW ==================== */
+.dock-systray-container {
+	display: flex;
+	flex-direction: column;
+	gap: 12px;
+	padding: 2px 0;
+}
+
+.dock-systray-header {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	padding: 0 4px;
+}
+
+.dock-systray-title-wrap {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+}
+
+.dock-systray-title {
+	font-size: 11px;
+	font-weight: 700;
+	color: var(--c-text-main);
+	letter-spacing: 0.02em;
+	text-transform: uppercase;
+}
+
+.dock-systray-badge {
+	font-size: 9.5px;
+	font-family: "JetBrains Mono", Consolas, monospace;
+	padding: 1px 6px;
+	border-radius: 10px;
+	background: var(--c-accent-soft);
+	color: var(--c-accent);
+	font-weight: 600;
+}
+
+.dock-systray-actions {
+	display: flex;
+	align-items: center;
+	gap: 4px;
+}
+
+.dock-systray-action-btn {
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	width: 24px;
+	height: 24px;
+	border-radius: 6px;
+	border: 1px solid transparent;
+	background: transparent;
+	color: var(--c-text-muted);
+	cursor: pointer;
+	transition: all 0.2s var(--c-ease);
+}
+
+.dock-systray-action-btn:hover {
+	color: var(--c-text-main);
+	background: var(--c-card-bg);
+	border-color: var(--c-border);
+}
+
+.dock-systray-grid {
+	display: grid;
+	grid-template-columns: repeat(5, 1fr);
+	gap: 8px;
+	max-height: 280px;
+	overflow-y: auto;
+	scrollbar-width: none;
+	padding: 2px;
+}
+.dock-systray-grid::-webkit-scrollbar {
+	display: none;
+}
+
+.dock-systray-item {
+	aspect-ratio: 1;
+	border-radius: 12px;
+	border: 1px solid var(--c-border);
+	background: var(--c-card-bg);
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	cursor: pointer;
+	position: relative;
+	transition: all 0.2s cubic-bezier(0.16, 1, 0.3, 1);
+	padding: 6px;
+}
+
+.dock-systray-item:hover {
+	border-color: var(--c-accent);
+	background: var(--c-card-hover);
+	transform: translateY(-2px);
+	box-shadow: 0 6px 16px -4px rgba(0, 0, 0, 0.45);
+}
+
+.dock-systray-item:active {
+	transform: translateY(0);
+}
+
+.dock-systray-icon {
+	width: 22px;
+	height: 22px;
+	object-fit: contain;
+	filter: drop-shadow(0 2px 4px rgba(0, 0, 0, 0.25));
+}
+
+.dock-systray-fallback {
+	font-size: 11px;
+	font-weight: 700;
+	color: var(--c-accent);
+	display: flex;
+	align-items: center;
+	justify-content: center;
+}
+
+.dock-systray-empty {
+	display: flex;
+	flex-direction: column;
+	align-items: center;
+	justify-content: center;
+	gap: 8px;
+	padding: 28px 12px;
+	color: var(--c-text-muted);
+	font-size: 11px;
+	text-align: center;
+}
+
+.dock-systray-open-native-btn {
+	display: inline-flex;
+	align-items: center;
+	gap: 6px;
+	font-size: 11px;
+	font-weight: 600;
+	color: var(--c-accent);
+	background: var(--c-accent-soft);
+	border: 1px solid transparent;
+	border-radius: 8px;
+	padding: 6px 12px;
+	cursor: pointer;
+	transition: all 0.2s var(--c-ease);
+	margin-top: 4px;
+}
+
+.dock-systray-open-native-btn:hover {
+	background: var(--c-accent);
+	color: #fff;
+}

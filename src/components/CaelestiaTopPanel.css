@@ -34,40 +34,173 @@
    Top Handle (Collapsed state)
    -------------------------------------------------------------------------- */
 .caelestia-top-handle {
-	width: 120px;
-	height: 12px;
-	background: var(--c-panel-bg);
-	border-radius: 0 0 12px 12px;
+	position: relative;
+	overflow: visible;
+	background: var(--c-panel-bg, #1e1e26);
+	color: var(--c-accent, #e2869b);
+	padding: 4px 14px 5px;
+	height: auto;
+	min-height: 24px;
+	border-radius: 0 0 16px 16px;
 	border: 1px solid var(--c-border);
 	border-top: none;
 	cursor: pointer;
 	display: flex;
 	align-items: center;
 	justify-content: center;
-	transition: width 0.35s var(--c-fluid-ease), height 0.35s var(--c-fluid-ease), background 0.4s;
-	position: relative;
-	box-shadow: 0 4px 12px rgba(0, 0, 0, 0.35);
-	padding: 0;
+	gap: 6px;
+	box-shadow: 0 4px 16px rgba(0, 0, 0, 0.45);
 	outline: none;
+	transition: all 0.35s var(--c-fluid-ease);
 }
 
 .caelestia-top-handle .top-handle-pill {
-	width: 36px;
+	width: 32px;
 	height: 3px;
 	border-radius: 4px;
-	background: var(--c-text-muted);
-	opacity: 0.5;
-	transition: opacity 0.3s, width 0.3s;
+	background: var(--c-accent, #e2869b);
+	opacity: 0.6;
+	transition: all 0.25s ease;
 }
 
-.caelestia-top-handle:hover {
-	width: 160px;
+.caelestia-top-handle:hover .top-handle-pill,
+.caelestia-top-handle.hovered .top-handle-pill {
+	width: 0;
+	opacity: 0;
+	margin: 0;
+	overflow: hidden;
+}
+
+.caelestia-handle-content {
+	display: flex;
+	align-items: center;
+	gap: 6px;
+	font-size: 11px;
+	font-weight: 600;
+	font-family: "JetBrains Mono", Consolas, monospace;
+	letter-spacing: -0.01em;
+	color: var(--c-accent, #e2869b);
+}
+
+/* Media playing indicator on notch */
+.notch-media-indicator {
+	display: inline-flex;
+	align-items: center;
+	gap: 6px;
+	color: var(--c-accent, #e2869b);
+}
+
+.notch-media-disc {
+	flex-shrink: 0;
+}
+
+.notch-media-disc.spinning {
+	animation: disc-spin 3s linear infinite;
+}
+
+.notch-eq-bars {
+	display: inline-flex;
+	align-items: flex-end;
+	gap: 2px;
+	height: 12px;
+}
+
+.notch-eq-bar {
+	width: 2.5px;
+	background: var(--c-accent, #e2869b);
+	border-radius: 1px;
+	animation: notch-eq-pulse 0.8s ease-in-out infinite alternate;
+}
+
+.notch-eq-bar.b1 {
+	height: 4px;
+	animation-delay: 0.1s;
+}
+
+.notch-eq-bar.b2 {
+	height: 11px;
+	animation-delay: 0.35s;
+}
+
+.notch-eq-bar.b3 {
+	height: 7px;
+	animation-delay: 0.2s;
+}
+
+@keyframes notch-eq-pulse {
+	0% {
+		height: 3px;
+	}
+	100% {
+		height: 11px;
+	}
+}
+
+/* Date and time: only shown on hover */
+.caelestia-handle-datetime {
+	display: inline-flex;
+	align-items: center;
+	gap: 5px;
+	max-width: 0;
+	opacity: 0;
+	overflow: hidden;
+	white-space: nowrap;
+	pointer-events: none;
+	transition:
+		max-width 0.35s var(--c-fluid-ease),
+		opacity 0.25s ease,
+		margin 0.25s ease;
+}
+
+.caelestia-top-handle:hover .caelestia-handle-datetime,
+.caelestia-top-handle.hovered .caelestia-handle-datetime {
+	max-width: 320px;
+	opacity: 1;
+	pointer-events: auto;
+}
+
+.caelestia-handle-chevron {
+	color: var(--c-accent, #e2869b);
+	transition: transform 0.25s ease;
+	flex-shrink: 0;
+}
+
+.caelestia-top-handle:hover .caelestia-handle-chevron,
+.caelestia-top-handle.hovered .caelestia-handle-chevron {
+	transform: translateY(1.5px);
+}
+
+.caelestia-handle-text {
+	color: var(--c-accent, #e2869b);
+	white-space: nowrap;
+}
+
+.top-handle-ear-left {
+	position: absolute;
+	top: 0;
+	left: -16px;
+	width: 16px;
 	height: 16px;
+	background: radial-gradient(
+		circle at 0% 100%,
+		transparent 16px,
+		var(--c-panel-bg, #1e1e26) 16.5px
+	);
+	pointer-events: none;
 }
 
-.caelestia-top-handle:hover .top-handle-pill {
-	opacity: 0.9;
-	width: 48px;
+.top-handle-ear-right {
+	position: absolute;
+	top: 0;
+	right: -16px;
+	width: 16px;
+	height: 16px;
+	background: radial-gradient(
+		circle at 100% 100%,
+		transparent 16px,
+		var(--c-panel-bg, #1e1e26) 16.5px
+	);
+	pointer-events: none;
 }
 
 .caelestia-top-handle.open {
@@ -77,6 +210,34 @@
 	margin: 0;
 	border: none;
 	overflow: hidden;
+}
+
+.caelestia-panel-ear-left {
+	position: absolute;
+	top: 0;
+	left: -24px;
+	width: 24px;
+	height: 24px;
+	background: radial-gradient(
+		circle at 0% 100%,
+		transparent 24px,
+		var(--c-panel-bg, #1e1e26) 24.5px
+	);
+	pointer-events: none;
+}
+
+.caelestia-panel-ear-right {
+	position: absolute;
+	top: 0;
+	right: -24px;
+	width: 24px;
+	height: 24px;
+	background: radial-gradient(
+		circle at 100% 100%,
+		transparent 24px,
+		var(--c-panel-bg, #1e1e26) 24.5px
+	);
+	pointer-events: none;
 }
 
 /* --------------------------------------------------------------------------
@@ -95,8 +256,11 @@
 	overflow: hidden;
 	transform: translateY(-16px) scale(0.97);
 	transform-origin: top center;
-	transition: max-height 0.55s var(--c-fluid-ease), opacity 0.35s var(--c-fluid-ease),
-		transform 0.55s var(--c-fluid-ease), background-color 0.4s;
+	transition:
+		max-height 0.55s var(--c-fluid-ease),
+		opacity 0.35s var(--c-fluid-ease),
+		transform 0.55s var(--c-fluid-ease),
+		background-color 0.4s;
 	box-shadow: var(--c-shadow);
 	position: relative;
 	padding: 0 22px;
@@ -107,6 +271,7 @@
 .caelestia-top-panel.visible {
 	max-height: 420px;
 	opacity: 1;
+	overflow: visible;
 	transform: translateY(0) scale(1);
 	padding: 14px 22px 20px 22px;
 	pointer-events: auto;
@@ -161,7 +326,9 @@
 	gap: 6px;
 	cursor: pointer;
 	padding: 6px 0;
-	transition: color 0.25s var(--c-fluid-ease), transform 0.2s;
+	transition:
+		color 0.25s var(--c-fluid-ease),
+		transform 0.2s;
 	outline: none;
 }
 
@@ -197,7 +364,9 @@
 	display: flex;
 	align-items: center;
 	justify-content: center;
-	transition: color 0.2s, background 0.2s;
+	transition:
+		color 0.2s,
+		background 0.2s;
 }
 
 .caelestia-panel-close-btn:hover {
@@ -248,7 +417,9 @@
 	border-radius: 18px;
 	padding: 12px 14px;
 	border: 1px solid var(--c-border);
-	transition: background 0.35s var(--c-fluid-ease), transform 0.25s var(--c-fluid-ease);
+	transition:
+		background 0.35s var(--c-fluid-ease),
+		transform 0.25s var(--c-fluid-ease);
 }
 
 .caelestia-bento-card:hover {
@@ -485,13 +656,7 @@
 	position: absolute;
 	inset: 0;
 	border-radius: 50%;
-	background: repeating-radial-gradient(
-		circle,
-		#111 0,
-		#111 3px,
-		#222 4px,
-		#222 5px
-	);
+	background: repeating-radial-gradient(circle, #111 0, #111 3px, #222 4px, #222 5px);
 	display: flex;
 	align-items: center;
 	justify-content: center;
@@ -779,10 +944,23 @@
    -------------------------------------------------------------------------- */
 .caelestia-ws-grid {
 	display: grid;
-	grid-template-columns: repeat(4, 1fr);
+	grid-template-columns: repeat(auto-fit, minmax(130px, 1fr));
 	gap: 12px;
 	height: 240px;
 	align-items: center;
+	width: 100%;
+}
+
+.caelestia-ws-active-pill {
+	margin-left: auto;
+	font-size: 9px;
+	font-weight: 700;
+	text-transform: uppercase;
+	letter-spacing: 0.05em;
+	padding: 2px 6px;
+	border-radius: 6px;
+	background: var(--c-accent-soft);
+	color: var(--c-accent);
 }
 
 .caelestia-ws-card {

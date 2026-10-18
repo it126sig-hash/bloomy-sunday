@@ -136,6 +136,7 @@ fn main() {
             launch_new_instance,
             update_dock_rect,
             update_notch_rect,
+            set_notch_open,
             set_dock_hovered,
             set_notch_hovered,
             set_notch_visible,
@@ -216,6 +217,7 @@ fn main() {
             open_shell_folder,
             system_power_action,
             switch_virtual_desktop,
+            get_virtual_desktops,
             get_power_presets,
             set_power_preset,
             get_foreground_app_name

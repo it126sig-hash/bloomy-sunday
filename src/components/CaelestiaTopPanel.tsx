@@ -16,7 +16,8 @@ import {
 	Globe,
 	Terminal,
 	Settings,
-	X
+	X,
+	ChevronDown
 } from "lucide-react";
 import "./CaelestiaTopPanel.css";
 
@@ -51,6 +52,13 @@ export interface CaelestiaTopPanelProps {
 	batteryLevel: number;
 }
 
+export interface WorkspaceItem {
+	id: number;
+	name: string;
+	is_active?: boolean;
+	wallpaper?: string;
+}
+
 export function CaelestiaTopPanel({
 	isOpen,
 	onToggle,
@@ -70,7 +78,43 @@ export function CaelestiaTopPanel({
 	ramUsage,
 	batteryLevel
 }: CaelestiaTopPanelProps) {
+	const [workspaces, setWorkspaces] = useState<WorkspaceItem[]>([
+		{ id: 0, name: "Workspace 1", is_active: true }
+	]);
 	const [activeWorkspace, setActiveWorkspace] = useState(0);
+	const [isHandleHovered, setIsHandleHovered] = useState(false);
+
+	const isAudioActive = Boolean(isPlaying || mediaInfo?.is_playing);
+
+	useEffect(() => {
+		let cancelled = false;
+		const loadDesktops = async () => {
+			try {
+				const list = await invoke<WorkspaceItem[]>("get_virtual_desktops");
+				if (!cancelled && Array.isArray(list) && list.length > 0) {
+					setWorkspaces(list);
+					const active = list.find((w) => w.is_active);
+					if (active !== undefined) {
+						setActiveWorkspace(active.id);
+					}
+				}
+			} catch {
+				// Fallback if command not supported
+			}
+		};
+
+		loadDesktops();
+		if (isOpen && activeTab === 2) {
+			const interval = window.setInterval(loadDesktops, 2000);
+			return () => {
+				cancelled = true;
+				window.clearInterval(interval);
+			};
+		}
+		return () => {
+			cancelled = true;
+		};
+	}, [isOpen, activeTab]);
 
 	useEffect(() => {
 		if (!isOpen) return;
@@ -97,6 +141,12 @@ export function CaelestiaTopPanel({
 		if (diff !== 0) {
 			invoke("switch_virtual_desktop", { direction: diff }).catch(() => {});
 			setActiveWorkspace(target);
+			setWorkspaces((prev) =>
+				prev.map((w) => ({
+					...w,
+					is_active: w.id === target
+				}))
+			);
 		}
 	};
 
@@ -119,24 +169,55 @@ export function CaelestiaTopPanel({
 
 	return (
 		<div className="caelestia-notch-wrapper">
-			{/* Collapsed top handle */}
+			{/* Collapsed top handle with Camellia Notch Ears */}
 			<button
 				type="button"
-				className={`caelestia-top-handle ${isOpen ? "open" : ""}`}
+				className={`caelestia-top-handle ${isOpen ? "open" : ""} ${isHandleHovered ? "hovered" : ""} ${isAudioActive ? "has-audio" : ""}`}
+				onMouseEnter={() => setIsHandleHovered(true)}
+				onMouseLeave={() => setIsHandleHovered(false)}
 				onClick={(e) => {
 					e.stopPropagation();
 					onToggle();
 				}}
 				title="Click to toggle Caelestia Notch"
 			>
-				<div className="top-handle-pill" />
+				<div className="top-handle-ear-left" />
+				<div className="top-handle-ear-right" />
+				<span className="caelestia-handle-content">
+					{isAudioActive && (
+						<span
+							className="notch-media-indicator"
+							title={
+								mediaInfo?.title
+									? `${mediaInfo.title} • ${mediaInfo.artist || ""}`
+									: "Playing audio"
+							}
+						>
+							<Disc size={13} className="notch-media-disc spinning" />
+							<span className="notch-eq-bars">
+								<span className="notch-eq-bar b1" />
+								<span className="notch-eq-bar b2" />
+								<span className="notch-eq-bar b3" />
+							</span>
+						</span>
+					)}
+					{!isAudioActive && <div className="top-handle-pill" />}
+					<span className="caelestia-handle-datetime">
+						<ChevronDown size={13} className="caelestia-handle-chevron" />
+						<span className="caelestia-handle-text">
+							{dateStr ? `${dateStr} ${time || ""}` : time || ""}
+						</span>
+					</span>
+				</span>
 			</button>
 
-			{/* Expanding Top Panel */}
+			{/* Expanding Top Panel with Camellia Notch Ears */}
 			<div
 				className={`caelestia-top-panel ${isOpen ? "visible" : ""}`}
 				onClick={(e) => e.stopPropagation()}
 			>
+				<div className="caelestia-panel-ear-left" />
+				<div className="caelestia-panel-ear-right" />
 				{/* Top Tabs */}
 				<nav className="caelestia-tabs">
 					<button
@@ -309,9 +390,7 @@ export function CaelestiaTopPanel({
 								{/* Right Column: Mini Disc & Animated Bongo Cat */}
 								<div className="caelestia-col">
 									<div className="caelestia-bento-card media-mini-card">
-										<div
-											className={`caelestia-disc-cover ${isPlaying ? "spinning" : "paused"}`}
-										>
+										<div className={`caelestia-disc-cover ${isPlaying ? "spinning" : "paused"}`}>
 											{albumArtUrl ? (
 												<img src={albumArtUrl} alt="" className="caelestia-disc-art" />
 											) : (
@@ -322,12 +401,8 @@ export function CaelestiaTopPanel({
 										</div>
 
 										<div className="media-mini-info">
-											<div className="mini-song-title">
-												{mediaInfo.title || "No Media Playing"}
-											</div>
-											<div className="mini-song-artist">
-												{mediaInfo.artist || "Bloom Shell"}
-											</div>
+											<div className="mini-song-title">{mediaInfo.title || "No Media Playing"}</div>
+											<div className="mini-song-artist">{mediaInfo.artist || "Bloom Shell"}</div>
 										</div>
 
 										<div className="mini-controls">
@@ -381,9 +456,7 @@ export function CaelestiaTopPanel({
 											/>
 										))}
 									</div>
-									<div
-										className={`caelestia-full-disc ${isPlaying ? "spinning" : "paused"}`}
-									>
+									<div className={`caelestia-full-disc ${isPlaying ? "spinning" : "paused"}`}>
 										{albumArtUrl ? (
 											<img src={albumArtUrl} alt="" className="caelestia-disc-art" />
 										) : (
@@ -404,11 +477,7 @@ export function CaelestiaTopPanel({
 									</div>
 
 									<div className="full-controls-row">
-										<button
-											type="button"
-											className="full-ctrl-btn"
-											onClick={onSkipPrevious}
-										>
+										<button type="button" className="full-ctrl-btn" onClick={onSkipPrevious}>
 											<SkipBack size={18} />
 										</button>
 										<button
@@ -418,11 +487,7 @@ export function CaelestiaTopPanel({
 										>
 											{isPlaying ? <Pause size={20} /> : <Play size={20} />}
 										</button>
-										<button
-											type="button"
-											className="full-ctrl-btn"
-											onClick={onSkipNext}
-										>
+										<button type="button" className="full-ctrl-btn" onClick={onSkipNext}>
 											<SkipForward size={18} />
 										</button>
 									</div>
@@ -430,10 +495,7 @@ export function CaelestiaTopPanel({
 									<div className="caelestia-wave-progress">
 										<span className="wave-time">0:00</span>
 										<div className="wave-track">
-											<div
-												className="wave-fill"
-												style={{ width: isPlaying ? "65%" : "0%" }}
-											/>
+											<div className="wave-fill" style={{ width: isPlaying ? "65%" : "0%" }} />
 										</div>
 										<span className="wave-time">3:45</span>
 									</div>
@@ -454,12 +516,7 @@ export function CaelestiaTopPanel({
 						{/* TAB 2: WORKSPACES */}
 						<div className="caelestia-view">
 							<div className="caelestia-ws-grid">
-								{[
-									{ id: 0, title: "Workspace 1", desc: "Main Desktop" },
-									{ id: 1, title: "Workspace 2", desc: "Browser & Web" },
-									{ id: 2, title: "Workspace 3", desc: "Code & Dev" },
-									{ id: 3, title: "Workspace 4", desc: "Media & Chat" }
-								].map((ws) => (
+								{workspaces.map((ws) => (
 									<div
 										key={ws.id}
 										className={`caelestia-ws-card ${activeWorkspace === ws.id ? "active" : ""}`}
@@ -467,7 +524,10 @@ export function CaelestiaTopPanel({
 									>
 										<div className="caelestia-ws-header">
 											<span className="caelestia-ws-num">{ws.id + 1}</span>
-											<span className="caelestia-ws-title">{ws.title}</span>
+											<span className="caelestia-ws-title">{ws.name}</span>
+											{activeWorkspace === ws.id && (
+												<span className="caelestia-ws-active-pill">Active</span>
+											)}
 										</div>
 										<div className="caelestia-ws-mock-window">
 											<div className="mock-window-bar">
@@ -475,7 +535,9 @@ export function CaelestiaTopPanel({
 												<span className="mock-dot" />
 												<span className="mock-dot" />
 											</div>
-											<div className="mock-window-body">{ws.desc}</div>
+											<div className="mock-window-body">
+												{activeWorkspace === ws.id ? "Current Desktop" : `Desktop ${ws.id + 1}`}
+											</div>
 										</div>
 									</div>
 								))}

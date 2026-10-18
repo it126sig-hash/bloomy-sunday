@@ -416,6 +416,8 @@ pub async fn open_dock_extra(kind: String, path: String) -> Result<(), String> {
     tauri::async_runtime::spawn_blocking(move || {
         if kind == "recycle-bin" {
             shell_execute("explorer.exe", Some("shell:RecycleBinFolder"), "open")
+        } else if path.starts_with("shell:") {
+            shell_execute("explorer.exe", Some(&path), "open")
         } else {
             shell_execute(&path, None, "open")
         }

@@ -92,3 +92,11 @@ pub struct AudioSessionInfo {
     pub volume: f32,
     pub is_muted: bool,
 }
+
+#[derive(Clone, Serialize, Deserialize, Debug)]
+pub struct VirtualDesktopInfo {
+    pub id: usize,
+    pub name: String,
+    pub is_active: bool,
+    pub wallpaper: Option<String>,
+}

@@ -15,10 +15,12 @@ use windows::Win32::System::Threading::{
 };
 use windows::Win32::UI::WindowsAndMessaging::{
     CallNextHookEx, GetWindowLongW, GetWindowThreadProcessId, IsWindowVisible, SetWindowsHookExW,
-    GWL_EXSTYLE, MSLLHOOKSTRUCT, WH_MOUSE_LL, WM_MOUSEMOVE, WS_EX_APPWINDOW, WS_EX_TOOLWINDOW,
+    GWL_EXSTYLE, MSLLHOOKSTRUCT, WH_MOUSE_LL, WM_LBUTTONDOWN, WM_MBUTTONDOWN, WM_MOUSEMOVE,
+    WM_NCLBUTTONDOWN, WM_NCRBUTTONDOWN, WM_RBUTTONDOWN, WS_EX_APPWINDOW, WS_EX_TOOLWINDOW,
 };
 use wmi::{COMLibrary, WMIConnection};
 
+static MOUSE_HOOK_APP_HANDLE: OnceLock<AppHandle> = OnceLock::new();
 static KEYBOARD_HOOK_APP_HANDLE: OnceLock<AppHandle> = OnceLock::new();
 /// Physical Win key state, tracked so Win+1-9 can be claimed while the Win key
 /// itself keeps flowing to the shell (a lone Win tap must still open Start).
@@ -1596,7 +1598,7 @@ pub fn setup_system_worker(app_handle: AppHandle) -> Sender<SystemCommand> {
                                                 let d_top = (dr.y as f64 * scale) as i32;
                                                 let d_bottom =
                                                     d_top + (dr.height as f64 * scale) as i32;
-                                                let res_w = (56.0 * scale) as i32;
+                                                let res_w = (40.0 * scale) as i32;
                                                 let trigger_x = screen_rect.left + res_w;
 
                                                 if rect.top < d_bottom - 4
@@ -2270,6 +2272,7 @@ fn apply_capture_ui_state(app: &AppHandle, active: bool) {
 }
 
 pub fn setup_mouse_hook(app_handle: AppHandle) {
+    let _ = MOUSE_HOOK_APP_HANDLE.set(app_handle.clone());
     let (updates, receiver) = sync_channel::<()>(1);
     if MOUSE_HOOK_UPDATES.set(updates).is_err() {
         return;
@@ -2887,15 +2890,61 @@ fn setup_dock_edge_watchdog(app_handle: AppHandle) {
     });
 }
 
+fn is_cursor_in_notch(cursor: windows::Win32::Foundation::POINT) -> bool {
+    let main_rect_val = crate::state::MAIN_WINDOW_RECT.lock().ok().and_then(|g| *g);
+    if let Some((win_pos, _)) = main_rect_val {
+        if let Ok(region) = crate::state::NOTCH_RECT.lock() {
+            if let Some(r) = *region {
+                let scale = if let Some(app) = MOUSE_HOOK_APP_HANDLE.get() {
+                    app.get_webview_window("main")
+                        .and_then(|w| w.scale_factor().ok())
+                        .unwrap_or(1.0)
+                } else {
+                    1.0
+                };
+                let pad_x = (24.0 * scale) as i32;
+                let rx = win_pos.x + (r.x as f64 * scale) as i32 - pad_x;
+                let rw = (r.width as f64 * scale) as i32 + (pad_x * 2);
+                let ry_top = win_pos.y + (r.y as f64 * scale) as i32;
+                let ry_bottom = ry_top + (r.height as f64 * scale) as i32;
+
+                return cursor.x >= rx
+                    && cursor.x <= (rx + rw)
+                    && cursor.y >= ry_top
+                    && cursor.y <= ry_bottom;
+            }
+        }
+    }
+    false
+}
+
 unsafe extern "system" fn mouse_hook_proc(
     code: i32,
     wparam: WPARAM,
     lparam: LPARAM,
 ) -> windows::Win32::Foundation::LRESULT {
-    if code >= 0 && wparam.0 == WM_MOUSEMOVE as usize && !SHUTTING_DOWN.load(Ordering::Relaxed) {
-        let cursor = (*(lparam.0 as *const MSLLHOOKSTRUCT)).pt;
-        queue_cursor(cursor);
-        MOUSE_HOOK_LAST_EVENT_MS.store(hook_tick_ms(), Ordering::Relaxed);
+    if code >= 0 && !SHUTTING_DOWN.load(Ordering::Relaxed) {
+        let msg = wparam.0 as u32;
+        if msg == WM_MOUSEMOVE {
+            let cursor = (*(lparam.0 as *const MSLLHOOKSTRUCT)).pt;
+            queue_cursor(cursor);
+            MOUSE_HOOK_LAST_EVENT_MS.store(hook_tick_ms(), Ordering::Relaxed);
+        } else if msg == WM_LBUTTONDOWN
+            || msg == WM_RBUTTONDOWN
+            || msg == WM_MBUTTONDOWN
+            || msg == WM_NCLBUTTONDOWN
+            || msg == WM_NCRBUTTONDOWN
+        {
+            if crate::state::NOTCH_IS_OPEN.load(Ordering::Relaxed) {
+                let cursor = (*(lparam.0 as *const MSLLHOOKSTRUCT)).pt;
+                if !is_cursor_in_notch(cursor) {
+                    crate::state::NOTCH_IS_OPEN.store(false, Ordering::Relaxed);
+                    if let Some(app) = MOUSE_HOOK_APP_HANDLE.get() {
+                        let _ = app.emit("notch-close", ());
+                    }
+                }
+            }
+        }
     }
     CallNextHookEx(None, code, wparam, lparam)
 }
@@ -3378,7 +3427,7 @@ pub fn register_appbar(window: tauri::WebviewWindow) {
         let scale = monitor.scale_factor();
         let bloom_scale = crate::utils::get_bloom_scale(window.app_handle());
         let ph = ((420.0 * bloom_scale) * scale) as i32;
-        let pr = ((40.0 * bloom_scale) * scale) as i32; // Scale the reserved top screen space
+        let pr = 0; // 0px top margin - window touches the top edge of the screen
 
         unsafe {
             use windows::Win32::Foundation::RECT;
@@ -3503,15 +3552,35 @@ fn set_main_appbar_reservation(main_win: tauri::WebviewWindow, reserve: bool) {
         // may look clean while the shell still holds the strip.
         unregister_appbar_native(hwnd);
         MAIN_APPBAR_REGISTERED.store(false, Ordering::Relaxed);
+        if let Ok(Some(monitor)) = main_win.primary_monitor() {
+            let m_size = monitor.size();
+            let m_pos = monitor.position();
+            let scale = monitor.scale_factor();
+            let bloom_scale = crate::utils::get_bloom_scale(main_win.app_handle());
+            let ph = ((420.0 * bloom_scale) * scale) as i32;
+            unsafe {
+                use windows::Win32::UI::WindowsAndMessaging::{
+                    SetWindowPos, SWP_FRAMECHANGED, SWP_NOACTIVATE, SWP_NOZORDER,
+                };
+                let _ = SetWindowPos(
+                    hwnd,
+                    None,
+                    m_pos.x,
+                    m_pos.y,
+                    m_size.width as i32,
+                    ph,
+                    SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED,
+                );
+            }
+        }
         re_assert_topmost(hwnd);
     }
 }
 
-/// Whether the notch's 40px top strip should currently be reserved as an AppBar.
-/// Only fixed mode reserves screen space; smart and peek hide the notch freely.
-/// An unset mode defaults to fixed, matching SETTINGS.md and `re_register_appbars`.
-fn notch_mode_reserves_work_area(mode: Option<&str>) -> bool {
-    mode.map(|m| m == "fixed").unwrap_or(true)
+/// Whether the notch's top strip should currently be reserved as an AppBar.
+/// Always returns false so top margin/padding is 0px and desktop windows touch the top edge of the screen.
+fn notch_mode_reserves_work_area(_mode: Option<&str>) -> bool {
+    false
 }
 
 /// Bring the main AppBar registration in line with the configured notch mode.
@@ -3532,10 +3601,10 @@ pub fn reconcile_main_appbar(app: &AppHandle) {
 /// Apply an explicit mode to the main AppBar. `change_notch_mode` knows the
 /// target mode even when the settings cache has not caught up yet, so it cannot
 /// rely on a reconcile read.
-pub fn apply_main_appbar_mode(app: &AppHandle, reserve: bool) {
+pub fn apply_main_appbar_mode(app: &AppHandle, _reserve: bool) {
     let _guard = lock_main_appbar();
     if let Some(main_win) = app.get_webview_window("main") {
-        set_main_appbar_reservation(main_win, reserve);
+        set_main_appbar_reservation(main_win, false);
     }
 }
 
@@ -3586,7 +3655,7 @@ fn register_dock_appbar_inner(window: tauri::WebviewWindow, attempt: i32) {
             return;
         }
 
-        let pr = ((56.0 * bloom_scale) * scale) as i32;
+        let pr = ((40.0 * bloom_scale) * scale) as i32;
 
         // Serialize with disable_dock_appbar, then check the setting again.
         // A pending registration must not outlive a dock-disable request.
@@ -3839,6 +3908,7 @@ pub unsafe extern "system" fn enum_windows_proc(hwnd: HWND, lparam: LPARAM) -> B
                         || (lowercase_path.contains("explorer.exe") && !is_explorer_window)
                         || lowercase_path.contains("shellexperiencehost.exe")
                         || lowercase_path.contains("searchhost.exe")
+                        || lowercase_path.contains("startmenuexperiencehost.exe")
                         || lowercase_path.contains("textinputhost.exe")
                         || (lowercase_path.contains("applicationframehost.exe")
                             && window_class != "ApplicationFrameWindow")

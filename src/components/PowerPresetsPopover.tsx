@@ -1,7 +1,7 @@
 import { useEffect, useState, useCallback } from "react";
 import { invoke } from "@tauri-apps/api/core";
-import { motion, AnimatePresence } from "framer-motion";
-import { Battery, BatteryCharging, Check, Zap, Leaf, Gauge, ExternalLink, X } from "lucide-react";
+import { Battery, BatteryCharging, Check, Zap, Leaf, Gauge, ExternalLink } from "lucide-react";
+import "./ControlCenter.css";
 
 interface PowerPreset {
 	guid: string;
@@ -36,7 +36,7 @@ const DEFAULT_PRESETS: PowerPreset[] = [
 
 export function PowerPresetsPopover({
 	isOpen,
-	onClose,
+	onClose: _onClose,
 	batteryLevel,
 	isCharging
 }: PowerPresetsPopoverProps) {
@@ -85,7 +85,9 @@ export function PowerPresetsPopover({
 		try {
 			await invoke("open_battery_saver_settings");
 		} catch {
-			await invoke("open_dock_extra", { kind: "settings", path: "ms-settings:powersleep" }).catch(() => {});
+			await invoke("open_dock_extra", { kind: "settings", path: "ms-settings:powersleep" }).catch(
+				() => {}
+			);
 		}
 	};
 
@@ -100,81 +102,57 @@ export function PowerPresetsPopover({
 		return <Zap size={15} style={{ color: "#007AFF" }} />;
 	};
 
+	if (!isOpen) return null;
+
 	return (
-		<AnimatePresence>
-			{isOpen && (
-				<motion.div
-					className="topbar-popover power-presets-popover"
-					initial={{ opacity: 0, scaleY: 0.1, scaleX: 0.96 }}
-					animate={{ opacity: 1, scaleY: 1, scaleX: 1 }}
-					exit={{ opacity: 0, scaleY: 0.1, scaleX: 0.96 }}
-					style={{ originY: 0 }}
-					transition={{ type: "spring", stiffness: 480, damping: 32, mass: 0.8 }}
-					onClick={(e) => e.stopPropagation()}
-				>
-					<div className="topbar-popover-header">
-						<span className="topbar-popover-title">Power & Battery</span>
+		<div className="power-presets-panel" onClick={(e) => e.stopPropagation()}>
+			<div className="power-battery-card">
+				<div className="power-battery-icon-wrap">
+					{isCharging ? (
+						<BatteryCharging size={20} style={{ color: "#34C759" }} />
+					) : (
+						<Battery size={20} />
+					)}
+				</div>
+				<div className="power-battery-info">
+					<span className="power-battery-level">{batteryLevel}%</span>
+					<span className="power-battery-status">
+						{isCharging ? "Charging" : "Discharging (Battery)"}
+					</span>
+				</div>
+			</div>
+
+			<div className="power-presets-section-title">Power Presets</div>
+
+			<div className="power-presets-list">
+				{presets.map((preset) => {
+					const isSelected = preset.guid === activeGuid || preset.is_active;
+					return (
 						<button
+							key={preset.guid}
 							type="button"
-							className="topbar-popover-btn"
-							onClick={onClose}
-							title="Close"
+							className={`power-preset-item ${isSelected ? "selected" : ""}`}
+							disabled={applying}
+							onClick={() => handleSelectPreset(preset)}
 						>
-							<X size={13} />
+							<div className="power-preset-left">
+								{getPresetIcon(preset.name)}
+								<span className="power-preset-name" title={preset.name}>
+									{preset.name}
+								</span>
+							</div>
+							{isSelected && <Check size={14} className="power-preset-check" />}
 						</button>
-					</div>
+					);
+				})}
+			</div>
 
-					<div className="power-battery-card">
-						<div className="power-battery-icon-wrap">
-							{isCharging ? (
-								<BatteryCharging size={22} style={{ color: "#34C759" }} />
-							) : (
-								<Battery size={22} />
-							)}
-						</div>
-						<div className="power-battery-info">
-							<span className="power-battery-level">{batteryLevel}%</span>
-							<span className="power-battery-status">
-								{isCharging ? "Charging" : "Discharging (Battery)"}
-							</span>
-						</div>
-					</div>
-
-					<div className="power-presets-section-title">Power Presets</div>
-
-					<div className="power-presets-list">
-						{presets.map((preset) => {
-							const isSelected = preset.guid === activeGuid || preset.is_active;
-							return (
-								<button
-									key={preset.guid}
-									type="button"
-									className={`power-preset-item ${isSelected ? "selected" : ""}`}
-									disabled={applying}
-									onClick={() => handleSelectPreset(preset)}
-								>
-									<div className="power-preset-left">
-										{getPresetIcon(preset.name)}
-										<span className="power-preset-name">{preset.name}</span>
-									</div>
-									{isSelected && <Check size={14} className="power-preset-check" />}
-								</button>
-							);
-						})}
-					</div>
-
-					<div className="topbar-popover-footer">
-						<button
-							type="button"
-							className="power-settings-link"
-							onClick={openPowerSettings}
-						>
-							<span>Battery & Power Settings</span>
-							<ExternalLink size={12} />
-						</button>
-					</div>
-				</motion.div>
-			)}
-		</AnimatePresence>
+			<div className="power-popover-footer">
+				<button type="button" className="power-settings-link" onClick={openPowerSettings}>
+					<span>Battery & Power Settings</span>
+					<ExternalLink size={12} />
+				</button>
+			</div>
+		</div>
 	);
 }

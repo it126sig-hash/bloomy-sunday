@@ -14,7 +14,17 @@ import {
 	Clock,
 	X,
 	Plus,
-	BellOff
+	BellOff,
+	ChevronUp,
+	ChevronDown,
+	Grid2X2,
+	Download,
+	FileText,
+	Music,
+	Film,
+	Moon,
+	RotateCw,
+	Power
 } from "lucide-react";
 import "./Dock.css";
 import { initTheme } from "./theme";
@@ -23,9 +33,10 @@ import { reloadIfMirrorWasStale } from "./hooks/settingsMirror";
 import { mergeTrayApps, selectDockTrayApps, type AppInfo, type TrayApp } from "./dockApps";
 import { removeCustomFolder, type DockExtra } from "./dockExtras";
 import { BluetoothPanel } from "./components/BluetoothPanel";
-import { WifiPopover } from "./components/WifiPopover";
+import { WifiPanel } from "./components/WifiPanel";
 import { PowerPresetsPopover } from "./components/PowerPresetsPopover";
 import { ControlCenterPopover } from "./components/ControlCenterPopover";
+import { DockSystrayView } from "./components/DockSystrayView";
 
 // Host processes (Edge/Chrome/Brave/ApplicationFrameHost) run every PWA/UWP
 // window, so their window title must be part of their identity — otherwise two
@@ -155,6 +166,67 @@ function WindowDots({ count, background }: { count: number; background?: boolean
 	);
 }
 
+const POPOVER_SPRING_TRANSITION = {
+	type: "spring" as const,
+	stiffness: 420,
+	damping: 32,
+	mass: 0.75
+};
+
+const POPOVER_EXIT_TRANSITION = {
+	duration: 0.15,
+	ease: [0.32, 0, 0.67, 0] as [number, number, number, number]
+};
+
+function DockEarTop() {
+	return (
+		<svg
+			className="tray-ear-top"
+			width="20"
+			height="21"
+			viewBox="0 0 20 21"
+			fill="none"
+			xmlns="http://www.w3.org/2000/svg"
+			aria-hidden="true"
+		>
+			<path d="M 0,0 L 0.5,0 A 20,20 0 0,0 20.5,20.5 L 20.5,21 L 0,21 Z" fill="var(--c-frame-bg)" />
+			<path
+				d="M 0.5,0 L 0.5,0.5 A 20,20 0 0,0 20.5,20.5"
+				stroke="var(--c-border)"
+				strokeWidth="1"
+				vectorEffect="non-scaling-stroke"
+				strokeLinecap="square"
+			/>
+		</svg>
+	);
+}
+
+function DockEarBottom() {
+	return (
+		<svg
+			className="tray-ear-bottom"
+			width="20"
+			height="21"
+			viewBox="0 0 20 21"
+			fill="none"
+			xmlns="http://www.w3.org/2000/svg"
+			aria-hidden="true"
+		>
+			<path
+				d="M 20.5,0.5 A 20,20 0 0,0 0.5,20.5 L 0,21 L 0,0 L 20.5,0 Z"
+				fill="var(--c-frame-bg)"
+			/>
+			<path
+				d="M 20.5,0.5 A 20,20 0 0,0 0.5,20.5 L 0.5,21"
+				stroke="var(--c-border)"
+				strokeWidth="1"
+				vectorEffect="non-scaling-stroke"
+				strokeLinecap="square"
+			/>
+		</svg>
+	);
+}
+
 const Dock = memo(function Dock() {
 	useEffect(() => {
 		return initTheme();
@@ -229,10 +301,21 @@ const Dock = memo(function Dock() {
 
 	// ── Caelestia Shell Sidebar State ──
 	const [activeAppName, setActiveAppName] = useState<string>("Desktop");
-	type PopoutType = "bluetooth" | "wifi" | "battery" | "control_center" | "clock" | null;
+	type PopoutType =
+		| "bluetooth"
+		| "wifi"
+		| "battery"
+		| "control_center"
+		| "clock"
+		| "systray"
+		| null;
 	const [activePopout, setActivePopout] = useState<PopoutType>(null);
 	const [btEnabled, setBtEnabled] = useState(true);
-	const [wifiStatus, setWifiStatus] = useState<{ enabled: boolean; connected: boolean; ssid?: string }>({
+	const [wifiStatus, setWifiStatus] = useState<{
+		enabled: boolean;
+		connected: boolean;
+		ssid?: string;
+	}>({
 		enabled: true,
 		connected: false,
 		ssid: undefined
@@ -249,12 +332,18 @@ const Dock = memo(function Dock() {
 	});
 	const [dndActive, setDndActive] = useState(false);
 	const trayPopoverRef = useRef<HTMLDivElement>(null);
+	const popoverRef = useRef<HTMLDivElement>(null);
+	const appsScrollRef = useRef<HTMLDivElement>(null);
+	const [canScrollUp, setCanScrollUp] = useState(false);
+	const [canScrollDown, setCanScrollDown] = useState(false);
 	const [hoveredAppPopover, setHoveredAppPopover] = useState<{
 		app: AppInfo;
 		top: number;
 	} | null>(null);
 	const appHoverTimerRef = useRef<any>(null);
 	const sidebarContainerRef = useRef<HTMLDivElement>(null);
+	const [startMenuOpen, setStartMenuOpen] = useState(false);
+	const startMenuRef = useRef<HTMLDivElement>(null);
 
 	// Fetch active foreground app name
 	const updateActiveApp = useCallback(async () => {
@@ -286,7 +375,9 @@ const Dock = memo(function Dock() {
 	// Wi-Fi status
 	const fetchWifi = useCallback(async () => {
 		try {
-			const status = await invoke<{ enabled: boolean; connected: boolean; ssid?: string }>("get_wifi_status");
+			const status = await invoke<{ enabled: boolean; connected: boolean; ssid?: string }>(
+				"get_wifi_status"
+			);
 			setWifiStatus(status);
 		} catch {}
 	}, []);
@@ -303,7 +394,9 @@ const Dock = memo(function Dock() {
 
 	// Bluetooth state
 	useEffect(() => {
-		invoke<boolean>("bluetooth_state").then(setBtEnabled).catch(() => {});
+		invoke<boolean>("bluetooth_state")
+			.then(setBtEnabled)
+			.catch(() => {});
 		const unlisten = listen<boolean>("bluetooth-changed", (e) => setBtEnabled(e.payload));
 		return () => {
 			unlisten.then((f) => f());
@@ -372,22 +465,94 @@ const Dock = memo(function Dock() {
 		};
 	}, [activePopout]);
 
+	// Close start menu when clicking outside, window blur, or Escape
+	useEffect(() => {
+		if (!startMenuOpen) return;
+		const handlePointerDown = (e: MouseEvent) => {
+			const target = e.target as Node;
+			if (startMenuRef.current && startMenuRef.current.contains(target)) {
+				return;
+			}
+			const launcherBtn = document.querySelector(".sidebar-launcher-btn");
+			if (launcherBtn && launcherBtn.contains(target)) {
+				return;
+			}
+			setStartMenuOpen(false);
+		};
+		const handleBlur = () => setStartMenuOpen(false);
+		const handleKeyDown = (e: KeyboardEvent) => {
+			if (e.key === "Escape") setStartMenuOpen(false);
+		};
+		document.addEventListener("pointerdown", handlePointerDown, true);
+		window.addEventListener("blur", handleBlur);
+		window.addEventListener("keydown", handleKeyDown);
+		return () => {
+			document.removeEventListener("pointerdown", handlePointerDown, true);
+			window.removeEventListener("blur", handleBlur);
+			window.removeEventListener("keydown", handleKeyDown);
+		};
+	}, [startMenuOpen]);
+
+	const [popoutTargetY, setPopoutTargetY] = useState<number | null>(null);
+
 	const togglePopout = (type: PopoutType, e: React.MouseEvent) => {
 		e.stopPropagation();
+		setHoveredAppPopover(null);
+		setStartMenuOpen(false);
+		const btn = e.currentTarget as HTMLElement;
+		if (btn.classList.contains("sys-btn") || btn.classList.contains("sidebar-clock")) {
+			const rect = btn.getBoundingClientRect();
+			setPopoutTargetY(rect.top + rect.height / 2);
+		}
 		setActivePopout((prev) => (prev === type ? null : type));
 	};
 
+	const popoverTop = useMemo(() => {
+		if (popoutTargetY === null) return undefined;
+		const preferredTop = popoutTargetY - 19;
+		const estHeight =
+			activePopout === "control_center"
+				? 430
+				: activePopout === "systray"
+					? 310
+					: activePopout === "battery" || activePopout === "clock"
+						? 240
+						: 300;
+		const maxTop = Math.max(16, (window.innerHeight || 1080) - estHeight - 20);
+		return Math.max(16, Math.min(preferredTop, maxTop));
+	}, [popoutTargetY, activePopout]);
+
+	const checkAppsScroll = useCallback(() => {
+		const el = appsScrollRef.current;
+		if (!el) return;
+		setCanScrollUp(el.scrollTop > 2);
+		setCanScrollDown(el.scrollTop + el.clientHeight < el.scrollHeight - 2);
+	}, []);
+
+	const scrollApps = (delta: number) => {
+		appsScrollRef.current?.scrollBy({ top: delta, behavior: "smooth" });
+	};
+
 	const handleAppMouseEnter = (app: AppInfo, e: React.MouseEvent<HTMLElement>) => {
+		if (contextMenu || activePopout || startMenuOpen) return;
 		if (appHoverTimerRef.current) clearTimeout(appHoverTimerRef.current);
 		setHoveredApp(itemKey(app));
-		if (!app.is_running || app.path === "start") {
+		if (
+			!app.is_running ||
+			app.path === "start" ||
+			app.name.toLowerCase() === "start" ||
+			app.path.toLowerCase().includes("startmenuexperiencehost") ||
+			app.executable?.toLowerCase().includes("startmenuexperiencehost")
+		) {
 			setHoveredAppPopover(null);
 			return;
 		}
 		const rect = e.currentTarget.getBoundingClientRect();
-		const minTop = 26;
-		const maxTop = window.innerHeight - 220;
-		const targetTop = Math.max(minTop, Math.min(maxTop, rect.top - 20));
+		const iconCenterY = rect.top + rect.height / 2;
+		const popHeight = popoverRef.current?.offsetHeight || 175;
+		const minTop = 16;
+		const maxTop = window.innerHeight - popHeight - 16;
+		const targetTop = Math.max(minTop, Math.min(maxTop, iconCenterY - popHeight / 2));
 		setHoveredAppPopover({ app, top: targetTop });
 	};
 
@@ -484,13 +649,22 @@ const Dock = memo(function Dock() {
 			if (dockRef.current) {
 				const rect = dockRef.current.getBoundingClientRect();
 				const hasPreview = !!previewData;
-				const hasPopout = !!activePopout || !!hoveredAppPopover;
+				const hasPopout = !!activePopout || !!hoveredAppPopover || !!startMenuOpen;
+				const hasMenu = !!contextMenu || showAddPopup;
+
+				let extraWidth = 0;
+				if (hasPopout || hasPreview) {
+					extraWidth = 850;
+				} else if (hasMenu) {
+					extraWidth = 350;
+				}
+
 				invoke("update_dock_rect", {
 					rect: {
 						x: Math.round(rect.x),
-						y: Math.round(rect.y) - (hasPreview ? 200 : 0),
-						width: Math.round(rect.width) + (hasPreview || hasPopout ? 450 : 0),
-						height: Math.round(rect.height) + (hasPreview ? 400 : 0)
+						y: Math.max(0, Math.round(rect.y) - (hasPreview || hasPopout || hasMenu ? 300 : 0)),
+						width: Math.round(rect.width) + extraWidth,
+						height: Math.round(rect.height) + (hasPreview || hasPopout || hasMenu ? 600 : 0)
 					}
 				}).catch(() => {});
 			}
@@ -505,7 +679,18 @@ const Dock = memo(function Dock() {
 			window.removeEventListener("resize", updateRect);
 			observer.disconnect();
 		};
-	}, [pinnedApps, activeApps, isHidden, previewData, activePopout, hoveredAppPopover, scale]);
+	}, [
+		pinnedApps,
+		activeApps,
+		isHidden,
+		previewData,
+		activePopout,
+		hoveredAppPopover,
+		startMenuOpen,
+		contextMenu,
+		showAddPopup,
+		scale
+	]);
 
 	useEffect(() => {
 		const init = async () => {
@@ -824,7 +1009,10 @@ const Dock = memo(function Dock() {
 	const handleAppClick = async (app: AppInfo) => {
 		try {
 			if (app.path === "start") {
-				await invoke("open_app", { appName: "start" });
+				setHoveredAppPopover(null);
+				closeMenu();
+				setActivePopout(null);
+				setStartMenuOpen((prev) => !prev);
 			} else if (app.is_background && app.tray_ids?.length === 1) {
 				await invoke("activate_tray_icon", { trayId: app.tray_ids[0] });
 			} else if (app.all_hwnds && app.all_hwnds.length > 1) {
@@ -837,6 +1025,26 @@ const Dock = memo(function Dock() {
 			}
 		} catch (e) {
 			console.error(`Failed to interact with ${app.name}:`, e);
+			showActionError(e);
+		}
+	};
+
+	const handleOpenFolder = async (folder: string, fallbackPath: string) => {
+		setStartMenuOpen(false);
+		try {
+			await invoke("open_shell_folder", { folder });
+		} catch {
+			await invoke("open_dock_extra", { kind: "folder", path: fallbackPath }).catch(
+				showActionError
+			);
+		}
+	};
+
+	const handlePowerAction = async (action: "sleep" | "poweroff" | "restart") => {
+		setStartMenuOpen(false);
+		try {
+			await invoke("system_power_action", { action });
+		} catch (e) {
 			showActionError(e);
 		}
 	};
@@ -900,6 +1108,11 @@ const Dock = memo(function Dock() {
 	const handleContextMenu = (e: React.MouseEvent, app: AppInfo | null) => {
 		e.stopPropagation();
 		e.preventDefault();
+		if (appHoverTimerRef.current) clearTimeout(appHoverTimerRef.current);
+		setHoveredAppPopover(null);
+		setStartMenuOpen(false);
+		setHoveredApp(null);
+		setPressedApp(null);
 		setContextMenu({ x: e.clientX, y: e.clientY, app });
 	};
 
@@ -910,6 +1123,11 @@ const Dock = memo(function Dock() {
 	const handleExtraContextMenu = (e: React.MouseEvent, extra: DockExtra) => {
 		e.stopPropagation();
 		e.preventDefault();
+		if (appHoverTimerRef.current) clearTimeout(appHoverTimerRef.current);
+		setHoveredAppPopover(null);
+		setStartMenuOpen(false);
+		setHoveredApp(null);
+		setPressedApp(null);
 		setContextMenu({ x: e.clientX, y: e.clientY, app: null, extra });
 	};
 
@@ -931,9 +1149,8 @@ const Dock = memo(function Dock() {
 		closeMenu();
 	};
 
-	// Measured before paint: the menu's height depends on which items it shows,
-	// so it opens just above the cursor and stays inside the dock window.
-	// Positions are in visual pixels; the menu's CSS zoom scales left/top.
+	// Measured before paint: context menu opens to the right of the sidebar
+	// and centers vertically around the click position, clamped inside viewport.
 	const [menuPos, setMenuPos] = useState<{ left: number; top: number } | null>(null);
 	useLayoutEffect(() => {
 		if (!contextMenu || !menuRef.current) {
@@ -942,9 +1159,12 @@ const Dock = memo(function Dock() {
 		}
 		const margin = 8;
 		const r = menuRef.current.getBoundingClientRect();
+		const left = 46;
+		const targetY = contextMenu.y - r.height / 2;
+		const top = Math.max(margin, Math.min(window.innerHeight - r.height - margin, targetY));
 		setMenuPos({
-			left: Math.max(margin, Math.min(contextMenu.x, window.innerWidth - r.width - margin)),
-			top: Math.max(margin, contextMenu.y - r.height - margin)
+			left,
+			top
 		});
 	}, [contextMenu, scale]);
 
@@ -953,6 +1173,15 @@ const Dock = memo(function Dock() {
 		setActiveSubmenu(null);
 		invoke("set_menu_open", { open: false, rect: null }).catch(() => {});
 	};
+
+	useEffect(() => {
+		if (!contextMenu) return;
+		const handleKeyDown = (e: KeyboardEvent) => {
+			if (e.key === "Escape") closeMenu();
+		};
+		window.addEventListener("keydown", handleKeyDown);
+		return () => window.removeEventListener("keydown", handleKeyDown);
+	}, [contextMenu]);
 
 	const closePopup = () => {
 		setShowAddPopup(false);
@@ -981,10 +1210,28 @@ const Dock = memo(function Dock() {
 				height: Math.round(r.height)
 			};
 			open = true;
+		} else if (startMenuOpen && startMenuRef.current) {
+			const r = startMenuRef.current.getBoundingClientRect();
+			rect = {
+				x: Math.round(r.x),
+				y: Math.round(r.y),
+				width: Math.round(r.width),
+				height: Math.round(r.height)
+			};
+			open = true;
 		}
 
 		invoke("set_menu_open", { open, rect }).catch(() => {});
-	}, [contextMenu, menuPos, showAddPopup, pinnedApps, activeApps, activeSubmenu, scale]);
+	}, [
+		contextMenu,
+		menuPos,
+		showAddPopup,
+		pinnedApps,
+		activeApps,
+		activeSubmenu,
+		scale,
+		startMenuOpen
+	]);
 
 	const dockItems = useMemo(() => {
 		const runningMap = new Map();
@@ -1086,7 +1333,12 @@ const Dock = memo(function Dock() {
 			.map((id) => activeApps.find((a) => appIdentity(a.path, a.executable, a.name) === id))
 			.filter(
 				(a): a is AppInfo =>
-					!!a && !matchedRunningKeys.has(appIdentity(a.path, a.executable, a.name))
+					!!a &&
+					!matchedRunningKeys.has(appIdentity(a.path, a.executable, a.name)) &&
+					a.path !== "start" &&
+					a.name.toLowerCase() !== "start" &&
+					!a.path.toLowerCase().includes("startmenuexperiencehost") &&
+					!a.executable?.toLowerCase().includes("startmenuexperiencehost")
 			);
 
 		return [...pinned, ...unpinned];
@@ -1101,6 +1353,15 @@ const Dock = memo(function Dock() {
 		[dockItems]
 	);
 	const unpinnedItems = useMemo(() => dockItems.filter((i) => !i.is_pinned), [dockItems]);
+
+	useEffect(() => {
+		checkAppsScroll();
+		const el = appsScrollRef.current;
+		if (!el) return;
+		const ro = new ResizeObserver(checkAppsScroll);
+		ro.observe(el);
+		return () => ro.disconnect();
+	}, [pinnedItems, unpinnedItems, checkAppsScroll]);
 
 	// Latest state for the Win+Number listener, which subscribes only once.
 	useEffect(() => {
@@ -1278,6 +1539,7 @@ const Dock = memo(function Dock() {
 					setHoveredApp(null);
 					setPressedApp(null);
 				}}
+				onContextMenu={(e) => handleContextMenu(e, null)}
 				initial={{ x: -60, opacity: 0 }}
 				animate={{
 					x: !isReady ? -60 : isVisible ? (isHidden ? -44 : 0) : -60,
@@ -1293,13 +1555,36 @@ const Dock = memo(function Dock() {
 					{/* Start Launcher button */}
 					{startItem && (
 						<div
-							className="sidebar-launcher-btn"
+							className={`sidebar-launcher-btn ${startMenuOpen ? "active" : ""}`}
 							title="Application Launcher"
 							onClick={(e) => {
 								e.stopPropagation();
-								handleAppClick(startItem);
+								setHoveredAppPopover(null);
+								closeMenu();
+								setActivePopout(null);
+								setStartMenuOpen((prev) => !prev);
 							}}
-							onContextMenu={(e) => handleContextMenu(e, startItem)}
+							onContextMenu={async (e) => {
+								e.preventDefault();
+								e.stopPropagation();
+								setStartMenuOpen(false);
+								closeMenu();
+								setActivePopout(null);
+								try {
+									await invoke("open_app", { appName: "start" });
+								} catch (err) {
+									console.error("Failed to open start menu:", err);
+								}
+							}}
+							onMouseEnter={() => {
+								if (appHoverTimerRef.current) clearTimeout(appHoverTimerRef.current);
+								setHoveredApp(itemKey(startItem));
+								setHoveredAppPopover(null);
+							}}
+							onMouseLeave={() => {
+								setHoveredApp(null);
+								setPressedApp(null);
+							}}
 						>
 							<img
 								src={resolveStartIcon(startIcon)}
@@ -1312,7 +1597,20 @@ const Dock = memo(function Dock() {
 
 					{/* Active Apps Container (Small Dock) with scroll if many */}
 					<div className="sidebar-apps-container">
-						<div className="sidebar-apps-scroll">
+						{canScrollUp && (
+							<button
+								type="button"
+								className="sidebar-scroll-arrow top"
+								onClick={(e) => {
+									e.stopPropagation();
+									scrollApps(-60);
+								}}
+								title="Scroll up"
+							>
+								<ChevronUp size={12} />
+							</button>
+						)}
+						<div className="sidebar-apps-scroll" ref={appsScrollRef} onScroll={checkAppsScroll}>
 							<Reorder.Group
 								as="div"
 								axis="y"
@@ -1635,6 +1933,19 @@ const Dock = memo(function Dock() {
 							))}
 							{dockExtras.length > 0 && dockExtras.map((extra) => renderExtra(extra))}
 						</div>
+						{canScrollDown && (
+							<button
+								type="button"
+								className="sidebar-scroll-arrow bottom"
+								onClick={(e) => {
+									e.stopPropagation();
+									scrollApps(60);
+								}}
+								title="Scroll down"
+							>
+								<ChevronDown size={12} />
+							</button>
+						)}
 					</div>
 				</div>
 
@@ -1706,6 +2017,22 @@ const Dock = memo(function Dock() {
 						>
 							<SlidersHorizontal size={14} />
 						</button>
+
+						{/* System Tray */}
+						<button
+							type="button"
+							className={`sys-btn ${activePopout === "systray" ? "active" : ""}`}
+							onClick={(e) => togglePopout("systray", e)}
+							onContextMenu={async (e) => {
+								e.preventDefault();
+								e.stopPropagation();
+								setActivePopout(null);
+								await invoke("open_system_tray");
+							}}
+							title="System Tray (Left-click: Tray Popover, Right-click: Windows Native Tray)"
+						>
+							<Grid2X2 size={14} />
+						</button>
 					</div>
 
 					{/* Sidebar Clock */}
@@ -1727,15 +2054,34 @@ const Dock = memo(function Dock() {
 					<motion.div
 						ref={trayPopoverRef}
 						className="unified-notch-popover tray-notch-popover"
-						initial={{ opacity: 0, x: -16, scale: 0.96 }}
-						animate={{ opacity: 1, x: 0, scale: 1 }}
-						exit={{ opacity: 0, x: -16, scale: 0.96 }}
-						transition={{ type: "spring", stiffness: 450, damping: 30, mass: 0.8 }}
+						initial={{
+							opacity: 0,
+							x: -10,
+							scaleX: 0.92,
+							scaleY: 0.96,
+							top: popoverTop !== undefined ? popoverTop : 16
+						}}
+						animate={{
+							opacity: 1,
+							x: 0,
+							scaleX: 1,
+							scaleY: 1,
+							top: popoverTop !== undefined ? popoverTop : 16
+						}}
+						exit={{
+							opacity: 0,
+							x: -10,
+							scaleX: 0.92,
+							scaleY: 0.96,
+							top: popoverTop !== undefined ? popoverTop : 16,
+							transition: POPOVER_EXIT_TRANSITION
+						}}
+						transition={POPOVER_SPRING_TRANSITION}
 						onClick={(e) => e.stopPropagation()}
 					>
 						{/* Liquid Notch Ears (curving into the left sidebar) */}
-						<div className="tray-ear-top" />
-						<div className="tray-ear-bottom" />
+						<DockEarTop />
+						<DockEarBottom />
 
 						{/* Popover Mini Switcher Header */}
 						<div className="popover-mini-header">
@@ -1774,6 +2120,20 @@ const Dock = memo(function Dock() {
 								</button>
 								<button
 									type="button"
+									className={`popover-subtab-btn ${activePopout === "systray" ? "active" : ""}`}
+									onClick={(e) => togglePopout("systray", e)}
+									onContextMenu={async (e) => {
+										e.preventDefault();
+										e.stopPropagation();
+										setActivePopout(null);
+										await invoke("open_system_tray");
+									}}
+									title="System Tray (Left-click: Popover, Right-click: Windows Native Tray)"
+								>
+									<Grid2X2 size={14} />
+								</button>
+								<button
+									type="button"
 									className={`popover-subtab-btn ${activePopout === "clock" ? "active" : ""}`}
 									onClick={(e) => togglePopout("clock", e)}
 									title="Clock & Time"
@@ -1793,86 +2153,206 @@ const Dock = memo(function Dock() {
 
 						{/* Popover Content */}
 						<div className="tray-popover-content">
-							{activePopout === "bluetooth" && (
-								<BluetoothPanel
-									enabled={btEnabled}
-									onToggle={async () => {
-										try {
-											await invoke("bluetooth_toggle");
-										} catch {}
-									}}
-									onBack={() => setActivePopout(null)}
-									onPinChange={() => {}}
-								/>
-							)}
-							{activePopout === "wifi" && (
-								<WifiPopover
-									isOpen={true}
-									onClose={() => setActivePopout(null)}
-									enabled={wifiStatus.enabled}
-									onToggle={() => invoke("wifi_toggle")}
-								/>
-							)}
-							{activePopout === "battery" && (
-								<PowerPresetsPopover
-									isOpen={true}
-									onClose={() => setActivePopout(null)}
-									batteryLevel={batteryLevel}
-									isCharging={isCharging}
-								/>
-							)}
-							{activePopout === "control_center" && (
-								<ControlCenterPopover
-									isOpen={true}
-									onClose={() => setActivePopout(null)}
-									onOpenWifi={() => setActivePopout("wifi")}
-								/>
-							)}
-							{activePopout === "clock" && (
-								<div className="clock-view-container">
-									<div className="clock-view-header">
-										<div>
-											<div className="clock-time-big">
-												{clockTime.hour}:{clockTime.min}:{clockTime.sec}
-											</div>
-											<div className="clock-date-text">
-												{new Date().toLocaleDateString(undefined, {
-													weekday: "long",
-													day: "numeric",
-													month: "long"
-												})}
-											</div>
-										</div>
-										<button
-											type="button"
-											className="clock-sync-pill"
-											onClick={() => {
-												const now = new Date();
-												setClockTime({
-													hour: String(now.getHours()).padStart(2, "0"),
-													min: String(now.getMinutes()).padStart(2, "0"),
-													sec: String(now.getSeconds()).padStart(2, "0")
-												});
+							<AnimatePresence mode="wait" initial={false}>
+								<motion.div
+									key={activePopout}
+									initial={{ opacity: 0, y: 6, filter: "blur(3px)" }}
+									animate={{ opacity: 1, y: 0, filter: "blur(0px)" }}
+									exit={{ opacity: 0, y: -6, filter: "blur(3px)" }}
+									transition={{ duration: 0.18, ease: [0.16, 1, 0.3, 1] }}
+								>
+									{activePopout === "bluetooth" && (
+										<BluetoothPanel
+											enabled={btEnabled}
+											onToggle={async () => {
+												try {
+													await invoke("bluetooth_toggle");
+												} catch {}
 											}}
-										>
-											Sync Live
-										</button>
-									</div>
-									<div
-										className="dnd-card"
-										onClick={() => setDndActive((prev) => !prev)}
-									>
-										<div className="dnd-left">
-											<BellOff size={14} style={{ color: dndActive ? "#e2869b" : "rgba(255,255,255,0.4)" }} />
-											<span>Do Not Disturb</span>
+											onBack={() => setActivePopout(null)}
+											onPinChange={() => {}}
+										/>
+									)}
+									{activePopout === "wifi" && (
+										<WifiPanel
+											enabled={wifiStatus.enabled}
+											onToggle={() => invoke("wifi_toggle")}
+											onBack={() => setActivePopout(null)}
+											onPinChange={() => {}}
+										/>
+									)}
+									{activePopout === "battery" && (
+										<PowerPresetsPopover
+											isOpen={true}
+											onClose={() => setActivePopout(null)}
+											batteryLevel={batteryLevel}
+											isCharging={isCharging}
+										/>
+									)}
+									{activePopout === "control_center" && (
+										<ControlCenterPopover
+											isOpen={true}
+											onClose={() => setActivePopout(null)}
+											onOpenWifi={() => setActivePopout("wifi")}
+										/>
+									)}
+									{activePopout === "clock" && (
+										<div className="clock-view-container">
+											<div className="clock-view-header">
+												<div>
+													<div className="clock-time-big">
+														{clockTime.hour}:{clockTime.min}:{clockTime.sec}
+													</div>
+													<div className="clock-date-text">
+														{new Date().toLocaleDateString(undefined, {
+															weekday: "long",
+															day: "numeric",
+															month: "long"
+														})}
+													</div>
+												</div>
+												<button
+													type="button"
+													className="clock-sync-pill"
+													onClick={() => {
+														const now = new Date();
+														setClockTime({
+															hour: String(now.getHours()).padStart(2, "0"),
+															min: String(now.getMinutes()).padStart(2, "0"),
+															sec: String(now.getSeconds()).padStart(2, "0")
+														});
+													}}
+												>
+													Sync Live
+												</button>
+											</div>
+											<div className="dnd-card" onClick={() => setDndActive((prev) => !prev)}>
+												<div className="dnd-left">
+													<BellOff
+														size={14}
+														style={{ color: dndActive ? "#e2869b" : "rgba(255,255,255,0.4)" }}
+													/>
+													<span>Do Not Disturb</span>
+												</div>
+												<span className={`dnd-status-tag ${dndActive ? "active" : ""}`}>
+													{dndActive ? "Active" : "Off"}
+												</span>
+											</div>
 										</div>
-										<span className={`dnd-status-tag ${dndActive ? "active" : ""}`}>
-											{dndActive ? "Active" : "Off"}
-										</span>
-									</div>
-								</div>
-							)}
+									)}
+									{activePopout === "systray" && (
+										<DockSystrayView onClose={() => setActivePopout(null)} />
+									)}
+								</motion.div>
+							</AnimatePresence>
 						</div>
+					</motion.div>
+				)}
+			</AnimatePresence>
+
+			{/* Start Menu Popover */}
+			<AnimatePresence>
+				{startMenuOpen && (
+					<motion.div
+						ref={startMenuRef}
+						className="unified-notch-popover start-menu-notch-popover"
+						initial={{
+							opacity: 0,
+							x: -10,
+							scaleX: 0.92,
+							scaleY: 0.96,
+							top: 20
+						}}
+						animate={{
+							opacity: 1,
+							x: 0,
+							scaleX: 1,
+							scaleY: 1,
+							top: 20
+						}}
+						exit={{
+							opacity: 0,
+							x: -10,
+							scaleX: 0.92,
+							scaleY: 0.96,
+							top: 20,
+							transition: POPOVER_EXIT_TRANSITION
+						}}
+						transition={POPOVER_SPRING_TRANSITION}
+						onClick={(e) => e.stopPropagation()}
+					>
+						<DockEarTop />
+						<DockEarBottom />
+
+						<div className="start-menu-section-label">Folders</div>
+						<button
+							type="button"
+							className="start-menu-item"
+							onClick={() => handleOpenFolder("thispc", "shell:MyComputerFolder")}
+						>
+							<Monitor size={15} />
+							<span>This PC</span>
+						</button>
+						<button
+							type="button"
+							className="start-menu-item"
+							onClick={() => handleOpenFolder("downloads", "shell:Downloads")}
+						>
+							<Download size={15} />
+							<span>Downloads</span>
+						</button>
+						<button
+							type="button"
+							className="start-menu-item"
+							onClick={() => handleOpenFolder("documents", "shell:Personal")}
+						>
+							<FileText size={15} />
+							<span>Documents</span>
+						</button>
+						<button
+							type="button"
+							className="start-menu-item"
+							onClick={() => handleOpenFolder("music", "shell:My Music")}
+						>
+							<Music size={15} />
+							<span>Music</span>
+						</button>
+						<button
+							type="button"
+							className="start-menu-item"
+							onClick={() => handleOpenFolder("videos", "shell:My Video")}
+						>
+							<Film size={15} />
+							<span>Videos</span>
+						</button>
+
+						<div className="start-menu-divider" />
+
+						<div className="start-menu-section-label">Power</div>
+						<button
+							type="button"
+							className="start-menu-item"
+							onClick={() => handlePowerAction("sleep")}
+						>
+							<Moon size={15} />
+							<span>Sleep</span>
+						</button>
+						<button
+							type="button"
+							className="start-menu-item"
+							onClick={() => handlePowerAction("restart")}
+						>
+							<RotateCw size={15} />
+							<span>Restart</span>
+						</button>
+						<button
+							type="button"
+							className="start-menu-item power-off"
+							onClick={() => handlePowerAction("poweroff")}
+						>
+							<Power size={15} />
+							<span>Power Off</span>
+						</button>
 					</motion.div>
 				)}
 			</AnimatePresence>
@@ -1881,119 +2361,170 @@ const Dock = memo(function Dock() {
 			<AnimatePresence>
 				{hoveredAppPopover && (
 					<motion.div
+						ref={popoverRef}
 						className="unified-notch-popover app-hover-notch-popover"
-						style={{ top: hoveredAppPopover.top }}
-						initial={{ opacity: 0, x: -16, scale: 0.97 }}
-						animate={{ opacity: 1, x: 0, scale: 1 }}
-						exit={{ opacity: 0, x: -16, scale: 0.97 }}
-						transition={{ type: "spring", stiffness: 450, damping: 30 }}
+						initial={{
+							opacity: 0,
+							x: -10,
+							scaleX: 0.92,
+							scaleY: 0.96,
+							top: hoveredAppPopover.top
+						}}
+						animate={{
+							opacity: 1,
+							x: 0,
+							scaleX: 1,
+							scaleY: 1,
+							top: hoveredAppPopover.top
+						}}
+						exit={{
+							opacity: 0,
+							x: -10,
+							scaleX: 0.92,
+							scaleY: 0.96,
+							top: hoveredAppPopover.top,
+							transition: POPOVER_EXIT_TRANSITION
+						}}
+						transition={POPOVER_SPRING_TRANSITION}
 						onMouseEnter={cancelHideAppPopover}
 						onMouseLeave={scheduleHideAppPopover}
 						onClick={(e) => e.stopPropagation()}
 					>
 						{/* Liquid Notch Ears (menghubungkan popover ke sidebar kiri) */}
-						<div className="tray-ear-top" />
-						<div className="tray-ear-bottom" />
+						<DockEarTop />
+						<DockEarBottom />
 
-						{/* App Title & Status Header */}
-						<div className="app-hover-header">
-							<div className="app-hover-info">
-								<span className="app-hover-dot" />
-								<span className="app-hover-name">{hoveredAppPopover.app.name}</span>
-								<span className="app-hover-count">
-									{(() => {
-										const count =
-											previewData && previewData.id === itemKey(hoveredAppPopover.app)
-												? previewData.previews.length
-												: (hoveredAppPopover.app.all_hwnds?.length ?? (hoveredAppPopover.app.hwnd ? 1 : 0));
-										return `${count} ${count > 1 ? "Windows" : "Window"}`;
-									})()}
-								</span>
-							</div>
-							<button
-								type="button"
-								className="app-hover-new-btn"
-								onClick={() => {
-									handleNewInstance(hoveredAppPopover.app);
-									setHoveredAppPopover(null);
-								}}
-								title="New Window"
+						<AnimatePresence mode="popLayout" initial={false}>
+							<motion.div
+								key={itemKey(hoveredAppPopover.app)}
+								initial={{ opacity: 0, y: 6, filter: "blur(3px)" }}
+								animate={{ opacity: 1, y: 0, filter: "blur(0px)" }}
+								exit={{ opacity: 0, y: -6, filter: "blur(3px)" }}
+								transition={{ duration: 0.18, ease: [0.16, 1, 0.3, 1] }}
 							>
-								<Plus size={12} />
-								<span>New</span>
-							</button>
-						</div>
+								{(() => {
+									const liveApp =
+										dockItems.find((a) => itemKey(a) === itemKey(hoveredAppPopover.app)) ??
+										hoveredAppPopover.app;
 
-						{/* Window Thumbnail Tiles Row */}
-						<div className="app-hover-tiles-row">
-							{(() => {
-								const app = hoveredAppPopover.app;
-								const previews =
-									previewData && previewData.id === itemKey(app) && previewData.previews.length > 0
-										? previewData.previews
-										: app.all_hwnds && app.all_hwnds.length > 0
-											? app.all_hwnds.map(([h, t]) => ({ hwnd: h, title: t, image: "" }))
-											: app.hwnd
-												? [{ hwnd: app.hwnd, title: app.name, image: "" }]
+									const rawHwnds: [number, string][] =
+										liveApp.all_hwnds && liveApp.all_hwnds.length > 0
+											? liveApp.all_hwnds
+											: liveApp.hwnd
+												? [[liveApp.hwnd, liveApp.name]]
 												: [];
 
-								if (previews.length === 0) {
-									return (
-										<div className="thumb-placeholder" style={{ height: 60, borderRadius: 8 }}>
-											No active windows
-										</div>
+									// Deduplicate hwnds in case any were reported twice
+									const seenHwnds = new Set<number>();
+									const hwndsList: [number, string][] = [];
+									for (const [h, t] of rawHwnds) {
+										if (h && !seenHwnds.has(h)) {
+											seenHwnds.add(h);
+											hwndsList.push([h, t]);
+										}
+									}
+
+									const count = hwndsList.length;
+
+									const previewMap = new Map(
+										(previewData && previewData.id === itemKey(liveApp)
+											? previewData.previews
+											: []
+										).map((p) => [p.hwnd, p])
 									);
-								}
 
-								return previews.map((prev, idx) => (
-									<div
-										key={prev.hwnd}
-										className="thumb-tile"
-										onClick={async () => {
-											await invoke("focus_window", { hwnd: prev.hwnd });
-											setHoveredAppPopover(null);
-										}}
-									>
-										{/* Window Mini Titlebar */}
-										<div className="thumb-titlebar">
-											<div className="thumb-title-left">
-												<span className="thumb-accent-dot" />
-												<span className="thumb-title-text" title={prev.title || app.name}>
-													{prev.title || app.name}
-												</span>
-											</div>
-											<button
-												type="button"
-												className="thumb-close-btn"
-												onClick={(e) => handleClosePreview(e, prev.hwnd)}
-												title="Close Window"
-											>
-												<X size={10} />
-											</button>
-										</div>
-
-										{/* Live Window Thumbnail Preview Canvas */}
-										<div className="thumb-preview-canvas">
-											{prev.image ? (
-												<img src={prev.image} alt={prev.title || `Window ${idx + 1}`} />
-											) : (
-												<div className="thumb-placeholder">
-													<Monitor size={18} />
+									return (
+										<>
+											{/* App Title & Status Header */}
+											<div className="app-hover-header">
+												<div className="app-hover-info">
+													<span className="app-hover-dot" />
+													<span className="app-hover-name">{liveApp.name}</span>
+													<span className="app-hover-count">
+														{`${count} ${count > 1 ? "Windows" : "Window"}`}
+													</span>
 												</div>
-											)}
-											<div className="thumb-switch-overlay">
-												<span className="thumb-switch-badge">Switch</span>
+												<button
+													type="button"
+													className="app-hover-new-btn"
+													onClick={() => {
+														handleNewInstance(liveApp);
+														setHoveredAppPopover(null);
+													}}
+													title="New Window"
+												>
+													<Plus size={12} />
+													<span>New</span>
+												</button>
 											</div>
-										</div>
 
-										{/* Window Footer Info */}
-										<div className="thumb-footer-info">
-											HWND #{prev.hwnd}
-										</div>
-									</div>
-								));
-							})()}
-						</div>
+											{/* Window Thumbnail Tiles Row */}
+											<div className="app-hover-tiles-row">
+												{count === 0 ? (
+													<div
+														className="thumb-placeholder"
+														style={{ height: 60, borderRadius: 8 }}
+													>
+														No active windows
+													</div>
+												) : (
+													hwndsList.map(([h, t], idx) => {
+														const prev = previewMap.get(h);
+														const displayTitle = prev?.title || t || liveApp.name;
+														const image = prev?.image || "";
+														return (
+															<div
+																key={h}
+																className="thumb-tile"
+																onClick={async () => {
+																	await invoke("focus_window", { hwnd: h });
+																	setHoveredAppPopover(null);
+																}}
+															>
+																{/* Window Mini Titlebar */}
+																<div className="thumb-titlebar">
+																	<div className="thumb-title-left">
+																		<span className="thumb-accent-dot" />
+																		<span className="thumb-title-text" title={displayTitle}>
+																			{displayTitle}
+																		</span>
+																	</div>
+																	<button
+																		type="button"
+																		className="thumb-close-btn"
+																		onClick={(e) => handleClosePreview(e, h)}
+																		title="Close Window"
+																	>
+																		<X size={10} />
+																	</button>
+																</div>
+
+																{/* Live Window Thumbnail Preview Canvas */}
+																<div className="thumb-preview-canvas">
+																	{image ? (
+																		<img src={image} alt={displayTitle || `Window ${idx + 1}`} />
+																	) : (
+																		<div className="thumb-placeholder">
+																			<Monitor size={18} />
+																		</div>
+																	)}
+																	<div className="thumb-switch-overlay">
+																		<span className="thumb-switch-badge">Switch</span>
+																	</div>
+																</div>
+
+																{/* Window Footer Info */}
+																<div className="thumb-footer-info">HWND #{h}</div>
+															</div>
+														);
+													})
+												)}
+											</div>
+										</>
+									);
+								})()}
+							</motion.div>
+						</AnimatePresence>
 					</motion.div>
 				)}
 			</AnimatePresence>
@@ -2003,12 +2534,18 @@ const Dock = memo(function Dock() {
 					ref={menuRef}
 					className="context-menu"
 					style={{
-						left: (menuPos?.left ?? contextMenu.x) / scale,
+						left: (menuPos?.left ?? 46) / scale,
 						top: (menuPos?.top ?? contextMenu.y) / scale,
 						visibility: menuPos ? "visible" : "hidden",
 						zoom: scale
 					}}
 					onClick={(e) => e.stopPropagation()}
+					onMouseDown={(e) => e.stopPropagation()}
+					onPointerDown={(e) => e.stopPropagation()}
+					onContextMenu={(e) => {
+						e.stopPropagation();
+						e.preventDefault();
+					}}
 				>
 					{!contextMenu.extra && (!contextMenu.app || contextMenu.app.path === "start") && (
 						<div
@@ -2078,6 +2615,17 @@ const Dock = memo(function Dock() {
 						</>
 					) : contextMenu.app ? (
 						<>
+							{!contextMenu.app.is_running && (
+								<div
+									className="menu-item"
+									onClick={() => {
+										handleAppClick(contextMenu.app!);
+										closeMenu();
+									}}
+								>
+									Open
+								</div>
+							)}
 							<div className="menu-item" onClick={() => togglePin(contextMenu.app!)}>
 								{contextMenu.app.is_pinned ? "Unpin from Dock" : "Pin to Dock"}
 							</div>

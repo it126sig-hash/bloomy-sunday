@@ -494,10 +494,7 @@ function ControlsNotch({
 
 				<div className="controls-notch-sliders" style={{ width: baseWidth }}>
 					{volumeEnabled && (
-						<div
-							className="controls-column volume-column"
-							onWheel={handleVolumeWheel}
-						>
+						<div className="controls-column volume-column" onWheel={handleVolumeWheel}>
 							<div
 								ref={volumeBarRef}
 								className="volume-notch-bar"
@@ -529,16 +526,15 @@ function ControlsNotch({
 								<span className="volume-notch-action-mixer">
 									<MixerIcon size={16} />
 								</span>
-								<span className="volume-notch-action-percent">{isMuted ? "0%" : `${percentage}%`}</span>
+								<span className="volume-notch-action-percent">
+									{isMuted ? "0%" : `${percentage}%`}
+								</span>
 							</button>
 						</div>
 					)}
 
 					{brightnessEnabled && (
-						<div
-							className="controls-column brightness-column"
-							onWheel={handleBrightnessWheel}
-						>
+						<div className="controls-column brightness-column" onWheel={handleBrightnessWheel}>
 							<div
 								ref={brightnessBarRef}
 								className="brightness-notch-bar"
@@ -601,8 +597,6 @@ function OverlayApp() {
 	const [cornersEnabled, setCornersEnabled] = useState(
 		() => localStorage.getItem("bloom-corners-enabled") !== "false"
 	);
-
-
 
 	// Shared state
 	const [scale, setScale] = useState(() =>
@@ -1000,10 +994,15 @@ function OverlayApp() {
 			{/* Screen Corner Curves (Camellia Desktop Rice style) */}
 			{cornersEnabled && mode !== "splash" && mode !== "updating" && (
 				<>
+					{/* 4 Outer screen corners */}
 					<div className="corner-screen corner-tl" />
-					<div className="corner-screen corner-bl" />
 					<div className="corner-screen corner-tr" />
+					<div className="corner-screen corner-bl" />
 					<div className="corner-screen corner-br" />
+
+					{/* 2 Inner corners adjacent to left sidebar */}
+					<div className="corner-screen corner-inner-tl" />
+					<div className="corner-screen corner-inner-bl" />
 				</>
 			)}
 		</div>
