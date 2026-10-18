@@ -2553,7 +2553,7 @@ fn update_main_interaction(
         if let Ok(region) = NOTCH_RECT.try_lock() {
             if let Some(r) = *region {
                 let pad_x = (20.0 * scale) as i32;
-                let pad_y_bottom = (5.0 * scale) as i32;
+                let pad_y_bottom = (10.0 * scale) as i32;
                 // Hysteresis keeps the notch interactive a little past its
                 // bounds once grabbed, so removing the edge-forced
                 // interactivity doesn't reintroduce boundary flicker.
@@ -2609,7 +2609,7 @@ fn update_main_interaction(
         MH_LAST_TOP_EDGE_HOVER.store(new_val, Ordering::Relaxed);
     }
 
-    let final_ignore = !is_click_interactive && !MENU_IS_OPEN.load(Ordering::Relaxed);
+    let final_ignore = !is_click_interactive;
     let prev_ignore = MH_LAST_MAIN_IGNORE.load(Ordering::Relaxed);
     let new_ignore = if final_ignore { 1 } else { 0 };
     if prev_ignore != new_ignore {

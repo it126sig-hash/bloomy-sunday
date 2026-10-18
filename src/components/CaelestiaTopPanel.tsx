@@ -5,7 +5,7 @@ import {
 	Calendar as CalendarIcon,
 	Disc,
 	LayoutGrid,
-	Cpu,
+	Bell,
 	Sun,
 	Cloud,
 	CloudRain,
@@ -17,9 +17,40 @@ import {
 	Terminal,
 	Settings,
 	X,
-	ChevronDown
+	ChevronDown,
+	Inbox,
+	Wifi,
+	Bluetooth,
+	BatteryCharging,
+	BatteryWarning,
+	Trash2,
+	ExternalLink
 } from "lucide-react";
+import { ShelfTypeIcon } from "./ShelfTypeIcon";
 import "./CaelestiaTopPanel.css";
+
+export interface SystemNotification {
+	id: string;
+	type: "wifi" | "bluetooth" | "battery" | "charging";
+	title: string;
+	message: string;
+	timestamp: number;
+}
+
+export interface ShelfItem {
+	id: string;
+	type: "file" | "text";
+	name: string;
+	path?: string;
+	text?: string;
+	timestamp: number;
+}
+
+export interface ShelfPreview {
+	thumb: string | null;
+	text: string | null;
+	folder: boolean;
+}
 
 export interface CaelestiaTopPanelProps {
 	isOpen: boolean;
@@ -50,6 +81,19 @@ export interface CaelestiaTopPanelProps {
 	cpuUsage: number;
 	ramUsage: number;
 	batteryLevel: number;
+	onHoverChange?: (hovered: boolean) => void;
+	shelfItems?: ShelfItem[];
+	shelfThumbs?: Record<string, ShelfPreview>;
+	onOpenShelfItem?: (item: ShelfItem) => void;
+	onRemoveShelfItem?: (id: string) => void;
+	onClearShelf?: () => void;
+	onPointerDownShelf?: (e: React.PointerEvent<HTMLDivElement>, item: ShelfItem) => void;
+	onPointerMoveShelf?: (e: React.PointerEvent<HTMLDivElement>, item: ShelfItem) => void;
+	isDragHovering?: boolean;
+	notifications?: SystemNotification[];
+	activeNotification?: SystemNotification | null;
+	onClearNotifications?: () => void;
+	onRemoveNotification?: (id: string) => void;
 }
 
 export interface WorkspaceItem {
@@ -76,7 +120,20 @@ export function CaelestiaTopPanel({
 	weather,
 	cpuUsage,
 	ramUsage,
-	batteryLevel
+	batteryLevel,
+	onHoverChange,
+	shelfItems = [],
+	shelfThumbs = {},
+	onOpenShelfItem,
+	onRemoveShelfItem,
+	onClearShelf,
+	onPointerDownShelf,
+	onPointerMoveShelf,
+	isDragHovering = false,
+	notifications = [],
+	activeNotification = null,
+	onClearNotifications,
+	onRemoveNotification
 }: CaelestiaTopPanelProps) {
 	const [workspaces, setWorkspaces] = useState<WorkspaceItem[]>([
 		{ id: 0, name: "Workspace 1", is_active: true }
@@ -150,10 +207,26 @@ export function CaelestiaTopPanel({
 		}
 	};
 
-	const calcGaugeOffset = (percent: number) => {
-		const p = Math.min(Math.max(percent, 0), 100);
-		// 280 is empty, 70 is 100%
-		return 280 - (p / 100) * 210;
+	const renderNotificationIcon = (type: SystemNotification["type"]) => {
+		switch (type) {
+			case "wifi":
+				return <Wifi size={13} style={{ color: "#38bdf8" }} />;
+			case "bluetooth":
+				return <Bluetooth size={13} style={{ color: "#818cf8" }} />;
+			case "charging":
+				return <BatteryCharging size={13} style={{ color: "#34C759" }} />;
+			case "battery":
+			default:
+				return <BatteryWarning size={13} style={{ color: "#ff453a" }} />;
+		}
+	};
+
+	const formatNotifTime = (timestamp: number): string => {
+		const diff = Math.floor((Date.now() - timestamp) / 1000);
+		if (diff < 60) return "Just now";
+		if (diff < 3600) return `${Math.floor(diff / 60)}m ago`;
+		const d = new Date(timestamp);
+		return d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
 	};
 
 	const renderWeatherIcon = (condition: string) => {
@@ -168,13 +241,24 @@ export function CaelestiaTopPanel({
 	};
 
 	return (
-		<div className="caelestia-notch-wrapper">
+		<div
+			className="caelestia-notch-wrapper"
+			onClick={(e) => e.stopPropagation()}
+			onPointerDown={(e) => e.stopPropagation()}
+			onMouseDown={(e) => e.stopPropagation()}
+		>
 			{/* Collapsed top handle with Camellia Notch Ears */}
 			<button
 				type="button"
 				className={`caelestia-top-handle ${isOpen ? "open" : ""} ${isHandleHovered ? "hovered" : ""} ${isAudioActive ? "has-audio" : ""}`}
-				onMouseEnter={() => setIsHandleHovered(true)}
-				onMouseLeave={() => setIsHandleHovered(false)}
+				onMouseEnter={() => {
+					setIsHandleHovered(true);
+					onHoverChange?.(true);
+				}}
+				onMouseLeave={() => {
+					setIsHandleHovered(false);
+					onHoverChange?.(false);
+				}}
 				onClick={(e) => {
 					e.stopPropagation();
 					onToggle();
@@ -184,37 +268,58 @@ export function CaelestiaTopPanel({
 				<div className="top-handle-ear-left" />
 				<div className="top-handle-ear-right" />
 				<span className="caelestia-handle-content">
-					{isAudioActive && (
-						<span
-							className="notch-media-indicator"
-							title={
-								mediaInfo?.title
-									? `${mediaInfo.title} • ${mediaInfo.artist || ""}`
-									: "Playing audio"
-							}
-						>
-							<Disc size={13} className="notch-media-disc spinning" />
-							<span className="notch-eq-bars">
-								<span className="notch-eq-bar b1" />
-								<span className="notch-eq-bar b2" />
-								<span className="notch-eq-bar b3" />
+					{activeNotification ? (
+						<span className="notch-notification-banner">
+							{renderNotificationIcon(activeNotification.type)}
+							<span className="notch-notification-text">
+								<strong>{activeNotification.title}</strong>
+								<span>{activeNotification.message}</span>
 							</span>
 						</span>
+					) : (
+						<>
+							{isAudioActive && (
+								<span
+									className="notch-media-indicator"
+									title={
+										mediaInfo?.title
+											? `${mediaInfo.title} • ${mediaInfo.artist || ""}`
+											: "Playing audio"
+									}
+								>
+									<Disc size={13} className="notch-media-disc spinning" />
+									<span className="notch-eq-bars">
+										<span className="notch-eq-bar b1" />
+										<span className="notch-eq-bar b2" />
+										<span className="notch-eq-bar b3" />
+									</span>
+								</span>
+							)}
+							{shelfItems && shelfItems.length > 0 && (
+								<span className="caelestia-handle-shelf" title={`${shelfItems.length} items in shelf`}>
+									<Inbox size={11} />
+									<span>{shelfItems.length}</span>
+								</span>
+							)}
+							<span className="caelestia-handle-datetime">
+								<ChevronDown size={13} className="caelestia-handle-chevron" />
+								<span className="caelestia-handle-text">
+									{dateStr ? `${dateStr} • ${time || ""}` : time || ""}
+								</span>
+							</span>
+						</>
 					)}
-					{!isAudioActive && <div className="top-handle-pill" />}
-					<span className="caelestia-handle-datetime">
-						<ChevronDown size={13} className="caelestia-handle-chevron" />
-						<span className="caelestia-handle-text">
-							{dateStr ? `${dateStr} ${time || ""}` : time || ""}
-						</span>
-					</span>
 				</span>
 			</button>
 
 			{/* Expanding Top Panel with Camellia Notch Ears */}
 			<div
 				className={`caelestia-top-panel ${isOpen ? "visible" : ""}`}
+				onMouseEnter={() => onHoverChange?.(true)}
+				onMouseLeave={() => onHoverChange?.(false)}
 				onClick={(e) => e.stopPropagation()}
+				onPointerDown={(e) => e.stopPropagation()}
+				onMouseDown={(e) => e.stopPropagation()}
 			>
 				<div className="caelestia-panel-ear-left" />
 				<div className="caelestia-panel-ear-right" />
@@ -252,8 +357,23 @@ export function CaelestiaTopPanel({
 						className={`caelestia-tab-btn ${activeTab === 3 ? "active" : ""}`}
 						onClick={() => onTabChange(3)}
 					>
-						<Cpu size={14} />
-						<span>Performance</span>
+						<Bell size={14} />
+						<span>Notifications</span>
+						{notifications && notifications.length > 0 && (
+							<span className="caelestia-shelf-badge">{notifications.length}</span>
+						)}
+					</button>
+
+					<button
+						type="button"
+						className={`caelestia-tab-btn ${activeTab === 4 ? "active" : ""}`}
+						onClick={() => onTabChange(4)}
+					>
+						<Inbox size={14} />
+						<span>Shelf</span>
+						{shelfItems && shelfItems.length > 0 && (
+							<span className="caelestia-shelf-badge">{shelfItems.length}</span>
+						)}
 					</button>
 
 					<div
@@ -275,7 +395,7 @@ export function CaelestiaTopPanel({
 				<div className="caelestia-views-wrapper">
 					<div
 						className="caelestia-views-track"
-						style={{ transform: `translateX(-${activeTab * 25}%)` }}
+						style={{ transform: `translateX(-${activeTab * 20}%)` }}
 					>
 						{/* TAB 0: DASHBOARD & CALENDAR */}
 						<div className="caelestia-view">
@@ -544,62 +664,171 @@ export function CaelestiaTopPanel({
 							</div>
 						</div>
 
-						{/* TAB 3: PERFORMANCE */}
+						{/* TAB 3: NOTIFICATIONS */}
 						<div className="caelestia-view">
-							<div className="caelestia-perf-view">
-								{/* CPU Gauge */}
-								<div className="caelestia-gauge-item">
-									<svg className="gauge-svg" viewBox="0 0 120 120">
-										<circle className="gauge-bg" cx="60" cy="60" r="46" />
-										<circle
-											className="gauge-val"
-											cx="60"
-											cy="60"
-											r="46"
-											style={{ strokeDashoffset: calcGaugeOffset(cpuUsage) }}
-										/>
-									</svg>
-									<div className="gauge-label">
-										<h3>{Math.round(cpuUsage)}%</h3>
-										<p>CPU Load</p>
+							<div className="caelestia-notif-container">
+								<div className="caelestia-notif-header">
+									<div className="caelestia-notif-title-wrap">
+										<Bell size={15} style={{ color: "var(--c-accent)" }} />
+										<span className="caelestia-notif-title">Notifications</span>
+										<span className="caelestia-notif-count">
+											{notifications && notifications.length > 0
+												? `${notifications.length} notifications`
+												: "All caught up"}
+										</span>
+									</div>
+									<div className="caelestia-notif-actions">
+										<button
+											type="button"
+											className="caelestia-notif-action-btn"
+											onClick={() => invoke("open_notification_center").catch(() => {})}
+											title="Open Windows Action Center (Win+N)"
+										>
+											<ExternalLink size={12} />
+											<span>Action Center</span>
+										</button>
+										{notifications && notifications.length > 0 && onClearNotifications && (
+											<button
+												type="button"
+												className="caelestia-notif-clear-btn"
+												onClick={onClearNotifications}
+												title="Clear all notifications"
+											>
+												<Trash2 size={12} />
+												<span>Clear all</span>
+											</button>
+										)}
 									</div>
 								</div>
 
-								{/* RAM Gauge */}
-								<div className="caelestia-gauge-item">
-									<svg className="gauge-svg" viewBox="0 0 120 120">
-										<circle className="gauge-bg" cx="60" cy="60" r="46" />
-										<circle
-											className="gauge-val"
-											cx="60"
-											cy="60"
-											r="46"
-											style={{ strokeDashoffset: calcGaugeOffset(ramUsage) }}
-										/>
-									</svg>
-									<div className="gauge-label">
-										<h3>{Math.round(ramUsage)}%</h3>
-										<p>RAM Memory</p>
+								{(!notifications || notifications.length === 0) ? (
+									<div className="caelestia-notif-empty">
+										<Bell size={32} style={{ opacity: 0.35, color: "var(--c-accent)" }} />
+										<span className="caelestia-notif-empty-title">
+											No New Notifications
+										</span>
+										<span className="caelestia-notif-empty-sub">
+											System events like Wi-Fi connection, Bluetooth pairing, and battery status will appear here.
+										</span>
 									</div>
+								) : (
+									<div className="caelestia-notif-list">
+										{notifications.map((item) => (
+											<div key={item.id} className="caelestia-notif-card">
+												<div className={`caelestia-notif-icon-wrap ${item.type}`}>
+													{renderNotificationIcon(item.type)}
+												</div>
+												<div className="caelestia-notif-content">
+													<div className="caelestia-notif-item-header">
+														<span className="caelestia-notif-item-title">{item.title}</span>
+														<span className="caelestia-notif-item-time">
+															{formatNotifTime(item.timestamp)}
+														</span>
+													</div>
+													<div className="caelestia-notif-item-msg">{item.message}</div>
+												</div>
+												{onRemoveNotification && (
+													<button
+														type="button"
+														className="caelestia-notif-remove-btn"
+														title="Dismiss"
+														onClick={() => onRemoveNotification(item.id)}
+													>
+														<X size={12} />
+													</button>
+												)}
+											</div>
+										))}
+									</div>
+								)}
+							</div>
+						</div>
+
+						{/* TAB 4: SHELF (Stashed files & text) */}
+						<div className="caelestia-view">
+							<div className="caelestia-shelf-container">
+								<div className="caelestia-shelf-header">
+									<div className="caelestia-shelf-title-wrap">
+										<Inbox size={15} style={{ color: "var(--c-accent)" }} />
+										<span className="caelestia-shelf-title">Notch Shelf</span>
+										<span className="caelestia-shelf-count">
+											{shelfItems && shelfItems.length > 0
+												? `${shelfItems.length} / 10 items`
+												: "Empty"}
+										</span>
+									</div>
+									{shelfItems && shelfItems.length > 0 && onClearShelf && (
+										<button
+											type="button"
+											className="caelestia-shelf-clear-btn"
+											onClick={onClearShelf}
+											title="Clear all shelf items"
+										>
+											Clear all
+										</button>
+									)}
 								</div>
 
-								{/* Battery Gauge */}
-								<div className="caelestia-gauge-item">
-									<svg className="gauge-svg" viewBox="0 0 120 120">
-										<circle className="gauge-bg" cx="60" cy="60" r="46" />
-										<circle
-											className="gauge-val"
-											cx="60"
-											cy="60"
-											r="46"
-											style={{ strokeDashoffset: calcGaugeOffset(batteryLevel) }}
-										/>
-									</svg>
-									<div className="gauge-label">
-										<h3>{Math.round(batteryLevel)}%</h3>
-										<p>Battery Power</p>
+								{(!shelfItems || shelfItems.length === 0) ? (
+									<div className={`caelestia-shelf-empty ${isDragHovering ? "drag-hover" : ""}`}>
+										<Inbox size={32} style={{ opacity: 0.4 }} />
+										<span className="caelestia-shelf-empty-title">
+											{isDragHovering ? "Drop items here" : "Shelf is empty"}
+										</span>
+										<span className="caelestia-shelf-empty-sub">
+											Drag and drop files or selected text here to stash them temporarily. Click to open or copy anytime.
+										</span>
 									</div>
-								</div>
+								) : (
+									<div className="caelestia-shelf-grid">
+										{shelfItems.map((item) => {
+											const preview = item.path && shelfThumbs ? shelfThumbs[item.path] : undefined;
+											const thumb = preview?.thumb;
+											return (
+												<div
+													key={item.id}
+													className="caelestia-shelf-tile"
+													title={item.type === "text" ? item.text?.slice(0, 1000) : item.path}
+													onPointerDown={(e) => onPointerDownShelf?.(e, item)}
+													onPointerMove={(e) => onPointerMoveShelf?.(e, item)}
+													onClick={() => onOpenShelfItem?.(item)}
+												>
+													<div className="caelestia-shelf-preview">
+														{item.type === "text" ? (
+															<span className="caelestia-shelf-text-body">{item.text}</span>
+														) : thumb ? (
+															<img src={thumb} alt="" draggable={false} />
+														) : (
+															<ShelfTypeIcon
+																name={item.name}
+																folder={preview?.folder ?? false}
+																size={24}
+															/>
+														)}
+													</div>
+													<span className="caelestia-shelf-tile-name">
+														{item.type === "text"
+															? `Text · ${item.text?.length ?? 0} chars`
+															: item.name}
+													</span>
+													{onRemoveShelfItem && (
+														<button
+															type="button"
+															className="caelestia-shelf-remove-btn"
+															title="Remove from shelf"
+															onClick={(e) => {
+																e.stopPropagation();
+																onRemoveShelfItem(item.id);
+															}}
+														>
+															<X size={10} strokeWidth={2.5} />
+														</button>
+													)}
+												</div>
+											);
+										})}
+									</div>
+								)}
 							</div>
 						</div>
 					</div>

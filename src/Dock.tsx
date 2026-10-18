@@ -14,6 +14,7 @@ import {
 	Clock,
 	X,
 	Plus,
+	Bell,
 	BellOff,
 	ChevronUp,
 	ChevronDown,
@@ -168,13 +169,13 @@ function WindowDots({ count, background }: { count: number; background?: boolean
 
 const POPOVER_SPRING_TRANSITION = {
 	type: "spring" as const,
-	stiffness: 420,
-	damping: 32,
-	mass: 0.75
+	stiffness: 300,
+	damping: 28,
+	mass: 0.85
 };
 
 const POPOVER_EXIT_TRANSITION = {
-	duration: 0.15,
+	duration: 0.22,
 	ease: [0.32, 0, 0.67, 0] as [number, number, number, number]
 };
 
@@ -394,7 +395,7 @@ const Dock = memo(function Dock() {
 
 	// Bluetooth state
 	useEffect(() => {
-		invoke<boolean>("bluetooth_state")
+		invoke<boolean>("get_bluetooth_state")
 			.then(setBtEnabled)
 			.catch(() => {});
 		const unlisten = listen<boolean>("bluetooth-changed", (e) => setBtEnabled(e.payload));
@@ -493,34 +494,12 @@ const Dock = memo(function Dock() {
 		};
 	}, [startMenuOpen]);
 
-	const [popoutTargetY, setPopoutTargetY] = useState<number | null>(null);
-
 	const togglePopout = (type: PopoutType, e: React.MouseEvent) => {
 		e.stopPropagation();
 		setHoveredAppPopover(null);
 		setStartMenuOpen(false);
-		const btn = e.currentTarget as HTMLElement;
-		if (btn.classList.contains("sys-btn") || btn.classList.contains("sidebar-clock")) {
-			const rect = btn.getBoundingClientRect();
-			setPopoutTargetY(rect.top + rect.height / 2);
-		}
 		setActivePopout((prev) => (prev === type ? null : type));
 	};
-
-	const popoverTop = useMemo(() => {
-		if (popoutTargetY === null) return undefined;
-		const preferredTop = popoutTargetY - 19;
-		const estHeight =
-			activePopout === "control_center"
-				? 430
-				: activePopout === "systray"
-					? 310
-					: activePopout === "battery" || activePopout === "clock"
-						? 240
-						: 300;
-		const maxTop = Math.max(16, (window.innerHeight || 1080) - estHeight - 20);
-		return Math.max(16, Math.min(preferredTop, maxTop));
-	}, [popoutTargetY, activePopout]);
 
 	const checkAppsScroll = useCallback(() => {
 		const el = appsScrollRef.current;
@@ -553,7 +532,10 @@ const Dock = memo(function Dock() {
 		const minTop = 16;
 		const maxTop = window.innerHeight - popHeight - 16;
 		const targetTop = Math.max(minTop, Math.min(maxTop, iconCenterY - popHeight / 2));
-		setHoveredAppPopover({ app, top: targetTop });
+		const delay = hoveredAppPopover ? 80 : 350;
+		appHoverTimerRef.current = setTimeout(() => {
+			setHoveredAppPopover({ app, top: targetTop });
+		}, delay);
 	};
 
 	const scheduleHideAppPopover = () => {
@@ -1991,15 +1973,31 @@ const Dock = memo(function Dock() {
 						{/* Battery */}
 						<button
 							type="button"
-							className={`sys-btn ${activePopout === "battery" ? "active" : ""}`}
+							className={`sys-btn sys-btn-battery ${activePopout === "battery" ? "active" : ""}`}
 							onClick={(e) => togglePopout("battery", e)}
 							title={`Battery: ${batteryLevel}% ${isCharging ? "(Charging)" : ""}`}
 						>
 							{isCharging ? (
-								<BatteryCharging size={14} style={{ color: "#34C759" }} />
+								<BatteryCharging size={13} style={{ color: "#34C759" }} />
 							) : (
-								<Battery size={14} />
+								<Battery
+									size={13}
+									style={{ color: batteryLevel <= 20 ? "#ff453a" : "inherit" }}
+								/>
 							)}
+							<span className="sys-battery-pct">{batteryLevel}%</span>
+						</button>
+
+						{/* Notification Center */}
+						<button
+							type="button"
+							className="sys-btn"
+							onClick={async () => {
+								await invoke("open_notification_center");
+							}}
+							title="Notification Center (Win+N)"
+						>
+							<Bell size={14} />
 						</button>
 
 						{/* Control Center */}
@@ -2059,21 +2057,21 @@ const Dock = memo(function Dock() {
 							x: -10,
 							scaleX: 0.92,
 							scaleY: 0.96,
-							top: popoverTop !== undefined ? popoverTop : 16
+							bottom: 16
 						}}
 						animate={{
 							opacity: 1,
 							x: 0,
 							scaleX: 1,
 							scaleY: 1,
-							top: popoverTop !== undefined ? popoverTop : 16
+							bottom: 16
 						}}
 						exit={{
 							opacity: 0,
 							x: -10,
 							scaleX: 0.92,
 							scaleY: 0.96,
-							top: popoverTop !== undefined ? popoverTop : 16,
+							bottom: 16,
 							transition: POPOVER_EXIT_TRANSITION
 						}}
 						transition={POPOVER_SPRING_TRANSITION}
@@ -2159,14 +2157,14 @@ const Dock = memo(function Dock() {
 									initial={{ opacity: 0, y: 6, filter: "blur(3px)" }}
 									animate={{ opacity: 1, y: 0, filter: "blur(0px)" }}
 									exit={{ opacity: 0, y: -6, filter: "blur(3px)" }}
-									transition={{ duration: 0.18, ease: [0.16, 1, 0.3, 1] }}
+									transition={{ duration: 0.28, ease: [0.16, 1, 0.3, 1] }}
 								>
 									{activePopout === "bluetooth" && (
 										<BluetoothPanel
 											enabled={btEnabled}
 											onToggle={async () => {
 												try {
-													await invoke("bluetooth_toggle");
+													await invoke("set_bluetooth_state", { state: !btEnabled });
 												} catch {}
 											}}
 											onBack={() => setActivePopout(null)}
@@ -2176,7 +2174,11 @@ const Dock = memo(function Dock() {
 									{activePopout === "wifi" && (
 										<WifiPanel
 											enabled={wifiStatus.enabled}
-											onToggle={() => invoke("wifi_toggle")}
+											onToggle={async () => {
+												try {
+													await invoke("set_wifi_state", { state: !wifiStatus.enabled });
+												} catch {}
+											}}
 											onBack={() => setActivePopout(null)}
 											onPinChange={() => {}}
 										/>

@@ -31,7 +31,7 @@ import { EdgeSurface } from "./components/EdgeSurface";
 import { ShelfTypeIcon } from "./components/ShelfTypeIcon";
 import { WifiPanel } from "./components/WifiPanel";
 import { BluetoothPanel } from "./components/BluetoothPanel";
-import { CaelestiaTopPanel } from "./components/CaelestiaTopPanel";
+import { CaelestiaTopPanel, type SystemNotification } from "./components/CaelestiaTopPanel";
 import {
 	Cpu,
 	MemoryStick,
@@ -520,6 +520,30 @@ function App() {
 	const powerPulseTimeoutRef = useRef<any>(null);
 	const lowBatteryPulseShownRef = useRef<boolean>(false);
 
+	// Notification System for Caelestia Notch
+	const [notifications, setNotifications] = useState<SystemNotification[]>([]);
+	const [activeNotification, setActiveNotification] = useState<SystemNotification | null>(null);
+	const activeNotifTimerRef = useRef<any>(null);
+
+	const addNotification = useCallback(
+		(type: SystemNotification["type"], title: string, message: string) => {
+			const notif: SystemNotification = {
+				id: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+				type,
+				title,
+				message,
+				timestamp: Date.now()
+			};
+			setNotifications((prev) => [notif, ...prev].slice(0, 50));
+			setActiveNotification(notif);
+			if (activeNotifTimerRef.current) clearTimeout(activeNotifTimerRef.current);
+			activeNotifTimerRef.current = setTimeout(() => {
+				setActiveNotification(null);
+			}, 4500);
+		},
+		[]
+	);
+
 	const [eventPeek, setEventPeek] = useState(false);
 	const eventPeekTimeoutRef = useRef<any>(null);
 	const updatePulseTimerRef = useRef<any>(null);
@@ -543,9 +567,15 @@ function App() {
 			powerPulseTimeoutRef.current = setTimeout(() => {
 				setShowPowerPulse(false);
 			}, 4000);
+
+			if (isCharging) {
+				addNotification("charging", "Power Connected", `Battery is charging (${batteryLevel}%)`);
+			} else {
+				addNotification("battery", "Power Disconnected", `Running on battery (${batteryLevel}%)`);
+			}
 		}
 		prevChargingRef.current = isCharging;
-	}, [isCharging, isReady, notchMode, triggerEventPeek]);
+	}, [isCharging, isReady, notchMode, triggerEventPeek, batteryLevel, addNotification]);
 
 	useEffect(() => {
 		// Trigger pulse when dropping below threshold while discharging
@@ -559,13 +589,18 @@ function App() {
 			if (notchMode === "peek") triggerEventPeek(5000);
 			lowBatteryPulseShownRef.current = true;
 			setTimeout(() => setShowLowBatteryPulse(false), 5000);
+			addNotification(
+				"battery",
+				"Low Battery Warning",
+				`${batteryLevel}% remaining. Connect your charger.`
+			);
 		}
 
 		// Reset the "shown" state if battery is charged or threshold is lowered
 		if (isCharging || batteryLevel > lowBatteryThreshold) {
 			lowBatteryPulseShownRef.current = false;
 		}
-	}, [batteryLevel, isCharging, lowBatteryThreshold, isReady, notchMode, triggerEventPeek]);
+	}, [batteryLevel, isCharging, lowBatteryThreshold, isReady, notchMode, triggerEventPeek, addNotification]);
 
 	// Weather state (managed by useWeather hook)
 
@@ -747,8 +782,8 @@ function App() {
 						}
 					}).catch(() => {});
 				} else {
-					const handleWidth = 240;
-					const handleHeight = 28;
+					const handleWidth = 360;
+					const handleHeight = 36;
 					const x = Math.round(((window.innerWidth || 1920) - handleWidth) / 2);
 					invoke("update_notch_rect", {
 						rect: {
@@ -769,7 +804,7 @@ function App() {
 		return () => {
 			window.removeEventListener("resize", updateRect);
 		};
-	}, [isOpen, windowLabel]);
+	}, [isOpen, windowLabel, activeNotification]);
 
 	useEffect(() => {
 		if (!windowLabel) return;
@@ -1625,6 +1660,7 @@ function App() {
 			shelfPrevOpenRef.current = isOpenRef.current;
 			shelfDragActiveRef.current = true;
 			setIsOpen(true);
+			setCaelestiaTab(4);
 			setBloomMode("shelf");
 		};
 		const leave = () => {
@@ -1649,6 +1685,7 @@ function App() {
 			if (text) addShelfText(text);
 			if (bloomModeRef.current !== "announcement") {
 				setIsOpen(true);
+				setCaelestiaTab(4);
 				setBloomMode("shelf");
 			}
 			collapseShelfSoon();
@@ -2150,6 +2187,44 @@ function App() {
 		};
 	}, [refreshWifiStatus]);
 
+	// Track Wi-Fi connection changes for notch notifications
+	const prevWifiConnectedRef = useRef<boolean | null>(null);
+	useEffect(() => {
+		if (isReady && prevWifiConnectedRef.current !== null) {
+			const wasConnected = prevWifiConnectedRef.current;
+			if (!wasConnected && wifiConnected) {
+				const ssid = wifiStatus?.ssid;
+				addNotification(
+					"wifi",
+					"Wi-Fi Connected",
+					ssid ? `Connected to ${ssid}` : "Connected to network"
+				);
+			} else if (wasConnected && !wifiConnected) {
+				addNotification("wifi", "Wi-Fi Disconnected", "Network connection lost");
+			}
+		}
+		if (wifiStatus !== null) {
+			prevWifiConnectedRef.current = wifiConnected;
+		}
+	}, [wifiConnected, wifiStatus, isReady, addNotification]);
+
+	// Track Bluetooth device connection changes for notch notifications
+	const prevBtNamesRef = useRef<string[] | null>(null);
+	useEffect(() => {
+		if (isReady && prevBtNamesRef.current !== null) {
+			const prev = prevBtNamesRef.current;
+			const newlyConnected = btConnectedNames.filter((name) => !prev.includes(name));
+			newlyConnected.forEach((name) => {
+				addNotification("bluetooth", "Bluetooth Connected", `${name} connected`);
+			});
+			const newlyDisconnected = prev.filter((name) => !btConnectedNames.includes(name));
+			newlyDisconnected.forEach((name) => {
+				addNotification("bluetooth", "Bluetooth Disconnected", `${name} disconnected`);
+			});
+		}
+		prevBtNamesRef.current = btConnectedNames;
+	}, [btConnectedNames, isReady, addNotification]);
+
 	// Load bluetooth/volume/brightness state on mount
 	useEffect(() => {
 		invoke<boolean>("get_bluetooth_state")
@@ -2619,24 +2694,23 @@ function App() {
 		}
 	}, [isHovered, mediaLayout, bloomMode]);
 
-	// Close notch when clicking outside or when window loses focus
+	// Close notch when clicking outside the notch area
 	useEffect(() => {
 		if (!isOpen) return;
-		const handlePointerDown = (e: MouseEvent) => {
-			const target = e.target as HTMLElement | null;
-			if (target?.closest(".caelestia-top-panel") || target?.closest(".caelestia-top-handle")) {
+		const handlePointerDown = (e: PointerEvent | MouseEvent) => {
+			const target = e.target as Element | null;
+			if (
+				target?.closest?.(".caelestia-notch-wrapper") ||
+				target?.closest?.(".caelestia-top-panel") ||
+				target?.closest?.(".caelestia-top-handle")
+			) {
 				return;
 			}
 			setIsOpen(false);
 		};
-		const handleBlur = () => {
-			setIsOpen(false);
-		};
-		window.addEventListener("pointerdown", handlePointerDown, true);
-		window.addEventListener("blur", handleBlur);
+		window.addEventListener("pointerdown", handlePointerDown);
 		return () => {
-			window.removeEventListener("pointerdown", handlePointerDown, true);
-			window.removeEventListener("blur", handleBlur);
+			window.removeEventListener("pointerdown", handlePointerDown);
 		};
 	}, [isOpen]);
 
@@ -2659,27 +2733,6 @@ function App() {
 							exit={{ opacity: 0, filter: "blur(10px)" }}
 						/>
 					</>
-				)}
-			</AnimatePresence>
-
-			{/* Caelestia Shell Backdrop for click-outside */}
-			<AnimatePresence>
-				{isOpen && (
-					<motion.div
-						key="caelestia-backdrop"
-						className="caelestia-backdrop"
-						onClick={() => setIsOpen(false)}
-						onPointerDown={() => setIsOpen(false)}
-						initial={{ opacity: 0 }}
-						animate={{ opacity: 1 }}
-						exit={{ opacity: 0 }}
-						style={{
-							position: "fixed",
-							inset: 0,
-							zIndex: 9998,
-							background: "transparent"
-						}}
-					/>
 				)}
 			</AnimatePresence>
 
@@ -2707,6 +2760,21 @@ function App() {
 				cpuUsage={cpuUsage}
 				ramUsage={ramUsage}
 				batteryLevel={batteryLevel}
+				onHoverChange={setIsNotchHovered}
+				shelfItems={shelfItems}
+				shelfThumbs={shelfThumbs}
+				onOpenShelfItem={openShelfItem}
+				onRemoveShelfItem={removeShelfItem}
+				onClearShelf={() => setShelfItems([])}
+				onPointerDownShelf={handleShelfPointerDown}
+				onPointerMoveShelf={handleShelfPointerMove}
+				isDragHovering={isDragHovering}
+				notifications={notifications}
+				activeNotification={activeNotification}
+				onClearNotifications={() => setNotifications([])}
+				onRemoveNotification={(id) =>
+					setNotifications((prev) => prev.filter((n) => n.id !== id))
+				}
 			/>
 
 			<div
