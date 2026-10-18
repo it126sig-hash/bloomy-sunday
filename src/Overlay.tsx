@@ -597,22 +597,12 @@ function OverlayApp() {
 		() => localStorage.getItem("bloom-brightness-edge-enabled") !== "false"
 	);
 
-	// Screen Border state (Caelestia Shell style)
-	const [screenBorderEnabled, setScreenBorderEnabled] = useState(
-		() => localStorage.getItem("bloom-screen-border-enabled") !== "false"
+	// Screen Corners state (Camellia Desktop Rice style)
+	const [cornersEnabled, setCornersEnabled] = useState(
+		() => localStorage.getItem("bloom-corners-enabled") !== "false"
 	);
-	const [screenBorderWidth, setScreenBorderWidth] = useState(
-		() => parseFloat(localStorage.getItem("bloom-screen-border-width") || "1.5")
-	);
-	const [screenBorderColor, setScreenBorderColor] = useState(
-		() => localStorage.getItem("bloom-screen-border-color") || "rgba(255, 255, 255, 0.15)"
-	);
-	const [screenBorderRadius, setScreenBorderRadius] = useState(
-		() => parseFloat(localStorage.getItem("bloom-screen-border-radius") || "18")
-	);
-	const [screenBorderInset, setScreenBorderInset] = useState(
-		() => parseFloat(localStorage.getItem("bloom-screen-border-inset") || "8")
-	);
+
+
 
 	// Shared state
 	const [scale, setScale] = useState(() =>
@@ -647,20 +637,8 @@ function OverlayApp() {
 				if (settings && settings["bloom-volume-overlay-enabled"] !== undefined) {
 					setVolumeOverlayEnabled(settings["bloom-volume-overlay-enabled"] === "true");
 				}
-				if (settings && settings["bloom-screen-border-enabled"] !== undefined) {
-					setScreenBorderEnabled(settings["bloom-screen-border-enabled"] === "true");
-				}
-				if (settings && settings["bloom-screen-border-width"] !== undefined) {
-					setScreenBorderWidth(parseFloat(settings["bloom-screen-border-width"]));
-				}
-				if (settings && settings["bloom-screen-border-color"] !== undefined) {
-					setScreenBorderColor(settings["bloom-screen-border-color"]);
-				}
-				if (settings && settings["bloom-screen-border-radius"] !== undefined) {
-					setScreenBorderRadius(parseFloat(settings["bloom-screen-border-radius"]));
-				}
-				if (settings && settings["bloom-screen-border-inset"] !== undefined) {
-					setScreenBorderInset(parseFloat(settings["bloom-screen-border-inset"]));
+				if (settings && settings["bloom-corners-enabled"] !== undefined) {
+					setCornersEnabled(settings["bloom-corners-enabled"] !== "false");
 				}
 			})
 			.catch(console.error);
@@ -813,11 +791,7 @@ function OverlayApp() {
 		"bloom-volume-edge-enabled": setVolumeEdgeEnabled,
 		"bloom-brightness-overlay-enabled": setBrightnessOverlayEnabled,
 		"bloom-brightness-edge-enabled": setBrightnessEdgeEnabled,
-		"bloom-screen-border-enabled": setScreenBorderEnabled,
-		"bloom-screen-border-width": setScreenBorderWidth,
-		"bloom-screen-border-color": setScreenBorderColor,
-		"bloom-screen-border-radius": setScreenBorderRadius,
-		"bloom-screen-border-inset": setScreenBorderInset,
+		"bloom-corners-enabled": setCornersEnabled,
 		"bloom-scale": setScale
 	});
 
@@ -838,8 +812,8 @@ function OverlayApp() {
 				}
 
 				if (mode === "idle") {
-					if (screenBorderEnabled) {
-						// Keep overlay visible for click-through screen border
+					if (cornersEnabled) {
+						// Keep overlay visible for click-through screen corners
 						await invoke("sync_overlay_position");
 						await appWindow.show();
 					} else {
@@ -866,7 +840,7 @@ function OverlayApp() {
 		return () => {
 			if (hideWindowTimeoutRef.current) clearTimeout(hideWindowTimeoutRef.current);
 		};
-	}, [mode, screenBorderEnabled]);
+	}, [mode, cornersEnabled]);
 
 	// ── Volume Controls ──
 	const sendVolume = useTrailingThrottle((newVol: number) => {
@@ -1023,17 +997,14 @@ function OverlayApp() {
 				</div>
 			)}
 
-			{/* Screen Border Frame (Caelestia Shell style) */}
-			{screenBorderEnabled && mode !== "splash" && mode !== "updating" && (
-				<div
-					className="screen-border-frame"
-					style={{
-						borderWidth: `${screenBorderWidth}px`,
-						borderColor: screenBorderColor,
-						borderRadius: `${screenBorderRadius}px`,
-						inset: `${screenBorderInset}px`
-					}}
-				/>
+			{/* Screen Corner Curves (Camellia Desktop Rice style) */}
+			{cornersEnabled && mode !== "splash" && mode !== "updating" && (
+				<>
+					<div className="corner-screen corner-tl" />
+					<div className="corner-screen corner-bl" />
+					<div className="corner-screen corner-tr" />
+					<div className="corner-screen corner-br" />
+				</>
 			)}
 		</div>
 	);

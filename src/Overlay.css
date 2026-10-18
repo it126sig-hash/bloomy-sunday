@@ -27,14 +27,37 @@ body,
 	position: relative;
 }
 
-/* ─── Screen Border Frame (Caelestia Shell Style) ───────────────────────── */
-.screen-border-frame {
+/* ─── Screen Corner Curves (Camellia Desktop Rice Style) ─────────────── */
+.corner-screen {
 	position: fixed;
+	width: 26px;
+	height: 26px;
 	pointer-events: none;
-	box-sizing: border-box;
 	z-index: 99990;
-	border-style: solid;
-	transition: border-color 0.4s ease, border-width 0.25s ease, border-radius 0.25s ease, inset 0.25s ease;
+}
+
+.corner-tl {
+	top: 0;
+	left: 40px;
+	background: radial-gradient(circle at 100% 100%, transparent 26px, #1a1920 26.5px);
+}
+
+.corner-bl {
+	bottom: 0;
+	left: 40px;
+	background: radial-gradient(circle at 100% 0%, transparent 26px, #1a1920 26.5px);
+}
+
+.corner-tr {
+	top: 0;
+	right: 0;
+	background: radial-gradient(circle at 0% 100%, transparent 26px, #1a1920 26.5px);
+}
+
+.corner-br {
+	bottom: 0;
+	right: 0;
+	background: radial-gradient(circle at 0% 0%, transparent 26px, #1a1920 26.5px);
 }
 
 /* ─── Splash Screen ─────────────────────────────────────────────────────── */

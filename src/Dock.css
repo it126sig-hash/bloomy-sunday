@@ -792,20 +792,20 @@ body {
 
 /* ==================== CAELESTIA SHELL SIDEBAR ==================== */
 :root {
-	--c-sidebar-w: 48px;
-	--c-frame-bg: rgba(20, 19, 26, 0.88);
-	--c-card-bg: rgba(255, 255, 255, 0.07);
-	--c-card-hover: rgba(255, 255, 255, 0.12);
-	--c-accent: #d47a96;
-	--c-accent-soft: rgba(212, 122, 150, 0.25);
-	--c-text-main: #e6e1ee;
+	--c-sidebar-w: 40px;
+	--c-frame-bg: #1a1920;
+	--c-card-bg: rgba(34, 34, 43, 0.75);
+	--c-card-hover: rgba(38, 38, 49, 0.9);
+	--c-accent: #e2869b;
+	--c-accent-soft: rgba(226, 134, 155, 0.18);
+	--c-text-main: #f2e9f7;
 	--c-text-muted: #878096;
-	--c-border: rgba(255, 255, 255, 0.08);
-	--c-ease: cubic-bezier(0.22, 1, 0.36, 1);
+	--c-border: rgba(255, 255, 255, 0.07);
+	--c-ease: cubic-bezier(0.16, 1, 0.3, 1);
 }
 
 .light-mode {
-	--c-frame-bg: rgba(243, 236, 228, 0.92);
+	--c-frame-bg: rgba(243, 236, 228, 0.95);
 	--c-card-bg: rgba(74, 53, 49, 0.06);
 	--c-card-hover: rgba(74, 53, 49, 0.12);
 	--c-accent: #a65447;
@@ -1023,8 +1023,9 @@ body {
 }
 .sys-btn:hover,
 .sys-btn.active {
-	background: var(--c-accent);
-	color: #fff;
+	color: #e2869b !important;
+	background: rgba(226, 134, 155, 0.16) !important;
+	box-shadow: 0 0 10px rgba(226, 134, 155, 0.25) !important;
 	transform: scale(1.1);
 }
 
@@ -1034,12 +1035,21 @@ body {
 	flex-direction: column;
 	align-items: center;
 	font-family: 'JetBrains Mono', Consolas, monospace;
-	font-size: 11px;
+	font-size: 10px;
 	font-weight: 600;
 	line-height: 1.25;
 	color: var(--c-text-main);
 	margin-top: 4px;
+	padding: 3px 4px;
+	border-radius: 8px;
 	user-select: none;
+	cursor: pointer;
+	transition: background 0.2s, color 0.2s;
+}
+.sidebar-clock:hover,
+.sidebar-clock.active {
+	color: #e2869b;
+	background: rgba(226, 134, 155, 0.16);
 }
 .clock-dots {
 	color: var(--c-accent);
@@ -1048,41 +1058,430 @@ body {
 	opacity: 0.85;
 }
 
-/* Sidebar Popout Frame (Attached seamlessly to sidebar) */
-.sidebar-popout-frame {
-	position: fixed;
-	left: 48px;
-	bottom: 24px;
-	background: var(--c-frame-bg);
-	backdrop-filter: blur(28px);
-	-webkit-backdrop-filter: blur(28px);
-	border-radius: 0 22px 22px 0;
-	padding: 14px;
-	box-shadow: 0 20px 50px rgba(0, 0, 0, 0.45);
-	z-index: 60;
-	border: 1px solid var(--c-border);
-	border-left: none;
-	max-height: 82vh;
-	overflow-y: auto;
+/* ==================== CAMELLIA RICE NOTCH POPOVERS ==================== */
+
+/* Top Bar & Popover Smooth Drop Shadow */
+.topbar-shadow {
+	box-shadow: 0 20px 50px -10px rgba(22, 14, 32, 0.55), 0 8px 20px -6px rgba(0, 0, 0, 0.35);
 }
-/* Inverted concave corners to seamlessly merge with the sidebar edge */
-.sidebar-popout-frame::before,
-.sidebar-popout-frame::after {
-	content: '';
+
+/* Subtle Inner Card Border */
+.dash-card {
+	background: rgba(34, 34, 43, 0.75);
+	border: 1px solid rgba(255, 255, 255, 0.055);
+	transition: all 0.2s cubic-bezier(0.16, 1, 0.3, 1);
+	border-radius: 12px;
+}
+
+.dash-card:hover {
+	border-color: rgba(226, 134, 155, 0.35);
+	background: rgba(38, 38, 49, 0.9);
+}
+
+/* Liquid Notch Ears (Left Edge attaching to Sidebar) */
+.tray-ear-top {
 	position: absolute;
+	top: -20px;
 	left: 0;
 	width: 20px;
 	height: 20px;
-	background: transparent;
+	background: radial-gradient(circle at 100% 0%, transparent 20px, #1a1920 20.5px);
 	pointer-events: none;
+	z-index: 10;
 }
-.sidebar-popout-frame::before {
-	top: -20px;
-	border-bottom-left-radius: 20px;
-	box-shadow: 0 10px 0 0 var(--c-frame-bg);
-}
-.sidebar-popout-frame::after {
+
+.tray-ear-bottom {
+	position: absolute;
 	bottom: -20px;
-	border-top-left-radius: 20px;
-	box-shadow: 0 -10px 0 0 var(--c-frame-bg);
+	left: 0;
+	width: 20px;
+	height: 20px;
+	background: radial-gradient(circle at 100% 100%, transparent 20px, #1a1920 20.5px);
+	pointer-events: none;
+	z-index: 10;
 }
+
+/* Unified Popover Container (Attached to 40px left sidebar) */
+.unified-notch-popover {
+	position: fixed;
+	left: 40px;
+	background: #1a1920;
+	border-radius: 0 24px 24px 0;
+	border-top: 1px solid rgba(255, 255, 255, 0.08);
+	border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+	border-right: 1px solid rgba(255, 255, 255, 0.08);
+	border-left: none;
+	box-shadow: 0 20px 50px -10px rgba(22, 14, 32, 0.55), 0 8px 20px -6px rgba(0, 0, 0, 0.35);
+	z-index: 60;
+	pointer-events: auto;
+}
+
+/* 1. Bottom-Left Tray Notch Popover */
+.tray-notch-popover {
+	bottom: 16px;
+	width: 290px;
+}
+
+/* Popover Mini Switcher Header */
+.popover-mini-header {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	padding: 10px 14px 8px;
+	border-bottom: 1px solid rgba(255, 255, 255, 0.06);
+}
+
+.popover-subtabs {
+	display: flex;
+	align-items: center;
+	gap: 6px;
+}
+
+.popover-subtab-btn {
+	padding: 6px;
+	border-radius: 8px;
+	border: none;
+	background: transparent;
+	color: rgba(255, 255, 255, 0.45);
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	cursor: pointer;
+	transition: all 0.2s;
+}
+
+.popover-subtab-btn:hover {
+	color: #fff;
+	background: rgba(255, 255, 255, 0.08);
+}
+
+.popover-subtab-btn.active {
+	color: #e2869b;
+	background: rgba(226, 134, 155, 0.16);
+}
+
+.popover-close-btn {
+	padding: 4px;
+	border-radius: 6px;
+	border: none;
+	background: transparent;
+	color: rgba(255, 255, 255, 0.4);
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	cursor: pointer;
+	transition: color 0.2s;
+}
+
+.popover-close-btn:hover {
+	color: #e2869b;
+}
+
+.tray-popover-content {
+	padding: 14px;
+	max-height: 72vh;
+	overflow-y: auto;
+	scrollbar-width: none;
+}
+.tray-popover-content::-webkit-scrollbar {
+	display: none;
+}
+
+/* 2. Top-Left App Window Thumbnail Hover Popover */
+.app-hover-notch-popover {
+	padding: 12px;
+	border-radius: 0 22px 22px 0;
+	min-width: 200px;
+	max-width: calc(100vw - 60px);
+}
+
+.app-hover-header {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	padding: 0 4px 8px;
+	margin-bottom: 8px;
+	border-bottom: 1px solid rgba(255, 255, 255, 0.06);
+	gap: 16px;
+}
+
+.app-hover-info {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+}
+
+.app-hover-dot {
+	width: 8px;
+	height: 8px;
+	border-radius: 50%;
+	background: #e2869b;
+	box-shadow: 0 0 8px #e2869b;
+}
+
+.app-hover-name {
+	font-size: 11px;
+	font-weight: 700;
+	color: #fff;
+	letter-spacing: -0.01em;
+}
+
+.app-hover-count {
+	font-size: 9.5px;
+	font-family: 'JetBrains Mono', Consolas, monospace;
+	padding: 2px 6px;
+	border-radius: 10px;
+	background: rgba(255, 255, 255, 0.06);
+	color: rgba(255, 255, 255, 0.55);
+}
+
+.app-hover-new-btn {
+	font-size: 9.5px;
+	color: rgba(255, 255, 255, 0.45);
+	display: flex;
+	align-items: center;
+	gap: 4px;
+	padding: 2px 6px;
+	border-radius: 6px;
+	border: none;
+	background: transparent;
+	cursor: pointer;
+	transition: all 0.2s;
+}
+
+.app-hover-new-btn:hover {
+	color: #e2869b;
+	background: rgba(255, 255, 255, 0.08);
+}
+
+.app-hover-tiles-row {
+	display: flex;
+	align-items: center;
+	gap: 10px;
+	overflow-x: auto;
+	scrollbar-width: none;
+	padding: 2px;
+}
+.app-hover-tiles-row::-webkit-scrollbar {
+	display: none;
+}
+
+/* Thumbnail Tile Card */
+.thumb-tile {
+	width: 160px;
+	flex-shrink: 0;
+	background: rgba(34, 34, 43, 0.85);
+	border: 1px solid rgba(255, 255, 255, 0.06);
+	border-radius: 12px;
+	padding: 8px;
+	cursor: pointer;
+	position: relative;
+	transition: all 0.2s cubic-bezier(0.16, 1, 0.3, 1);
+	box-sizing: border-box;
+}
+
+.thumb-tile:hover {
+	border-color: rgba(226, 134, 155, 0.5);
+	background: rgba(42, 42, 54, 0.95);
+	transform: translateY(-2px);
+	box-shadow: 0 8px 20px -4px rgba(0, 0, 0, 0.45);
+}
+
+.thumb-titlebar {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	margin-bottom: 6px;
+}
+
+.thumb-title-left {
+	display: flex;
+	align-items: center;
+	gap: 6px;
+	min-width: 0;
+	padding-right: 4px;
+}
+
+.thumb-accent-dot {
+	width: 6px;
+	height: 6px;
+	border-radius: 50%;
+	background: #e2869b;
+	flex-shrink: 0;
+}
+
+.thumb-title-text {
+	font-size: 9.5px;
+	font-weight: 600;
+	color: rgba(255, 255, 255, 0.9);
+	white-space: nowrap;
+	overflow: hidden;
+	text-overflow: ellipsis;
+}
+
+.thumb-close-btn {
+	width: 16px;
+	height: 16px;
+	border-radius: 4px;
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	border: none;
+	background: transparent;
+	color: rgba(255, 255, 255, 0.35);
+	cursor: pointer;
+	flex-shrink: 0;
+	transition: all 0.15s;
+}
+
+.thumb-close-btn:hover {
+	color: #fff;
+	background: rgba(226, 134, 155, 0.3);
+}
+
+.thumb-preview-canvas {
+	width: 100%;
+	height: 68px;
+	border-radius: 8px;
+	overflow: hidden;
+	border: 1px solid rgba(255, 255, 255, 0.06);
+	position: relative;
+	background: #141419;
+}
+
+.thumb-preview-canvas img {
+	width: 100%;
+	height: 100%;
+	object-fit: cover;
+	display: block;
+}
+
+.thumb-switch-overlay {
+	position: absolute;
+	inset: 0;
+	background: rgba(226, 134, 155, 0);
+	transition: background 0.2s;
+	display: flex;
+	align-items: center;
+	justify-content: center;
+}
+
+.thumb-tile:hover .thumb-switch-overlay {
+	background: rgba(226, 134, 155, 0.08);
+}
+
+.thumb-switch-badge {
+	opacity: 0;
+	transform: scale(0.9);
+	transition: all 0.2s;
+	font-size: 8.5px;
+	font-weight: 600;
+	background: rgba(26, 25, 32, 0.92);
+	color: #e2869b;
+	padding: 3px 8px;
+	border-radius: 20px;
+	border: 1px solid rgba(226, 134, 155, 0.4);
+	box-shadow: 0 2px 8px rgba(0, 0, 0, 0.4);
+}
+
+.thumb-tile:hover .thumb-switch-badge {
+	opacity: 1;
+	transform: scale(1);
+}
+
+.thumb-footer-info {
+	font-size: 8.5px;
+	color: rgba(255, 255, 255, 0.4);
+	font-family: 'JetBrains Mono', Consolas, monospace;
+	white-space: nowrap;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	margin-top: 6px;
+}
+
+.clock-view-container {
+	display: flex;
+	flex-direction: column;
+	gap: 12px;
+}
+
+.clock-view-header {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+}
+
+.clock-time-big {
+	font-size: 20px;
+	font-weight: 700;
+	font-family: 'JetBrains Mono', Consolas, monospace;
+	color: #fff;
+	line-height: 1;
+}
+
+.clock-date-text {
+	font-size: 10px;
+	color: #e2869b;
+	margin-top: 4px;
+}
+
+.clock-sync-pill {
+	padding: 4px 10px;
+	border-radius: 10px;
+	background: rgba(226, 134, 155, 0.15);
+	border: 1px solid rgba(226, 134, 155, 0.4);
+	color: #e2869b;
+	font-size: 10px;
+	font-weight: 600;
+	cursor: pointer;
+	transition: background 0.2s;
+}
+
+.clock-sync-pill:hover {
+	background: rgba(226, 134, 155, 0.25);
+}
+
+.dnd-card {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	padding: 10px;
+	background: rgba(34, 34, 43, 0.75);
+	border: 1px solid rgba(255, 255, 255, 0.06);
+	border-radius: 12px;
+	cursor: pointer;
+	transition: all 0.2s;
+}
+
+.dnd-card:hover {
+	border-color: rgba(226, 134, 155, 0.35);
+}
+
+.dnd-left {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	font-size: 11px;
+	color: rgba(255, 255, 255, 0.85);
+}
+
+.dnd-status-tag {
+	font-size: 9.5px;
+	font-weight: 600;
+	color: rgba(255, 255, 255, 0.4);
+}
+
+.dnd-status-tag.active {
+	color: #e2869b;
+}
+
+.thumb-placeholder {
+	width: 100%;
+	height: 100%;
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	color: rgba(255, 255, 255, 0.3);
+	background: #141419;
+}
+
