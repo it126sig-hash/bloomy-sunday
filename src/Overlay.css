@@ -27,6 +27,16 @@ body,
 	position: relative;
 }
 
+/* ─── Screen Border Frame (Caelestia Shell Style) ───────────────────────── */
+.screen-border-frame {
+	position: fixed;
+	pointer-events: none;
+	box-sizing: border-box;
+	z-index: 99990;
+	border-style: solid;
+	transition: border-color 0.4s ease, border-width 0.25s ease, border-radius 0.25s ease, inset 0.25s ease;
+}
+
 /* ─── Splash Screen ─────────────────────────────────────────────────────── */
 
 .splash-screen {

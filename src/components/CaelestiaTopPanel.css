@@ -1,0 +1,924 @@
+/* ==========================================================================
+   CAELESTIA SHELL TOP NOTCH & BENTO EXPANDING PANEL
+   ========================================================================== */
+
+:root {
+	--c-frame-bg: rgba(20, 19, 26, 0.94);
+	--c-panel-bg: rgba(24, 23, 32, 0.96);
+	--c-card-bg: rgba(34, 32, 44, 0.78);
+	--c-card-hover: rgba(44, 41, 56, 0.92);
+	--c-text-main: #e6e1ee;
+	--c-text-muted: #878096;
+	--c-accent: #d47a96;
+	--c-accent-soft: rgba(212, 122, 150, 0.22);
+	--c-border: rgba(255, 255, 255, 0.08);
+	--c-shadow: 0 20px 50px rgba(0, 0, 0, 0.55);
+	--c-fluid-ease: cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.caelestia-notch-wrapper {
+	position: fixed;
+	top: 0;
+	left: 50%;
+	transform: translateX(-50%);
+	z-index: 9999;
+	display: flex;
+	flex-direction: column;
+	align-items: center;
+	pointer-events: auto;
+	user-select: none;
+	font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+}
+
+/* --------------------------------------------------------------------------
+   Top Handle (Collapsed state)
+   -------------------------------------------------------------------------- */
+.caelestia-top-handle {
+	width: 120px;
+	height: 12px;
+	background: var(--c-panel-bg);
+	border-radius: 0 0 12px 12px;
+	border: 1px solid var(--c-border);
+	border-top: none;
+	cursor: pointer;
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	transition: width 0.35s var(--c-fluid-ease), height 0.35s var(--c-fluid-ease), background 0.4s;
+	position: relative;
+	box-shadow: 0 4px 12px rgba(0, 0, 0, 0.35);
+	padding: 0;
+	outline: none;
+}
+
+.caelestia-top-handle .top-handle-pill {
+	width: 36px;
+	height: 3px;
+	border-radius: 4px;
+	background: var(--c-text-muted);
+	opacity: 0.5;
+	transition: opacity 0.3s, width 0.3s;
+}
+
+.caelestia-top-handle:hover {
+	width: 160px;
+	height: 16px;
+}
+
+.caelestia-top-handle:hover .top-handle-pill {
+	opacity: 0.9;
+	width: 48px;
+}
+
+.caelestia-top-handle.open {
+	height: 0;
+	opacity: 0;
+	pointer-events: none;
+	margin: 0;
+	border: none;
+	overflow: hidden;
+}
+
+/* --------------------------------------------------------------------------
+   Top Panel (Expanded Caelestia Bento)
+   -------------------------------------------------------------------------- */
+.caelestia-top-panel {
+	background: var(--c-panel-bg);
+	backdrop-filter: blur(28px) saturate(180%);
+	-webkit-backdrop-filter: blur(28px) saturate(180%);
+	border-radius: 0 0 28px 28px;
+	border: 1px solid var(--c-border);
+	border-top: none;
+	width: 720px;
+	max-height: 0;
+	opacity: 0;
+	overflow: hidden;
+	transform: translateY(-16px) scale(0.97);
+	transform-origin: top center;
+	transition: max-height 0.55s var(--c-fluid-ease), opacity 0.35s var(--c-fluid-ease),
+		transform 0.55s var(--c-fluid-ease), background-color 0.4s;
+	box-shadow: var(--c-shadow);
+	position: relative;
+	padding: 0 22px;
+	color: var(--c-text-main);
+	box-sizing: border-box;
+}
+
+.caelestia-top-panel.visible {
+	max-height: 420px;
+	opacity: 1;
+	transform: translateY(0) scale(1);
+	padding: 14px 22px 20px 22px;
+	pointer-events: auto;
+}
+
+/* Inverted concave corners that curve outward into top edge */
+.caelestia-top-panel.visible::before,
+.caelestia-top-panel.visible::after {
+	content: "";
+	position: absolute;
+	top: 0;
+	width: 24px;
+	height: 24px;
+	background: transparent;
+	pointer-events: none;
+}
+
+.caelestia-top-panel.visible::before {
+	left: -24px;
+	border-top-right-radius: 24px;
+	box-shadow: 12px 0 0 0 var(--c-panel-bg);
+}
+
+.caelestia-top-panel.visible::after {
+	right: -24px;
+	border-top-left-radius: 24px;
+	box-shadow: -12px 0 0 0 var(--c-panel-bg);
+}
+
+/* --------------------------------------------------------------------------
+   Navigation Tabs
+   -------------------------------------------------------------------------- */
+.caelestia-tabs {
+	display: grid;
+	grid-template-columns: repeat(4, 1fr);
+	position: relative;
+	border-bottom: 1px solid var(--c-border);
+	padding-bottom: 10px;
+	margin-bottom: 16px;
+}
+
+.caelestia-tab-btn {
+	background: none;
+	border: none;
+	color: var(--c-text-muted);
+	font-family: inherit;
+	font-size: 12px;
+	font-weight: 600;
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	gap: 6px;
+	cursor: pointer;
+	padding: 6px 0;
+	transition: color 0.25s var(--c-fluid-ease), transform 0.2s;
+	outline: none;
+}
+
+.caelestia-tab-btn:hover {
+	color: var(--c-text-main);
+}
+
+.caelestia-tab-btn.active {
+	color: var(--c-accent);
+}
+
+.caelestia-tab-underline {
+	position: absolute;
+	bottom: -1px;
+	left: 0;
+	width: 25%;
+	height: 2.5px;
+	background: var(--c-accent);
+	border-radius: 4px;
+	transition: transform 0.45s var(--c-fluid-ease);
+}
+
+.caelestia-panel-close-btn {
+	position: absolute;
+	right: -6px;
+	top: 4px;
+	background: transparent;
+	border: none;
+	color: var(--c-text-muted);
+	cursor: pointer;
+	padding: 4px;
+	border-radius: 50%;
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	transition: color 0.2s, background 0.2s;
+}
+
+.caelestia-panel-close-btn:hover {
+	color: var(--c-text-main);
+	background: rgba(255, 255, 255, 0.08);
+}
+
+/* --------------------------------------------------------------------------
+   Sliding Views Track
+   -------------------------------------------------------------------------- */
+.caelestia-views-wrapper {
+	position: relative;
+	overflow: hidden;
+	min-height: 240px;
+}
+
+.caelestia-views-track {
+	display: flex;
+	width: 400%;
+	transition: transform 0.55s var(--c-fluid-ease);
+}
+
+.caelestia-view {
+	width: 25%;
+	padding: 2px;
+	flex-shrink: 0;
+	box-sizing: border-box;
+}
+
+/* --------------------------------------------------------------------------
+   TAB 0: DASHBOARD & CALENDAR
+   -------------------------------------------------------------------------- */
+.caelestia-dashboard-grid {
+	display: grid;
+	grid-template-columns: 1fr 1.25fr 1.05fr;
+	gap: 12px;
+	height: 240px;
+}
+
+.caelestia-col {
+	display: flex;
+	flex-direction: column;
+	gap: 12px;
+}
+
+.caelestia-bento-card {
+	background: var(--c-card-bg);
+	border-radius: 18px;
+	padding: 12px 14px;
+	border: 1px solid var(--c-border);
+	transition: background 0.35s var(--c-fluid-ease), transform 0.25s var(--c-fluid-ease);
+}
+
+.caelestia-bento-card:hover {
+	background: var(--c-card-hover);
+}
+
+/* Weather Card */
+.weather-card {
+	display: flex;
+	align-items: center;
+	gap: 12px;
+	height: 80px;
+	box-sizing: border-box;
+}
+
+.caelestia-weather-icon {
+	flex-shrink: 0;
+}
+
+.caelestia-weather-icon.sun {
+	color: #e09f3e;
+	animation: slowSpin 20s linear infinite;
+}
+
+.caelestia-weather-icon.cloud {
+	color: #9bb1ff;
+}
+
+.caelestia-weather-icon.rain {
+	color: #64dfdf;
+}
+
+.weather-temp {
+	font-size: 20px;
+	font-weight: 700;
+	color: var(--c-text-main);
+	line-height: 1.2;
+}
+
+.weather-desc {
+	font-size: 11px;
+	color: var(--c-text-muted);
+}
+
+/* Date & Quick Links */
+.caelestia-date-links-row {
+	display: grid;
+	grid-template-columns: 1fr 1fr;
+	gap: 10px;
+	flex: 1;
+}
+
+.date-card {
+	display: flex;
+	flex-direction: column;
+	align-items: center;
+	justify-content: center;
+	font-family: monospace;
+}
+
+.date-card-hour {
+	font-size: 16px;
+	font-weight: 700;
+	color: var(--c-text-main);
+}
+
+.date-dots {
+	font-size: 9px;
+	letter-spacing: 2px;
+	color: var(--c-accent);
+	margin: 2px 0;
+}
+
+.date-sub {
+	font-size: 10px;
+	color: var(--c-text-muted);
+	margin-top: 3px;
+	font-family: inherit;
+}
+
+.caelestia-links-grid {
+	display: grid;
+	grid-template-columns: 1fr 1fr;
+	gap: 8px;
+}
+
+.caelestia-mini-link {
+	background: var(--c-card-bg);
+	border: 1px solid var(--c-border);
+	border-radius: 12px;
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	color: var(--c-text-main);
+	cursor: pointer;
+	transition: all 0.25s var(--c-fluid-ease);
+	outline: none;
+}
+
+.caelestia-mini-link:hover {
+	background: var(--c-accent);
+	color: #fff;
+	transform: translateY(-2px);
+}
+
+/* Profile / Specs Card */
+.profile-card {
+	display: flex;
+	align-items: center;
+	gap: 12px;
+	height: 80px;
+	box-sizing: border-box;
+}
+
+.avatar-circle {
+	width: 44px;
+	height: 44px;
+	border-radius: 50%;
+	background: var(--c-card-bg);
+	border: 2px solid var(--c-accent);
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	color: var(--c-accent);
+	flex-shrink: 0;
+}
+
+.sys-specs {
+	font-size: 11px;
+	display: flex;
+	flex-direction: column;
+	gap: 3px;
+	color: var(--c-text-muted);
+}
+
+.sys-specs strong {
+	color: var(--c-text-main);
+	font-weight: 600;
+}
+
+/* Calendar Card */
+.calendar-card {
+	flex: 1;
+	display: flex;
+	justify-content: space-between;
+	align-items: center;
+	gap: 8px;
+}
+
+.caelestia-cal-grid {
+	display: grid;
+	grid-template-columns: repeat(7, 1fr);
+	gap: 3px 4px;
+	text-align: center;
+	font-size: 10px;
+	flex: 1;
+}
+
+.cal-day-head {
+	font-weight: 700;
+	color: var(--c-text-muted);
+	font-size: 9px;
+}
+
+.cal-num {
+	padding: 2px 0;
+	border-radius: 50%;
+	color: var(--c-text-main);
+	display: inline-block;
+}
+
+.cal-num.today {
+	background: var(--c-accent);
+	color: #fff;
+	font-weight: 700;
+}
+
+.caelestia-eq-bars {
+	display: flex;
+	align-items: flex-end;
+	gap: 4px;
+	height: 80%;
+	padding-left: 6px;
+	border-left: 1px solid var(--c-border);
+}
+
+.eq-bar {
+	width: 5px;
+	background: var(--c-accent-soft);
+	border-radius: 4px;
+	position: relative;
+	overflow: hidden;
+	height: 100%;
+}
+
+.eq-bar-fill {
+	position: absolute;
+	bottom: 0;
+	width: 100%;
+	background: var(--c-accent);
+	border-radius: 4px;
+	transition: height 0.4s var(--c-fluid-ease);
+}
+
+/* Mini Media Card & Bongo Cat */
+.media-mini-card {
+	display: flex;
+	flex-direction: column;
+	align-items: center;
+	justify-content: space-between;
+	text-align: center;
+	height: 100%;
+	box-sizing: border-box;
+}
+
+.caelestia-disc-cover {
+	width: 60px;
+	height: 60px;
+	border-radius: 50%;
+	position: relative;
+	box-shadow: 0 4px 14px rgba(0, 0, 0, 0.4);
+	overflow: hidden;
+	background: #111;
+}
+
+.caelestia-disc-art {
+	width: 100%;
+	height: 100%;
+	object-fit: cover;
+	border-radius: 50%;
+}
+
+.caelestia-disc-grooves {
+	position: absolute;
+	inset: 0;
+	border-radius: 50%;
+	background: repeating-radial-gradient(
+		circle,
+		#111 0,
+		#111 3px,
+		#222 4px,
+		#222 5px
+	);
+	display: flex;
+	align-items: center;
+	justify-content: center;
+}
+
+.caelestia-disc-hole {
+	width: 14px;
+	height: 14px;
+	border-radius: 50%;
+	background: var(--c-accent);
+	border: 3px solid #000;
+}
+
+.caelestia-disc-cover.spinning,
+.caelestia-full-disc.spinning {
+	animation: slowSpin 9s linear infinite;
+	animation-play-state: running;
+}
+
+.caelestia-disc-cover.paused,
+.caelestia-full-disc.paused {
+	animation: slowSpin 9s linear infinite;
+	animation-play-state: paused;
+}
+
+@keyframes slowSpin {
+	from {
+		transform: rotate(0deg);
+	}
+	to {
+		transform: rotate(360deg);
+	}
+}
+
+.media-mini-info {
+	width: 100%;
+	overflow: hidden;
+	margin: 2px 0;
+}
+
+.mini-song-title {
+	font-size: 11px;
+	font-weight: 700;
+	white-space: nowrap;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	color: var(--c-text-main);
+}
+
+.mini-song-artist {
+	font-size: 10px;
+	color: var(--c-text-muted);
+	white-space: nowrap;
+	overflow: hidden;
+	text-overflow: ellipsis;
+}
+
+.mini-controls {
+	display: flex;
+	align-items: center;
+	gap: 12px;
+	margin: 2px 0;
+}
+
+.mini-ctrl-btn {
+	background: transparent;
+	border: none;
+	color: var(--c-text-muted);
+	cursor: pointer;
+	padding: 4px;
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	transition: all 0.2s;
+	outline: none;
+}
+
+.mini-ctrl-btn:hover {
+	color: var(--c-accent);
+	transform: scale(1.15);
+}
+
+.mini-ctrl-btn.play {
+	color: var(--c-text-main);
+}
+
+/* Bongo Cat SVG Animation */
+.caelestia-bongo-cat {
+	stroke: var(--c-text-main);
+	fill: none;
+	stroke-width: 2.2;
+	stroke-linecap: round;
+	stroke-linejoin: round;
+}
+
+.caelestia-paw-anim {
+	fill: var(--c-panel-bg);
+	animation: pawTap 0.35s infinite alternate ease-in-out;
+	transform-origin: center;
+}
+
+.caelestia-paw-anim.paused {
+	animation: none;
+}
+
+@keyframes pawTap {
+	from {
+		transform: translateY(0);
+	}
+	to {
+		transform: translateY(5px);
+	}
+}
+
+/* --------------------------------------------------------------------------
+   TAB 1: MEDIA FULL VIEW
+   -------------------------------------------------------------------------- */
+.caelestia-media-full-view {
+	display: flex;
+	align-items: center;
+	justify-content: space-around;
+	height: 240px;
+	padding: 0 16px;
+	box-sizing: border-box;
+}
+
+.caelestia-radial-visualizer {
+	position: relative;
+	width: 160px;
+	height: 160px;
+	display: flex;
+	align-items: center;
+	justify-content: center;
+}
+
+.caelestia-radial-bars {
+	position: absolute;
+	inset: 0;
+	display: flex;
+	align-items: center;
+	justify-content: center;
+}
+
+.caelestia-r-bar {
+	position: absolute;
+	width: 3px;
+	background: var(--c-accent);
+	border-radius: 3px;
+	transform-origin: bottom center;
+	bottom: 50%;
+	transition: height 0.2s ease;
+}
+
+.caelestia-full-disc {
+	width: 90px;
+	height: 90px;
+	border-radius: 50%;
+	box-shadow: 0 6px 18px rgba(0, 0, 0, 0.45);
+	position: relative;
+	overflow: hidden;
+	background: #111;
+	z-index: 2;
+}
+
+.caelestia-media-center-info {
+	display: flex;
+	flex-direction: column;
+	align-items: center;
+	gap: 6px;
+	width: 250px;
+	text-align: center;
+}
+
+.full-song-title {
+	font-size: 14px;
+	font-weight: 700;
+	color: var(--c-text-main);
+	white-space: nowrap;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	width: 100%;
+}
+
+.full-song-artist {
+	font-size: 11px;
+	color: var(--c-text-muted);
+	white-space: nowrap;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	width: 100%;
+}
+
+.full-controls-row {
+	display: flex;
+	align-items: center;
+	gap: 18px;
+	margin: 6px 0;
+}
+
+.full-ctrl-btn {
+	background: transparent;
+	border: none;
+	color: var(--c-text-muted);
+	cursor: pointer;
+	padding: 6px;
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	transition: all 0.2s;
+	outline: none;
+}
+
+.full-ctrl-btn:hover {
+	color: var(--c-text-main);
+	transform: scale(1.15);
+}
+
+.caelestia-play-circle-btn {
+	width: 44px;
+	height: 44px;
+	border-radius: 50%;
+	border: none;
+	background: var(--c-accent);
+	color: #fff;
+	cursor: pointer;
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	transition: transform 0.25s var(--c-fluid-ease);
+	outline: none;
+	box-shadow: 0 4px 14px rgba(212, 122, 150, 0.4);
+}
+
+.caelestia-play-circle-btn:hover {
+	transform: scale(1.1);
+}
+
+.caelestia-wave-progress {
+	width: 100%;
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	font-size: 10px;
+	color: var(--c-text-muted);
+	font-family: monospace;
+}
+
+.wave-track {
+	flex: 1;
+	height: 5px;
+	background: var(--c-card-bg);
+	border-radius: 5px;
+	overflow: hidden;
+	position: relative;
+}
+
+.wave-fill {
+	height: 100%;
+	background: var(--c-accent);
+	border-radius: 5px;
+	transition: width 0.3s ease;
+}
+
+.caelestia-player-badge {
+	font-size: 10px;
+	background: var(--c-accent-soft);
+	color: var(--c-accent);
+	padding: 3px 10px;
+	border-radius: 12px;
+	font-weight: 600;
+	display: flex;
+	align-items: center;
+	gap: 5px;
+	margin-top: 4px;
+}
+
+.caelestia-bongo-large-wrapper {
+	display: flex;
+	align-items: center;
+	justify-content: center;
+}
+
+/* --------------------------------------------------------------------------
+   TAB 2: WORKSPACES PREVIEW
+   -------------------------------------------------------------------------- */
+.caelestia-ws-grid {
+	display: grid;
+	grid-template-columns: repeat(4, 1fr);
+	gap: 12px;
+	height: 240px;
+	align-items: center;
+}
+
+.caelestia-ws-card {
+	height: 160px;
+	border-radius: 16px;
+	background: var(--c-card-bg);
+	padding: 12px;
+	display: flex;
+	flex-direction: column;
+	justify-content: space-between;
+	cursor: pointer;
+	border: 2px solid transparent;
+	transition: all 0.3s var(--c-fluid-ease);
+	box-sizing: border-box;
+}
+
+.caelestia-ws-card:hover,
+.caelestia-ws-card.active {
+	border-color: var(--c-accent);
+	background: var(--c-card-hover);
+	transform: translateY(-4px);
+}
+
+.caelestia-ws-header {
+	display: flex;
+	align-items: center;
+	gap: 6px;
+}
+
+.caelestia-ws-num {
+	width: 20px;
+	height: 20px;
+	border-radius: 50%;
+	background: var(--c-accent);
+	color: #fff;
+	font-size: 11px;
+	font-weight: 700;
+	display: flex;
+	align-items: center;
+	justify-content: center;
+}
+
+.caelestia-ws-title {
+	font-size: 12px;
+	font-weight: 700;
+	color: var(--c-text-main);
+}
+
+.caelestia-ws-mock-window {
+	flex: 1;
+	background: var(--c-frame-bg);
+	border-radius: 10px;
+	margin-top: 8px;
+	padding: 8px;
+	display: flex;
+	flex-direction: column;
+	gap: 6px;
+	border: 1px solid var(--c-border);
+}
+
+.mock-window-bar {
+	display: flex;
+	gap: 4px;
+}
+
+.mock-dot {
+	width: 6px;
+	height: 6px;
+	border-radius: 50%;
+	background: var(--c-border);
+}
+
+.mock-window-body {
+	font-size: 10px;
+	color: var(--c-text-muted);
+	margin-top: auto;
+}
+
+/* --------------------------------------------------------------------------
+   TAB 3: PERFORMANCE GAUGES
+   -------------------------------------------------------------------------- */
+.caelestia-perf-view {
+	display: flex;
+	align-items: center;
+	justify-content: space-around;
+	height: 240px;
+}
+
+.caelestia-gauge-item {
+	position: relative;
+	width: 150px;
+	height: 150px;
+	display: flex;
+	align-items: center;
+	justify-content: center;
+}
+
+.gauge-svg {
+	width: 100%;
+	height: 100%;
+	transform: rotate(135deg);
+}
+
+.gauge-bg {
+	fill: none;
+	stroke: var(--c-card-bg);
+	stroke-width: 9;
+	stroke-linecap: round;
+	stroke-dasharray: 280;
+	stroke-dashoffset: 70;
+}
+
+.gauge-val {
+	fill: none;
+	stroke: var(--c-accent);
+	stroke-width: 9;
+	stroke-linecap: round;
+	stroke-dasharray: 280;
+	stroke-dashoffset: 190;
+	transition: stroke-dashoffset 0.8s var(--c-fluid-ease);
+}
+
+.gauge-label {
+	position: absolute;
+	text-align: center;
+}
+
+.gauge-label h3 {
+	font-size: 22px;
+	font-weight: 700;
+	color: var(--c-text-main);
+	margin: 0;
+}
+
+.gauge-label p {
+	font-size: 11px;
+	color: var(--c-text-muted);
+	margin: 2px 0 0 0;
+}

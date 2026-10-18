@@ -1,0 +1,618 @@
+import { useState, useMemo, useEffect } from "react";
+import { invoke } from "@tauri-apps/api/core";
+import { openUrl } from "@tauri-apps/plugin-opener";
+import {
+	Calendar as CalendarIcon,
+	Disc,
+	LayoutGrid,
+	Cpu,
+	Sun,
+	Cloud,
+	CloudRain,
+	SkipBack,
+	Play,
+	Pause,
+	SkipForward,
+	Globe,
+	Terminal,
+	Settings,
+	X
+} from "lucide-react";
+import "./CaelestiaTopPanel.css";
+
+export interface CaelestiaTopPanelProps {
+	isOpen: boolean;
+	onToggle: () => void;
+	onClose: () => void;
+	activeTab: number;
+	onTabChange: (tab: number) => void;
+	time: string;
+	dateStr?: string;
+	mediaInfo: {
+		title?: string;
+		artist?: string;
+		album?: string;
+		is_playing?: boolean;
+		has_media?: boolean;
+	};
+	isPlaying: boolean;
+	albumArtUrl: string | null;
+	onTogglePlay: () => void;
+	onSkipNext: () => void;
+	onSkipPrevious: () => void;
+	weather: {
+		temperature: number | null;
+		weatherCondition: string;
+		cityName?: string;
+		tempUnit?: string;
+	};
+	cpuUsage: number;
+	ramUsage: number;
+	batteryLevel: number;
+}
+
+export function CaelestiaTopPanel({
+	isOpen,
+	onToggle,
+	onClose,
+	activeTab,
+	onTabChange,
+	time,
+	dateStr,
+	mediaInfo,
+	isPlaying,
+	albumArtUrl,
+	onTogglePlay,
+	onSkipNext,
+	onSkipPrevious,
+	weather,
+	cpuUsage,
+	ramUsage,
+	batteryLevel
+}: CaelestiaTopPanelProps) {
+	const [activeWorkspace, setActiveWorkspace] = useState(0);
+
+	useEffect(() => {
+		if (!isOpen) return;
+		const handleKeyDown = (e: KeyboardEvent) => {
+			if (e.key === "Escape") {
+				onClose();
+			}
+		};
+		window.addEventListener("keydown", handleKeyDown);
+		return () => window.removeEventListener("keydown", handleKeyDown);
+	}, [isOpen, onClose]);
+
+	const parsedTime = useMemo(() => {
+		if (!time) return { hour: "--", min: "--" };
+		const parts = time.split(":");
+		return {
+			hour: parts[0] || "--",
+			min: parts[1]?.slice(0, 2) || "--"
+		};
+	}, [time]);
+
+	const handleSwitchWorkspace = (target: number) => {
+		const diff = target - activeWorkspace;
+		if (diff !== 0) {
+			invoke("switch_virtual_desktop", { direction: diff }).catch(() => {});
+			setActiveWorkspace(target);
+		}
+	};
+
+	const calcGaugeOffset = (percent: number) => {
+		const p = Math.min(Math.max(percent, 0), 100);
+		// 280 is empty, 70 is 100%
+		return 280 - (p / 100) * 210;
+	};
+
+	const renderWeatherIcon = (condition: string) => {
+		const c = condition.toLowerCase();
+		if (c.includes("rain") || c.includes("drizzle")) {
+			return <CloudRain className="caelestia-weather-icon rain" size={32} />;
+		}
+		if (c.includes("cloud") || c.includes("overcast")) {
+			return <Cloud className="caelestia-weather-icon cloud" size={32} />;
+		}
+		return <Sun className="caelestia-weather-icon sun" size={32} />;
+	};
+
+	return (
+		<div className="caelestia-notch-wrapper">
+			{/* Collapsed top handle */}
+			<button
+				type="button"
+				className={`caelestia-top-handle ${isOpen ? "open" : ""}`}
+				onClick={(e) => {
+					e.stopPropagation();
+					onToggle();
+				}}
+				title="Click to toggle Caelestia Notch"
+			>
+				<div className="top-handle-pill" />
+			</button>
+
+			{/* Expanding Top Panel */}
+			<div
+				className={`caelestia-top-panel ${isOpen ? "visible" : ""}`}
+				onClick={(e) => e.stopPropagation()}
+			>
+				{/* Top Tabs */}
+				<nav className="caelestia-tabs">
+					<button
+						type="button"
+						className={`caelestia-tab-btn ${activeTab === 0 ? "active" : ""}`}
+						onClick={() => onTabChange(0)}
+					>
+						<CalendarIcon size={14} />
+						<span>Dashboard</span>
+					</button>
+
+					<button
+						type="button"
+						className={`caelestia-tab-btn ${activeTab === 1 ? "active" : ""}`}
+						onClick={() => onTabChange(1)}
+					>
+						<Disc size={14} />
+						<span>Media</span>
+					</button>
+
+					<button
+						type="button"
+						className={`caelestia-tab-btn ${activeTab === 2 ? "active" : ""}`}
+						onClick={() => onTabChange(2)}
+					>
+						<LayoutGrid size={14} />
+						<span>Workspaces</span>
+					</button>
+
+					<button
+						type="button"
+						className={`caelestia-tab-btn ${activeTab === 3 ? "active" : ""}`}
+						onClick={() => onTabChange(3)}
+					>
+						<Cpu size={14} />
+						<span>Performance</span>
+					</button>
+
+					<div
+						className="caelestia-tab-underline"
+						style={{ transform: `translateX(${activeTab * 100}%)` }}
+					/>
+
+					<button
+						type="button"
+						className="caelestia-panel-close-btn"
+						onClick={onClose}
+						title="Close panel"
+					>
+						<X size={14} />
+					</button>
+				</nav>
+
+				{/* Sliding Views Track */}
+				<div className="caelestia-views-wrapper">
+					<div
+						className="caelestia-views-track"
+						style={{ transform: `translateX(-${activeTab * 25}%)` }}
+					>
+						{/* TAB 0: DASHBOARD & CALENDAR */}
+						<div className="caelestia-view">
+							<div className="caelestia-dashboard-grid">
+								{/* Left Column: Weather & Quick Links */}
+								<div className="caelestia-col">
+									<div className="caelestia-bento-card weather-card">
+										{renderWeatherIcon(weather.weatherCondition)}
+										<div>
+											<div className="weather-temp">
+												{weather.temperature !== null
+													? `${Math.round(weather.temperature)}°${weather.tempUnit || "C"}`
+													: "22°C"}
+											</div>
+											<div className="weather-desc">
+												{weather.weatherCondition || "Clear"}
+												{weather.cityName ? ` • ${weather.cityName}` : ""}
+											</div>
+										</div>
+									</div>
+
+									<div className="caelestia-date-links-row">
+										<div className="caelestia-bento-card date-card">
+											<div className="date-card-hour">{parsedTime.hour}</div>
+											<div className="date-dots">••••</div>
+											<div className="date-card-hour">{parsedTime.min}</div>
+											<div className="date-sub">{dateStr || "Today"}</div>
+										</div>
+
+										<div className="caelestia-links-grid">
+											<button
+												type="button"
+												className="caelestia-mini-link"
+												onClick={() => openUrl("https://google.com")}
+												title="Open Browser"
+											>
+												<Globe size={16} />
+											</button>
+											<button
+												type="button"
+												className="caelestia-mini-link"
+												onClick={() => openUrl("https://github.com")}
+												title="Open GitHub"
+											>
+												<Terminal size={16} />
+											</button>
+											<button
+												type="button"
+												className="caelestia-mini-link"
+												onClick={() => invoke("open_settings_window").catch(() => {})}
+												title="Open Settings"
+											>
+												<Settings size={16} />
+											</button>
+											<button
+												type="button"
+												className="caelestia-mini-link"
+												onClick={() => onTabChange(1)}
+												title="Open Media Tab"
+											>
+												<Disc size={16} />
+											</button>
+										</div>
+									</div>
+								</div>
+
+								{/* Middle Column: Specs & Calendar */}
+								<div className="caelestia-col">
+									<div className="caelestia-bento-card profile-card">
+										<div className="avatar-circle">
+											<Disc size={20} className="avatar-icon" />
+										</div>
+										<div className="sys-specs">
+											<span>
+												<strong>Windows 11</strong> • Caelestia
+											</span>
+											<span>
+												CPU: <strong>{Math.round(cpuUsage)}%</strong> • RAM:{" "}
+												<strong>{Math.round(ramUsage)}%</strong>
+											</span>
+											<span>
+												Battery: <strong>{Math.round(batteryLevel)}%</strong>
+											</span>
+										</div>
+									</div>
+
+									<div className="caelestia-bento-card calendar-card">
+										<CalendarWidget />
+										<div className="caelestia-eq-bars">
+											<div className="eq-bar">
+												<div
+													className="eq-bar-fill"
+													style={{ height: isPlaying ? "85%" : "30%" }}
+												/>
+											</div>
+											<div className="eq-bar">
+												<div
+													className="eq-bar-fill"
+													style={{ height: isPlaying ? "55%" : "50%" }}
+												/>
+											</div>
+											<div className="eq-bar">
+												<div
+													className="eq-bar-fill"
+													style={{ height: isPlaying ? "75%" : "20%" }}
+												/>
+											</div>
+										</div>
+									</div>
+								</div>
+
+								{/* Right Column: Mini Disc & Animated Bongo Cat */}
+								<div className="caelestia-col">
+									<div className="caelestia-bento-card media-mini-card">
+										<div
+											className={`caelestia-disc-cover ${isPlaying ? "spinning" : "paused"}`}
+										>
+											{albumArtUrl ? (
+												<img src={albumArtUrl} alt="" className="caelestia-disc-art" />
+											) : (
+												<div className="caelestia-disc-grooves">
+													<div className="caelestia-disc-hole" />
+												</div>
+											)}
+										</div>
+
+										<div className="media-mini-info">
+											<div className="mini-song-title">
+												{mediaInfo.title || "No Media Playing"}
+											</div>
+											<div className="mini-song-artist">
+												{mediaInfo.artist || "Bloom Shell"}
+											</div>
+										</div>
+
+										<div className="mini-controls">
+											<button
+												type="button"
+												className="mini-ctrl-btn"
+												onClick={onSkipPrevious}
+												title="Previous"
+											>
+												<SkipBack size={14} />
+											</button>
+											<button
+												type="button"
+												className="mini-ctrl-btn play"
+												onClick={onTogglePlay}
+												title={isPlaying ? "Pause" : "Play"}
+											>
+												{isPlaying ? <Pause size={14} /> : <Play size={14} />}
+											</button>
+											<button
+												type="button"
+												className="mini-ctrl-btn"
+												onClick={onSkipNext}
+												title="Next"
+											>
+												<SkipForward size={14} />
+											</button>
+										</div>
+
+										{/* Animated Bongo Cat */}
+										<BongoCatSvg isPlaying={isPlaying} />
+									</div>
+								</div>
+							</div>
+						</div>
+
+						{/* TAB 1: MEDIA FULL VIEW */}
+						<div className="caelestia-view">
+							<div className="caelestia-media-full-view">
+								{/* Left: Radial Visualizer & Vinyl Disc */}
+								<div className="caelestia-radial-visualizer">
+									<div className="caelestia-radial-bars">
+										{Array.from({ length: 24 }).map((_, i) => (
+											<div
+												key={i}
+												className="caelestia-r-bar"
+												style={{
+													transform: `rotate(${i * 15}deg) translateY(-54px)`,
+													height: isPlaying ? `${8 + (i % 5) * 3}px` : "4px"
+												}}
+											/>
+										))}
+									</div>
+									<div
+										className={`caelestia-full-disc ${isPlaying ? "spinning" : "paused"}`}
+									>
+										{albumArtUrl ? (
+											<img src={albumArtUrl} alt="" className="caelestia-disc-art" />
+										) : (
+											<div className="caelestia-disc-grooves">
+												<div className="caelestia-disc-hole" />
+											</div>
+										)}
+									</div>
+								</div>
+
+								{/* Center: Track Info & Full Controls */}
+								<div className="caelestia-media-center-info">
+									<div className="full-song-title">
+										{mediaInfo.title || "Nothing playing right now"}
+									</div>
+									<div className="full-song-artist">
+										{mediaInfo.artist || "Start music on Spotify or Windows Media"}
+									</div>
+
+									<div className="full-controls-row">
+										<button
+											type="button"
+											className="full-ctrl-btn"
+											onClick={onSkipPrevious}
+										>
+											<SkipBack size={18} />
+										</button>
+										<button
+											type="button"
+											className="caelestia-play-circle-btn"
+											onClick={onTogglePlay}
+										>
+											{isPlaying ? <Pause size={20} /> : <Play size={20} />}
+										</button>
+										<button
+											type="button"
+											className="full-ctrl-btn"
+											onClick={onSkipNext}
+										>
+											<SkipForward size={18} />
+										</button>
+									</div>
+
+									<div className="caelestia-wave-progress">
+										<span className="wave-time">0:00</span>
+										<div className="wave-track">
+											<div
+												className="wave-fill"
+												style={{ width: isPlaying ? "65%" : "0%" }}
+											/>
+										</div>
+										<span className="wave-time">3:45</span>
+									</div>
+
+									<div className="caelestia-player-badge">
+										<Disc size={12} />
+										<span>{isPlaying ? "Playing Now" : "Paused"}</span>
+									</div>
+								</div>
+
+								{/* Right: Large Bongo Cat */}
+								<div className="caelestia-bongo-large-wrapper">
+									<BongoCatSvg isPlaying={isPlaying} isLarge />
+								</div>
+							</div>
+						</div>
+
+						{/* TAB 2: WORKSPACES */}
+						<div className="caelestia-view">
+							<div className="caelestia-ws-grid">
+								{[
+									{ id: 0, title: "Workspace 1", desc: "Main Desktop" },
+									{ id: 1, title: "Workspace 2", desc: "Browser & Web" },
+									{ id: 2, title: "Workspace 3", desc: "Code & Dev" },
+									{ id: 3, title: "Workspace 4", desc: "Media & Chat" }
+								].map((ws) => (
+									<div
+										key={ws.id}
+										className={`caelestia-ws-card ${activeWorkspace === ws.id ? "active" : ""}`}
+										onClick={() => handleSwitchWorkspace(ws.id)}
+									>
+										<div className="caelestia-ws-header">
+											<span className="caelestia-ws-num">{ws.id + 1}</span>
+											<span className="caelestia-ws-title">{ws.title}</span>
+										</div>
+										<div className="caelestia-ws-mock-window">
+											<div className="mock-window-bar">
+												<span className="mock-dot" />
+												<span className="mock-dot" />
+												<span className="mock-dot" />
+											</div>
+											<div className="mock-window-body">{ws.desc}</div>
+										</div>
+									</div>
+								))}
+							</div>
+						</div>
+
+						{/* TAB 3: PERFORMANCE */}
+						<div className="caelestia-view">
+							<div className="caelestia-perf-view">
+								{/* CPU Gauge */}
+								<div className="caelestia-gauge-item">
+									<svg className="gauge-svg" viewBox="0 0 120 120">
+										<circle className="gauge-bg" cx="60" cy="60" r="46" />
+										<circle
+											className="gauge-val"
+											cx="60"
+											cy="60"
+											r="46"
+											style={{ strokeDashoffset: calcGaugeOffset(cpuUsage) }}
+										/>
+									</svg>
+									<div className="gauge-label">
+										<h3>{Math.round(cpuUsage)}%</h3>
+										<p>CPU Load</p>
+									</div>
+								</div>
+
+								{/* RAM Gauge */}
+								<div className="caelestia-gauge-item">
+									<svg className="gauge-svg" viewBox="0 0 120 120">
+										<circle className="gauge-bg" cx="60" cy="60" r="46" />
+										<circle
+											className="gauge-val"
+											cx="60"
+											cy="60"
+											r="46"
+											style={{ strokeDashoffset: calcGaugeOffset(ramUsage) }}
+										/>
+									</svg>
+									<div className="gauge-label">
+										<h3>{Math.round(ramUsage)}%</h3>
+										<p>RAM Memory</p>
+									</div>
+								</div>
+
+								{/* Battery Gauge */}
+								<div className="caelestia-gauge-item">
+									<svg className="gauge-svg" viewBox="0 0 120 120">
+										<circle className="gauge-bg" cx="60" cy="60" r="46" />
+										<circle
+											className="gauge-val"
+											cx="60"
+											cy="60"
+											r="46"
+											style={{ strokeDashoffset: calcGaugeOffset(batteryLevel) }}
+										/>
+									</svg>
+									<div className="gauge-label">
+										<h3>{Math.round(batteryLevel)}%</h3>
+										<p>Battery Power</p>
+									</div>
+								</div>
+							</div>
+						</div>
+					</div>
+				</div>
+			</div>
+		</div>
+	);
+}
+
+function CalendarWidget() {
+	const [date] = useState(new Date());
+	const year = date.getFullYear();
+	const month = date.getMonth();
+	const today = date.getDate();
+
+	const daysInMonth = new Date(year, month + 1, 0).getDate();
+	const firstDay = (new Date(year, month, 1).getDay() + 6) % 7; // Monday = 0
+
+	const days = [];
+	for (let i = 0; i < firstDay; i++) {
+		days.push(<span key={`empty-${i}`} className="cal-num empty" />);
+	}
+	for (let d = 1; d <= daysInMonth; d++) {
+		const isToday = d === today;
+		days.push(
+			<span key={d} className={`cal-num ${isToday ? "today" : ""}`}>
+				{d}
+			</span>
+		);
+	}
+
+	return (
+		<div className="caelestia-cal-grid">
+			<span className="cal-day-head">Mo</span>
+			<span className="cal-day-head">Tu</span>
+			<span className="cal-day-head">We</span>
+			<span className="cal-day-head">Th</span>
+			<span className="cal-day-head">Fr</span>
+			<span className="cal-day-head">Sa</span>
+			<span className="cal-day-head">Su</span>
+			{days}
+		</div>
+	);
+}
+
+function BongoCatSvg({ isPlaying, isLarge }: { isPlaying: boolean; isLarge?: boolean }) {
+	return (
+		<svg
+			className={`caelestia-bongo-cat ${isLarge ? "large" : ""}`}
+			viewBox="0 0 120 65"
+			style={{
+				width: isLarge ? 130 : 76,
+				height: isLarge ? 75 : 42
+			}}
+		>
+			<path d={isLarge ? "M5 54 L115 52" : "M10 52 L110 52"} />
+			<path d="M30 52 C28 32, 38 22, 45 25 L48 14 L56 22 C64 20, 72 20, 78 22 L86 14 L89 25 C96 28, 100 38, 95 52" />
+			<circle cx="55" cy="34" r={isLarge ? 2 : 1.8} fill="currentColor" />
+			<circle cx="77" cy="34" r={isLarge ? 2 : 1.8} fill="currentColor" />
+			<path d="M63 37 Q66 40 69 37" />
+			<ellipse
+				className={`caelestia-paw-anim ${!isPlaying ? "paused" : ""}`}
+				cx="38"
+				cy="50"
+				rx={isLarge ? 7 : 6}
+				ry={isLarge ? 4.5 : 4}
+			/>
+			<ellipse
+				className={`caelestia-paw-anim ${!isPlaying ? "paused" : ""}`}
+				style={{ animationDelay: "0.18s" }}
+				cx="90"
+				cy="50"
+				rx={isLarge ? 7 : 6}
+				ry={isLarge ? 4.5 : 4}
+			/>
+		</svg>
+	);
+}

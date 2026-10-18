@@ -62,6 +62,21 @@ export function useSettings() {
 	const [cornersEnabled, setCornersEnabled] = useState(
 		() => localStorage.getItem("bloom-corners-enabled") === "true"
 	);
+	const [screenBorderEnabled, setScreenBorderEnabled] = useState(
+		() => localStorage.getItem("bloom-screen-border-enabled") !== "false"
+	);
+	const [screenBorderWidth, setScreenBorderWidth] = useState(
+		() => parseFloat(localStorage.getItem("bloom-screen-border-width") || "1.5")
+	);
+	const [screenBorderColor, setScreenBorderColor] = useState(
+		() => localStorage.getItem("bloom-screen-border-color") || "rgba(255, 255, 255, 0.15)"
+	);
+	const [screenBorderRadius, setScreenBorderRadius] = useState(
+		() => parseFloat(localStorage.getItem("bloom-screen-border-radius") || "18")
+	);
+	const [screenBorderInset, setScreenBorderInset] = useState(
+		() => parseFloat(localStorage.getItem("bloom-screen-border-inset") || "8")
+	);
 	const [showUpdateIndicator, setShowUpdateIndicator] = useState(
 		() => localStorage.getItem("bloom-show-update-indicator") !== "false"
 	);
@@ -196,6 +211,11 @@ export function useSettings() {
 			apply(getVal("bloom-media-ambience-enabled"), setMediaAmbienceEnabled, readBool);
 			apply(getVal("bloom-media-compact-glow-enabled"), setMediaCompactGlowEnabled, readBool);
 			apply(getVal("bloom-corners-enabled"), setCornersEnabled, readBool);
+			apply(getVal("bloom-screen-border-enabled"), setScreenBorderEnabled, readBool);
+			apply(getVal("bloom-screen-border-width"), setScreenBorderWidth, parseFloat);
+			apply(getVal("bloom-screen-border-color"), setScreenBorderColor, (v) => v);
+			apply(getVal("bloom-screen-border-radius"), setScreenBorderRadius, parseFloat);
+			apply(getVal("bloom-screen-border-inset"), setScreenBorderInset, parseFloat);
 			apply(getVal("bloom-time-format-24h"), setTimeFormat24h, readBool);
 			apply(getVal("bloom-show-update-indicator"), setShowUpdateIndicator, readBool);
 			apply(getVal("bloom-auto-update"), setAutoUpdate, readBool);
@@ -356,6 +376,11 @@ export function useSettings() {
 		"bloom-media-compact-glow-enabled": setMediaCompactGlowEnabled,
 		"bloom-media-layout": setMediaLayout,
 		"bloom-corners-enabled": setCornersEnabled,
+		"bloom-screen-border-enabled": setScreenBorderEnabled,
+		"bloom-screen-border-width": setScreenBorderWidth,
+		"bloom-screen-border-color": setScreenBorderColor,
+		"bloom-screen-border-radius": setScreenBorderRadius,
+		"bloom-screen-border-inset": setScreenBorderInset,
 		"bloom-show-update-indicator": setShowUpdateIndicator,
 		"bloom-time-format-24h": setTimeFormat24h,
 		"bloom-low-battery-threshold": setLowBatteryThreshold,
@@ -588,6 +613,32 @@ export function useSettings() {
 		const next = !cornersEnabled;
 		setCornersEnabled(next);
 		saveSetting("bloom-corners-enabled", String(next));
+	};
+
+	const toggleScreenBorder = () => {
+		const next = !screenBorderEnabled;
+		setScreenBorderEnabled(next);
+		saveSetting("bloom-screen-border-enabled", String(next));
+	};
+
+	const handleScreenBorderWidthChange = (val: number) => {
+		setScreenBorderWidth(val);
+		saveSetting("bloom-screen-border-width", String(val));
+	};
+
+	const handleScreenBorderColorChange = (val: string) => {
+		setScreenBorderColor(val);
+		saveSetting("bloom-screen-border-color", val);
+	};
+
+	const handleScreenBorderRadiusChange = (val: number) => {
+		setScreenBorderRadius(val);
+		saveSetting("bloom-screen-border-radius", String(val));
+	};
+
+	const handleScreenBorderInsetChange = (val: number) => {
+		setScreenBorderInset(val);
+		saveSetting("bloom-screen-border-inset", String(val));
 	};
 
 	const toggleUpdateIndicator = () => {
@@ -904,6 +955,16 @@ export function useSettings() {
 		handleScaleChange,
 		cornersEnabled,
 		toggleCorners,
+		screenBorderEnabled,
+		toggleScreenBorder,
+		screenBorderWidth,
+		handleScreenBorderWidthChange,
+		screenBorderColor,
+		handleScreenBorderColorChange,
+		screenBorderRadius,
+		handleScreenBorderRadiusChange,
+		screenBorderInset,
+		handleScreenBorderInsetChange,
 
 		// Theme
 		themeMode,

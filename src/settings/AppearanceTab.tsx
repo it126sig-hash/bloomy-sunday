@@ -1,4 +1,4 @@
-import { Palette, Droplet, Contrast, Droplets, Sun, Square, Maximize2 } from "lucide-react";
+import { Palette, Droplet, Contrast, Droplets, Sun, Square, Maximize2, Frame } from "lucide-react";
 import { SettingRow } from "./SettingRow";
 
 interface AppearanceTabProps {
@@ -14,6 +14,16 @@ interface AppearanceTabProps {
 	handleBrightnessChange: (val: number) => void;
 	cornersEnabled: boolean;
 	toggleCorners: () => void;
+	screenBorderEnabled: boolean;
+	toggleScreenBorder: () => void;
+	screenBorderWidth: number;
+	handleScreenBorderWidthChange: (val: number) => void;
+	screenBorderColor: string;
+	handleScreenBorderColorChange: (val: string) => void;
+	screenBorderRadius: number;
+	handleScreenBorderRadiusChange: (val: number) => void;
+	screenBorderInset: number;
+	handleScreenBorderInsetChange: (val: number) => void;
 	scale: number;
 	handleScaleChange: (val: number) => void;
 }
@@ -31,6 +41,16 @@ export function AppearanceTab({
 	handleBrightnessChange,
 	cornersEnabled,
 	toggleCorners,
+	screenBorderEnabled,
+	toggleScreenBorder,
+	screenBorderWidth,
+	handleScreenBorderWidthChange,
+	screenBorderColor,
+	handleScreenBorderColorChange,
+	screenBorderRadius,
+	handleScreenBorderRadiusChange,
+	screenBorderInset,
+	handleScreenBorderInsetChange,
 	scale,
 	handleScaleChange
 }: AppearanceTabProps) {
@@ -135,6 +155,84 @@ export function AppearanceTab({
 						<span className="slider"></span>
 					</label>
 				</SettingRow>
+
+				<SettingRow
+					icon={Frame}
+					label="Screen Border"
+					desc="Thin customizable desktop frame (Caelestia Shell style)"
+				>
+					<label className="toggle-switch">
+						<input type="checkbox" checked={screenBorderEnabled} onChange={toggleScreenBorder} />
+						<span className="slider"></span>
+					</label>
+				</SettingRow>
+
+				{screenBorderEnabled && (
+					<>
+						<SettingRow
+							icon={Frame}
+							label="Border Thickness"
+							desc={`Width in pixels (${screenBorderWidth}px)`}
+						>
+							<input
+								type="range"
+								min="0.5"
+								max="6"
+								step="0.5"
+								value={screenBorderWidth}
+								onChange={(e) => handleScreenBorderWidthChange(parseFloat(e.target.value))}
+								className="settings-slider"
+							/>
+						</SettingRow>
+
+						<SettingRow
+							icon={Square}
+							label="Border Radius"
+							desc={`Corner roundness (${screenBorderRadius}px)`}
+						>
+							<input
+								type="range"
+								min="0"
+								max="32"
+								step="1"
+								value={screenBorderRadius}
+								onChange={(e) => handleScreenBorderRadiusChange(parseInt(e.target.value, 10))}
+								className="settings-slider"
+							/>
+						</SettingRow>
+
+						<SettingRow
+							icon={Maximize2}
+							label="Border Inset (Padding)"
+							desc={`Distance from screen edge (${screenBorderInset}px)`}
+						>
+							<input
+								type="range"
+								min="0"
+								max="24"
+								step="1"
+								value={screenBorderInset}
+								onChange={(e) => handleScreenBorderInsetChange(parseInt(e.target.value, 10))}
+								className="settings-slider"
+							/>
+						</SettingRow>
+
+						<SettingRow
+							icon={Palette}
+							label="Border Color"
+							desc="Choose border color & opacity"
+						>
+							<input
+								type="text"
+								value={screenBorderColor}
+								onChange={(e) => handleScreenBorderColorChange(e.target.value)}
+								className="settings-input"
+								style={{ width: "160px" }}
+								placeholder="rgba(255, 255, 255, 0.15)"
+							/>
+						</SettingRow>
+					</>
+				)}
 
 				<SettingRow
 					icon={Maximize2}

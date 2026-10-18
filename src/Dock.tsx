@@ -1,15 +1,28 @@
-import { useState, useEffect, useLayoutEffect, useMemo, useRef, memo } from "react";
+import { useState, useEffect, useLayoutEffect, useMemo, useRef, memo, useCallback } from "react";
 import { motion, AnimatePresence, Reorder } from "framer-motion";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
+import {
+	Bluetooth,
+	BluetoothOff,
+	Wifi,
+	WifiOff,
+	Battery,
+	BatteryCharging,
+	SlidersHorizontal,
+	Monitor
+} from "lucide-react";
 import "./Dock.css";
-import { EdgeSurface } from "./components/EdgeSurface";
 import { initTheme } from "./theme";
 import { useSettingsSync } from "./hooks/useSettingsSync";
 import { reloadIfMirrorWasStale } from "./hooks/settingsMirror";
 
 import { mergeTrayApps, selectDockTrayApps, type AppInfo, type TrayApp } from "./dockApps";
 import { removeCustomFolder, type DockExtra } from "./dockExtras";
+import { BluetoothPanel } from "./components/BluetoothPanel";
+import { WifiPopover } from "./components/WifiPopover";
+import { PowerPresetsPopover } from "./components/PowerPresetsPopover";
+import { ControlCenterPopover } from "./components/ControlCenterPopover";
 
 // Host processes (Edge/Chrome/Brave/ApplicationFrameHost) run every PWA/UWP
 // window, so their window title must be part of their identity — otherwise two
@@ -156,13 +169,13 @@ const Dock = memo(function Dock() {
 	const [dockPreviewEnabled, setDockPreviewEnabled] = useState(
 		() => localStorage.getItem("bloom-dock-preview-enabled") !== "false"
 	);
-	const [dockIconOnly, setDockIconOnly] = useState(
+	const [_dockIconOnly, setDockIconOnly] = useState(
 		() => localStorage.getItem("bloom-dock-icon-only") === "true"
 	);
 	const [dockSeparatorEnabled, setDockSeparatorEnabled] = useState(
 		() => localStorage.getItem("bloom-dock-separator-enabled") !== "false"
 	);
-	const [dockAdaptive, setDockAdaptive] = useState(
+	const [_dockAdaptive, setDockAdaptive] = useState(
 		() => localStorage.getItem("bloom-dock-adaptive") === "true"
 	);
 	const [startIcon, setStartIcon] = useState(
@@ -173,7 +186,7 @@ const Dock = memo(function Dock() {
 	);
 	const [dockExtras, setDockExtras] = useState<DockExtra[]>([]);
 	const [dockExtrasRevision, setDockExtrasRevision] = useState(0);
-	const [isMaximized, setIsMaximized] = useState(false);
+	const [_isMaximized, setIsMaximized] = useState(false);
 	const [previewData, setPreviewData] = useState<{
 		id: string;
 		previews: { hwnd: number; title: string; image: string }[];
@@ -197,8 +210,7 @@ const Dock = memo(function Dock() {
 	const [hoveredApp, setHoveredApp] = useState<string | null>(null);
 	const [pressedApp, setPressedApp] = useState<string | null>(null);
 	const [isReady, setIsReady] = useState(false);
-	const [isImpacted, setIsImpacted] = useState(false);
-	const [isExpanded, setIsExpanded] = useState(false);
+	const [_isExpanded, setIsExpanded] = useState(false);
 	const [startupAnimating, setStartupAnimating] = useState(false);
 	const [customIcons, setCustomIcons] = useState<Record<string, string>>({});
 	const [toast, setToast] = useState<string | null>(null);
@@ -210,7 +222,136 @@ const Dock = memo(function Dock() {
 	const [scale, setScale] = useState(() =>
 		parseFloat(localStorage.getItem("bloom-scale") || "1.0")
 	);
-	const [viewportHeight, setViewportHeight] = useState(() => window.innerHeight);
+	const [_viewportHeight, setViewportHeight] = useState(() => window.innerHeight);
+
+	// ── Caelestia Shell Sidebar State ──
+	const [activeAppName, setActiveAppName] = useState<string>("Desktop");
+	type PopoutType = "bluetooth" | "wifi" | "battery" | "control_center" | null;
+	const [activePopout, setActivePopout] = useState<PopoutType>(null);
+	const [btEnabled, setBtEnabled] = useState(true);
+	const [wifiStatus, setWifiStatus] = useState<{ enabled: boolean; connected: boolean; ssid?: string }>({
+		enabled: true,
+		connected: false,
+		ssid: undefined
+	});
+	const [batteryLevel, setBatteryLevel] = useState<number>(100);
+	const [isCharging, setIsCharging] = useState<boolean>(false);
+	const [clockTime, setClockTime] = useState(() => {
+		const now = new Date();
+		return {
+			hour: String(now.getHours()).padStart(2, "0"),
+			min: String(now.getMinutes()).padStart(2, "0")
+		};
+	});
+	const sidebarContainerRef = useRef<HTMLDivElement>(null);
+
+	// Fetch active foreground app name
+	const updateActiveApp = useCallback(async () => {
+		try {
+			const name = await invoke<string>("get_foreground_app_name");
+			if (name && name !== "Desktop" && name !== "Program Manager") {
+				setActiveAppName(name);
+				return;
+			}
+		} catch {}
+		try {
+			const windows = await invoke<AppInfo[]>("get_active_windows");
+			if (windows && windows.length > 0 && windows[0].name) {
+				setActiveAppName(windows[0].name);
+			}
+		} catch {}
+	}, []);
+
+	useEffect(() => {
+		void updateActiveApp();
+		const unlisten = listen("windows-changed", () => void updateActiveApp());
+		const interval = setInterval(updateActiveApp, 2000);
+		return () => {
+			clearInterval(interval);
+			unlisten.then((f) => f());
+		};
+	}, [updateActiveApp]);
+
+	// Wi-Fi status
+	const fetchWifi = useCallback(async () => {
+		try {
+			const status = await invoke<{ enabled: boolean; connected: boolean; ssid?: string }>("get_wifi_status");
+			setWifiStatus(status);
+		} catch {}
+	}, []);
+
+	useEffect(() => {
+		void fetchWifi();
+		const unlisten = listen("wifi-changed", () => void fetchWifi());
+		const interval = setInterval(fetchWifi, 5000);
+		return () => {
+			clearInterval(interval);
+			unlisten.then((f) => f());
+		};
+	}, [fetchWifi]);
+
+	// Bluetooth state
+	useEffect(() => {
+		invoke<boolean>("bluetooth_state").then(setBtEnabled).catch(() => {});
+		const unlisten = listen<boolean>("bluetooth-changed", (e) => setBtEnabled(e.payload));
+		return () => {
+			unlisten.then((f) => f());
+		};
+	}, []);
+
+	// Battery status
+	useEffect(() => {
+		let cleanup: (() => void) | null = null;
+		if ("getBattery" in navigator) {
+			(navigator as any)
+				.getBattery()
+				.then((b: any) => {
+					const update = () => {
+						setBatteryLevel(Math.round(b.level * 100));
+						setIsCharging(b.charging);
+					};
+					update();
+					b.addEventListener("levelchange", update);
+					b.addEventListener("chargingchange", update);
+					cleanup = () => {
+						b.removeEventListener("levelchange", update);
+						b.removeEventListener("chargingchange", update);
+					};
+				})
+				.catch(() => {});
+		}
+		return () => cleanup?.();
+	}, []);
+
+	// Clock timer
+	useEffect(() => {
+		const update = () => {
+			const now = new Date();
+			setClockTime({
+				hour: String(now.getHours()).padStart(2, "0"),
+				min: String(now.getMinutes()).padStart(2, "0")
+			});
+		};
+		const interval = setInterval(update, 1000);
+		return () => clearInterval(interval);
+	}, []);
+
+	// Close popout when clicking outside
+	useEffect(() => {
+		if (!activePopout) return;
+		const handlePointerDown = (e: MouseEvent) => {
+			if (sidebarContainerRef.current && !sidebarContainerRef.current.contains(e.target as Node)) {
+				setActivePopout(null);
+			}
+		};
+		document.addEventListener("pointerdown", handlePointerDown);
+		return () => document.removeEventListener("pointerdown", handlePointerDown);
+	}, [activePopout]);
+
+	const togglePopout = (type: PopoutType, e: React.MouseEvent) => {
+		e.stopPropagation();
+		setActivePopout((prev) => (prev === type ? null : type));
+	};
 
 	useEffect(() => {
 		const onResize = () => {
@@ -243,12 +384,6 @@ const Dock = memo(function Dock() {
 		((dockMode === "smart" && isOverlapped && interactionState === "none") ||
 			(dockMode === "peek" && interactionState === "none"));
 
-	// Adaptive mode (fixed dock only): stretch into a full-height taskbar while a
-	// standard maximized window is in the foreground.
-	const isAdaptive =
-		dockAdaptive && dockMode === "fixed" && isMaximized && isExpanded && !isHidden && isVisible;
-	const adaptiveHeight = (viewportHeight - 48 * scale) / scale;
-
 	useEffect(() => {
 		let cleared = false;
 
@@ -259,7 +394,6 @@ const Dock = memo(function Dock() {
 				if (visible) {
 					setStartupAnimating(true);
 					setIsReady(true);
-					setTimeout(() => setIsImpacted(true), 280);
 					setTimeout(() => setIsExpanded(true), 350);
 					setTimeout(() => setStartupAnimating(false), 1500);
 					return true;
@@ -297,11 +431,12 @@ const Dock = memo(function Dock() {
 			if (dockRef.current) {
 				const rect = dockRef.current.getBoundingClientRect();
 				const hasPreview = !!previewData;
+				const hasPopout = !!activePopout;
 				invoke("update_dock_rect", {
 					rect: {
 						x: Math.round(rect.x),
 						y: Math.round(rect.y) - (hasPreview ? 200 : 0),
-						width: Math.round(rect.width) + (hasPreview ? 500 : 0),
+						width: Math.round(rect.width) + (hasPreview || hasPopout ? 450 : 0),
 						height: Math.round(rect.height) + (hasPreview ? 400 : 0)
 					}
 				}).catch(() => {});
@@ -317,7 +452,7 @@ const Dock = memo(function Dock() {
 			window.removeEventListener("resize", updateRect);
 			observer.disconnect();
 		};
-	}, [pinnedApps, activeApps, isHidden, previewData, scale]);
+	}, [pinnedApps, activeApps, isHidden, previewData, activePopout, scale]);
 
 	useEffect(() => {
 		const init = async () => {
@@ -1076,472 +1211,506 @@ const Dock = memo(function Dock() {
 	);
 
 	return (
-		<div className={`dock-container ${isDragging ? "dragging" : ""}`} onClick={closeMenu}>
-			<div
-				style={{
-					width: "100%",
-					height: "100%",
-					display: "flex",
-					justifyContent: "flex-start",
-					alignItems: "center"
+		<div
+			className={`dock-container ${isDragging ? "dragging" : ""}`}
+			onClick={closeMenu}
+			ref={sidebarContainerRef}
+		>
+			<motion.aside
+				ref={dockRef}
+				className="caelestia-sidebar"
+				onMouseEnter={() => setIsDockHovered(true)}
+				onMouseLeave={() => {
+					setIsDockHovered(false);
+					setHoveredApp(null);
+					setPressedApp(null);
+				}}
+				initial={{ x: -60, opacity: 0 }}
+				animate={{
+					x: !isReady ? -60 : isVisible ? (isHidden ? -44 : 0) : -60,
+					opacity: isVisible ? 1 : 0
+				}}
+				transition={{
+					x: { type: "spring", stiffness: 420, damping: 32, mass: 0.8 },
+					opacity: { duration: 0.2 }
 				}}
 			>
-				<motion.div
-					ref={dockRef}
-					layout
-					className={`dock ${isExpanded && !isHidden ? "dock-expanded" : ""} ${isImpacted && !isExpanded && !isHidden ? "dock-impacted" : ""} ${dockIconOnly ? "dock-icon-only" : ""} ${isAdaptive ? "dock-adaptive" : ""}`}
-					onMouseEnter={() => setIsDockHovered(true)}
-					onMouseLeave={() => {
-						setIsDockHovered(false);
-						setHoveredApp(null);
-						setPressedApp(null);
-					}}
-					initial={{
-						x: -800,
-						opacity: 1,
-						width: 34,
-						height: 34,
-						borderTopLeftRadius: 17,
-						borderTopRightRadius: 17,
-						borderBottomLeftRadius: 17,
-						borderBottomRightRadius: 17
-					}}
-					animate={{
-						x: !isReady ? -800 : isVisible ? (isHidden ? -100 : 0) : -150,
-						y: 0,
-						width: isExpanded && !isHidden && isVisible ? "auto" : 34,
-						height:
-							isExpanded && !isHidden && isVisible ? (isAdaptive ? adaptiveHeight : "auto") : 34,
-						borderTopLeftRadius: (isImpacted || isExpanded) && !isHidden && isVisible ? 0 : 17,
-						borderTopRightRadius: (isImpacted || isExpanded) && !isHidden && isVisible ? 18 : 17,
-						borderBottomLeftRadius: (isImpacted || isExpanded) && !isHidden && isVisible ? 0 : 17,
-						borderBottomRightRadius: (isImpacted || isExpanded) && !isHidden && isVisible ? 18 : 17,
-						opacity: isVisible ? 1 : 0,
-						scale: scale
-					}}
-					transition={{
-						x: { type: "spring", stiffness: 400, damping: 35, mass: 0.8 },
-						width: { type: "spring", stiffness: 250, damping: 22, mass: 0.8 },
-						height: { type: "spring", stiffness: 250, damping: 22, mass: 0.8 },
-						layout: isDragging ? { duration: 0 } : { type: "spring", stiffness: 300, damping: 25 },
-						borderTopLeftRadius: { type: "spring", stiffness: 500, damping: 30 },
-						borderTopRightRadius: { type: "spring", stiffness: 500, damping: 30 },
-						borderBottomLeftRadius: { type: "spring", stiffness: 500, damping: 30 },
-						borderBottomRightRadius: { type: "spring", stiffness: 500, damping: 30 },
-						opacity: { type: "tween", duration: 0.2 },
-						scale: { duration: 0 }
-					}}
-					style={{ originX: 0, originY: 0.5, minHeight: 34 }}
-					onContextMenu={(e) => handleContextMenu(e, null)}
-				>
-					<EdgeSurface edge="left" flares={isExpanded && !isHidden} />
-					<AnimatePresence>
-						{isExpanded && (
-							<motion.div
-								key="dock-content"
-								initial={{ opacity: 0 }}
-								animate={{ opacity: 1 }}
-								exit={{ opacity: 0 }}
-								transition={{ duration: 0.15 }}
-								className="dock-reorder-container"
+				{/* 1. TOP GROUP: Start Launcher & Active Apps Dock */}
+				<div className="sidebar-group sidebar-top">
+					{/* Start Launcher button */}
+					{startItem && (
+						<div
+							className="sidebar-launcher-btn"
+							title="Application Launcher"
+							onClick={(e) => {
+								e.stopPropagation();
+								handleAppClick(startItem);
+							}}
+							onContextMenu={(e) => handleContextMenu(e, startItem)}
+						>
+							<img
+								src={resolveStartIcon(startIcon)}
+								alt="Start"
+								className="sidebar-launcher-img"
+								draggable={false}
+							/>
+						</div>
+					)}
+
+					{/* Active Apps Container (Small Dock) with scroll if many */}
+					<div className="sidebar-apps-container">
+						<div className="sidebar-apps-scroll">
+							<Reorder.Group
+								as="div"
+								axis="y"
+								values={pinnedItems.map(itemKey)}
+								onReorder={handleReorder}
+								className="sidebar-reorder-group"
 							>
-								{startItem && (
-									<motion.div
-										initial={{ opacity: 0, scale: 0 }}
-										animate={{ opacity: 1, scale: 1 }}
-										transition={{
-											opacity: { duration: 0.15, delay: 0.15 },
-											scale: { type: "spring", stiffness: 400, damping: 25, delay: 0.15 }
-										}}
-										className="dock-icon-wrapper"
-										onContextMenu={(e) => handleContextMenu(e, startItem)}
-										onMouseEnter={() => setHoveredApp(itemKey(startItem))}
-										onMouseLeave={() => {
+								{pinnedItems.map((app) => (
+									<Reorder.Item
+										as="div"
+										key={itemKey(app)}
+										value={itemKey(app)}
+										style={{ position: "relative" }}
+										onDragStart={() => {
+											setIsDragging(true);
 											setHoveredApp(null);
 											setPressedApp(null);
 										}}
-									>
-										{(!dockPreviewEnabled ||
-											(dockPreviewEnabled && hoveredApp === itemKey(startItem))) && (
-											<div className="tooltip">{startItem.name}</div>
-										)}
-										<motion.div
-											className="dock-icon"
-											variants={iconVariants}
-											animate={
-												pressedApp === itemKey(startItem)
-													? "tap"
-													: hoveredApp === itemKey(startItem)
-														? "hover"
-														: "idle"
-											}
-											onPointerDown={() => setPressedApp(itemKey(startItem))}
-											onPointerUp={() => setPressedApp(null)}
-											onPointerCancel={() => setPressedApp(null)}
-											onClick={(e) => {
-												e.stopPropagation();
-												handleAppClick(startItem);
-											}}
-										>
-											<img
-												src={resolveStartIcon(startIcon)}
-												alt="Start"
-												className="bloom-icon-img"
-												style={
-													startIcon.startsWith("custom:") ? { borderRadius: "8px" } : undefined
-												}
-												draggable={false}
-											/>
-										</motion.div>
-									</motion.div>
-								)}
-
-								{dockExtrasPosition === "left" && dockExtras.length > 0 && (
-									<>
-										{dockExtras.map((extra) => renderExtra(extra))}
-										<div
-											className="dock-app-divider"
-											role="separator"
-											aria-orientation="horizontal"
-										/>
-									</>
-								)}
-
-								<Reorder.Group
-									as="div"
-									axis="y"
-									values={pinnedItems.map(itemKey)}
-									onReorder={handleReorder}
-									className="dock-reorder-group"
-								>
-									{pinnedItems.map((app) => (
-										<Reorder.Item
-											as="div"
-											key={itemKey(app)}
-											value={itemKey(app)}
-											style={{ position: "relative" }}
-											onDragStart={() => {
-												setIsDragging(true);
-												setHoveredApp(null);
-												setPressedApp(null);
-											}}
-											onDragEnd={handleDragEnd}
-											onContextMenu={(e) => handleContextMenu(e, app)}
-											onMouseDown={(e) => {
-												if (e.button === 1) e.preventDefault();
-											}}
-											onAuxClick={(e) => handleMiddleClick(e, app)}
-											onClick={(e) => {
-												e.stopPropagation();
-												if (!isDragging) handleAppClick(app);
-											}}
-										>
-											<motion.div
-												className="dock-icon-wrapper"
-												initial={ITEM_INITIAL}
-												animate={ITEM_ANIMATE}
-												exit={ITEM_EXIT}
-												transition={ITEM_ENTRY_TRANSITION}
-												onMouseEnter={() => setHoveredApp(itemKey(app))}
-												onMouseLeave={() => {
-													if (!isPreviewHoveredRef.current) {
-														setHoveredApp(null);
-														setPressedApp(null);
-													}
-												}}
-											>
-												<AnimatePresence>
-													{dockPreviewEnabled &&
-														previewData &&
-														previewData.id === itemKey(app) &&
-														hoveredApp === itemKey(app) && (
-															<motion.div
-																className={`preview-tooltip ${previewData.previews.length > 1 ? "multi" : ""}`}
-																initial={{ opacity: 0, x: -10, scale: 0.95 }}
-																animate={{ opacity: 1, x: 0, scale: 1 }}
-																exit={{ opacity: 0, scale: 0.95 }}
-																transition={{ duration: 0.15 }}
-																onMouseEnter={() => {
-																	isPreviewHoveredRef.current = true;
-																}}
-																onMouseLeave={() => {
-																	isPreviewHoveredRef.current = false;
-																	setHoveredApp(null);
-																	setPressedApp(null);
-																}}
-															>
-																<div className="preview-items">
-																	{previewData.previews.map((prev, idx) => (
-																		<div
-																			key={prev.hwnd}
-																			className="preview-item"
-																			onClick={() => invoke("focus_window", { hwnd: prev.hwnd })}
-																		>
-																			<img src={prev.image} alt={`Preview ${idx}`} />
-																			<div className="preview-label">{prev.title || app.name}</div>
-																			<button
-																				className="preview-close-btn"
-																				onClick={(e) => handleClosePreview(e, prev.hwnd)}
-																				title="Close Window"
-																			>
-																				<svg
-																					width="10"
-																					height="10"
-																					viewBox="0 0 24 24"
-																					fill="none"
-																					stroke="currentColor"
-																					strokeWidth="3"
-																					strokeLinecap="round"
-																				>
-																					<line x1="18" y1="6" x2="6" y2="18"></line>
-																					<line x1="6" y1="6" x2="18" y2="18"></line>
-																				</svg>
-																			</button>
-																		</div>
-																	))}
-																</div>
-															</motion.div>
-														)}
-												</AnimatePresence>
-
-												{/* Fallback to text tooltip if previews are disabled, app isn't running, or preview failed to load */}
-												{(!dockPreviewEnabled ||
-													(dockPreviewEnabled && hoveredApp === itemKey(app) && !previewData)) && (
-													<div className="tooltip">{app.name}</div>
-												)}
-												<motion.div
-													className="dock-icon"
-													variants={iconVariants}
-													animate={
-														pressedApp === itemKey(app)
-															? "tap"
-															: isDragging && !app.is_pinned
-																? "idle"
-																: hoveredApp === itemKey(app) && !isDragging
-																	? "hover"
-																	: "idle"
-													}
-													whileDrag="drag"
-													onPointerDown={() => setPressedApp(itemKey(app))}
-													onPointerUp={() => setPressedApp(null)}
-													onPointerCancel={() => setPressedApp(null)}
-												>
-													{(() => {
-														const isHost = isBrowserHost(app.path);
-														const cacheKey = isHost
-															? `${app.path}:${app.name.toLowerCase()}`
-															: app.hwnd
-																? `${app.path}-${app.hwnd}`
-																: app.path;
-														// Running host items must not use the shared path fallback: the
-														// browser and its PWAs share one path, so it would leak one item's
-														// icon onto the others.
-														const allowPathFallback = !isHost || !app.is_running;
-														const icon =
-															customIcons[cacheKey] ||
-															(allowPathFallback && customIcons[app.path]) ||
-															iconsRef.current[cacheKey] ||
-															(allowPathFallback && iconsRef.current[app.path]) ||
-															app.icon;
-
-														const isBloomOrSettings =
-															app.name.toLowerCase() === "settings" ||
-															app.name.toLowerCase() === "bloom" ||
-															app.path.toLowerCase().includes("bloom.exe");
-
-														return icon ? (
-															<img
-																src={icon}
-																alt={app.name}
-																className={isBloomOrSettings ? "bloom-icon-img" : ""}
-																draggable={false}
-															/>
-														) : (
-															<div className="fallback-icon">{app.name[0]}</div>
-														);
-													})()}
-												</motion.div>
-												{app.is_running && (
-													<WindowDots
-														count={app.all_hwnds?.length ?? 1}
-														background={app.is_background}
-													/>
-												)}
-											</motion.div>
-										</Reorder.Item>
-									))}
-								</Reorder.Group>
-
-								{dockSeparatorEnabled &&
-									unpinnedItems.length > 0 &&
-									(pinnedItems.length > 0 || startItem) && (
-										<div
-											className="dock-app-divider"
-											role="separator"
-											aria-orientation="horizontal"
-										/>
-									)}
-
-								{unpinnedItems.map((app) => (
-									<motion.div
-										key={itemKey(app)}
-										layout
-										initial={{ opacity: 0, scale: 0 }}
-										animate={{
-											opacity: 1,
-											scale: 1,
-											transition: {
-												opacity: { duration: 0.15, delay: 0.15 },
-												scale: { type: "spring", stiffness: 400, damping: 25, delay: 0.15 }
-											}
-										}}
-										exit={{ opacity: 0, scale: 0, transition: { duration: 0.12 } }}
-										className="dock-icon-wrapper"
+										onDragEnd={handleDragEnd}
 										onContextMenu={(e) => handleContextMenu(e, app)}
-										onMouseEnter={() => setHoveredApp(itemKey(app))}
-										onMouseLeave={() => {
-											if (!isPreviewHoveredRef.current) {
-												setHoveredApp(null);
-												setPressedApp(null);
-											}
-										}}
 										onMouseDown={(e) => {
 											if (e.button === 1) e.preventDefault();
 										}}
 										onAuxClick={(e) => handleMiddleClick(e, app)}
 										onClick={(e) => {
 											e.stopPropagation();
-											handleAppClick(app);
+											if (!isDragging) handleAppClick(app);
 										}}
 									>
-										<AnimatePresence>
-											{dockPreviewEnabled &&
-												previewData &&
-												previewData.id === itemKey(app) &&
-												hoveredApp === itemKey(app) && (
-													<motion.div
-														className={`preview-tooltip ${previewData.previews.length > 1 ? "multi" : ""}`}
-														initial={{ opacity: 0, x: -10, scale: 0.95 }}
-														animate={{ opacity: 1, x: 0, scale: 1 }}
-														exit={{ opacity: 0, scale: 0.95 }}
-														transition={{ duration: 0.15 }}
-														onMouseEnter={() => {
-															isPreviewHoveredRef.current = true;
-														}}
-														onMouseLeave={() => {
-															isPreviewHoveredRef.current = false;
-															setHoveredApp(null);
-															setPressedApp(null);
-														}}
-													>
-														<div className="preview-items">
-															{previewData.previews.map((prev, idx) => (
-																<div
-																	key={prev.hwnd}
-																	className="preview-item"
-																	onClick={() => invoke("focus_window", { hwnd: prev.hwnd })}
-																>
-																	<img src={prev.image} alt={`Preview ${idx}`} />
-																	<div className="preview-label">{prev.title || app.name}</div>
-																	<button
-																		className="preview-close-btn"
-																		onClick={(e) => handleClosePreview(e, prev.hwnd)}
-																		title="Close Window"
-																	>
-																		<svg
-																			width="10"
-																			height="10"
-																			viewBox="0 0 24 24"
-																			fill="none"
-																			stroke="currentColor"
-																			strokeWidth="3"
-																			strokeLinecap="round"
-																		>
-																			<line x1="18" y1="6" x2="6" y2="18"></line>
-																			<line x1="6" y1="6" x2="18" y2="18"></line>
-																		</svg>
-																	</button>
-																</div>
-															))}
-														</div>
-													</motion.div>
-												)}
-										</AnimatePresence>
-										{(!dockPreviewEnabled ||
-											(dockPreviewEnabled && hoveredApp === itemKey(app) && !previewData)) && (
-											<div className="tooltip">{app.name}</div>
-										)}
 										<motion.div
-											className="dock-icon"
-											variants={iconVariants}
-											animate={
-												pressedApp === itemKey(app)
-													? "tap"
-													: hoveredApp === itemKey(app) && !isDragging
-														? "hover"
-														: "idle"
-											}
-											onPointerDown={() => setPressedApp(itemKey(app))}
-											onPointerUp={() => setPressedApp(null)}
-											onPointerCancel={() => setPressedApp(null)}
+											className="dock-icon-wrapper sidebar-mini-app-wrap"
+											initial={ITEM_INITIAL}
+											animate={ITEM_ANIMATE}
+											exit={ITEM_EXIT}
+											transition={ITEM_ENTRY_TRANSITION}
+											onMouseEnter={() => setHoveredApp(itemKey(app))}
+											onMouseLeave={() => {
+												if (!isPreviewHoveredRef.current) {
+													setHoveredApp(null);
+													setPressedApp(null);
+												}
+											}}
 										>
-											{(() => {
-												const isHost = isBrowserHost(app.path);
-												const cacheKey = isHost
-													? `${app.path}:${app.name.toLowerCase()}`
-													: app.hwnd
-														? `${app.path}-${app.hwnd}`
-														: app.path;
-												// Running host items must not use the shared path fallback: the
-												// browser and its PWAs share one path, so it would leak one item's
-												// icon onto the others.
-												const allowPathFallback = !isHost || !app.is_running;
-												const icon =
-													customIcons[cacheKey] ||
-													(allowPathFallback && customIcons[app.path]) ||
-													iconsRef.current[cacheKey] ||
-													(allowPathFallback && iconsRef.current[app.path]) ||
-													app.icon;
-												const isBloomOrSettings =
-													app.name.toLowerCase() === "settings" ||
-													app.name.toLowerCase() === "bloom" ||
-													app.path.toLowerCase().includes("bloom.exe");
-												return icon ? (
-													<img
-														src={icon}
-														alt={app.name}
-														className={isBloomOrSettings ? "bloom-icon-img" : ""}
-														draggable={false}
+											<AnimatePresence>
+												{dockPreviewEnabled &&
+													previewData &&
+													previewData.id === itemKey(app) &&
+													hoveredApp === itemKey(app) && (
+														<motion.div
+															className={`preview-tooltip ${previewData.previews.length > 1 ? "multi" : ""}`}
+															initial={{ opacity: 0, x: -10, scale: 0.95 }}
+															animate={{ opacity: 1, x: 0, scale: 1 }}
+															exit={{ opacity: 0, scale: 0.95 }}
+															transition={{ duration: 0.15 }}
+															onMouseEnter={() => {
+																isPreviewHoveredRef.current = true;
+															}}
+															onMouseLeave={() => {
+																isPreviewHoveredRef.current = false;
+																setHoveredApp(null);
+																setPressedApp(null);
+															}}
+														>
+															<div className="preview-items">
+																{previewData.previews.map((prev, idx) => (
+																	<div
+																		key={prev.hwnd}
+																		className="preview-item"
+																		onClick={() => invoke("focus_window", { hwnd: prev.hwnd })}
+																	>
+																		<img src={prev.image} alt={`Preview ${idx}`} />
+																		<div className="preview-label">{prev.title || app.name}</div>
+																		<button
+																			className="preview-close-btn"
+																			onClick={(e) => handleClosePreview(e, prev.hwnd)}
+																			title="Close Window"
+																		>
+																			<svg
+																				width="10"
+																				height="10"
+																				viewBox="0 0 24 24"
+																				fill="none"
+																				stroke="currentColor"
+																				strokeWidth="3"
+																				strokeLinecap="round"
+																			>
+																				<line x1="18" y1="6" x2="6" y2="18"></line>
+																				<line x1="6" y1="6" x2="18" y2="18"></line>
+																			</svg>
+																		</button>
+																	</div>
+																))}
+															</div>
+														</motion.div>
+													)}
+											</AnimatePresence>
+
+											{(!dockPreviewEnabled ||
+												(dockPreviewEnabled && hoveredApp === itemKey(app) && !previewData)) && (
+												<div className="tooltip">{app.name}</div>
+											)}
+
+											<motion.div
+												className="dock-icon sidebar-mini-icon"
+												variants={iconVariants}
+												animate={
+													pressedApp === itemKey(app)
+														? "tap"
+														: isDragging && !app.is_pinned
+															? "idle"
+															: hoveredApp === itemKey(app) && !isDragging
+																? "hover"
+																: "idle"
+												}
+												whileDrag="drag"
+												onPointerDown={() => setPressedApp(itemKey(app))}
+												onPointerUp={() => setPressedApp(null)}
+												onPointerCancel={() => setPressedApp(null)}
+											>
+												{(() => {
+													const isHost = isBrowserHost(app.path);
+													const cacheKey = isHost
+														? `${app.path}:${app.name.toLowerCase()}`
+														: app.hwnd
+															? `${app.path}-${app.hwnd}`
+															: app.path;
+													const allowPathFallback = !isHost || !app.is_running;
+													const icon =
+														customIcons[cacheKey] ||
+														(allowPathFallback && customIcons[app.path]) ||
+														iconsRef.current[cacheKey] ||
+														(allowPathFallback && iconsRef.current[app.path]) ||
+														app.icon;
+
+													const isBloomOrSettings =
+														app.name.toLowerCase() === "settings" ||
+														app.name.toLowerCase() === "bloom" ||
+														app.path.toLowerCase().includes("bloom.exe");
+
+													return icon ? (
+														<img
+															src={icon}
+															alt={app.name}
+															className={isBloomOrSettings ? "bloom-icon-img" : ""}
+															draggable={false}
+														/>
+													) : (
+														<div className="fallback-icon">{app.name[0]}</div>
+													);
+												})()}
+											</motion.div>
+											{app.is_running && (
+												<>
+													<div className="sidebar-app-active-dot" />
+													<WindowDots
+														count={app.all_hwnds?.length ?? 1}
+														background={app.is_background}
 													/>
-												) : (
-													<div className="fallback-icon">{app.name[0]}</div>
-												);
-											})()}
+												</>
+											)}
 										</motion.div>
-										{app.is_running && (
+									</Reorder.Item>
+								))}
+							</Reorder.Group>
+
+							{dockSeparatorEnabled && unpinnedItems.length > 0 && pinnedItems.length > 0 && (
+								<div className="dock-app-divider" role="separator" />
+							)}
+
+							{/* Unpinned running apps */}
+							{unpinnedItems.map((app) => (
+								<motion.div
+									key={itemKey(app)}
+									layout
+									initial={{ opacity: 0, scale: 0 }}
+									animate={{
+										opacity: 1,
+										scale: 1,
+										transition: {
+											opacity: { duration: 0.15, delay: 0.15 },
+											scale: { type: "spring", stiffness: 400, damping: 25, delay: 0.15 }
+										}
+									}}
+									exit={{ opacity: 0, scale: 0, transition: { duration: 0.12 } }}
+									className="dock-icon-wrapper sidebar-mini-app-wrap"
+									onContextMenu={(e) => handleContextMenu(e, app)}
+									onMouseEnter={() => setHoveredApp(itemKey(app))}
+									onMouseLeave={() => {
+										if (!isPreviewHoveredRef.current) {
+											setHoveredApp(null);
+											setPressedApp(null);
+										}
+									}}
+									onMouseDown={(e) => {
+										if (e.button === 1) e.preventDefault();
+									}}
+									onAuxClick={(e) => handleMiddleClick(e, app)}
+									onClick={(e) => {
+										e.stopPropagation();
+										handleAppClick(app);
+									}}
+								>
+									<AnimatePresence>
+										{dockPreviewEnabled &&
+											previewData &&
+											previewData.id === itemKey(app) &&
+											hoveredApp === itemKey(app) && (
+												<motion.div
+													className={`preview-tooltip ${previewData.previews.length > 1 ? "multi" : ""}`}
+													initial={{ opacity: 0, x: -10, scale: 0.95 }}
+													animate={{ opacity: 1, x: 0, scale: 1 }}
+													exit={{ opacity: 0, scale: 0.95 }}
+													transition={{ duration: 0.15 }}
+													onMouseEnter={() => {
+														isPreviewHoveredRef.current = true;
+													}}
+													onMouseLeave={() => {
+														isPreviewHoveredRef.current = false;
+														setHoveredApp(null);
+														setPressedApp(null);
+													}}
+												>
+													<div className="preview-items">
+														{previewData.previews.map((prev, idx) => (
+															<div
+																key={prev.hwnd}
+																className="preview-item"
+																onClick={() => invoke("focus_window", { hwnd: prev.hwnd })}
+															>
+																<img src={prev.image} alt={`Preview ${idx}`} />
+																<div className="preview-label">{prev.title || app.name}</div>
+																<button
+																	className="preview-close-btn"
+																	onClick={(e) => handleClosePreview(e, prev.hwnd)}
+																	title="Close Window"
+																>
+																	<svg
+																		width="10"
+																		height="10"
+																		viewBox="0 0 24 24"
+																		fill="none"
+																		stroke="currentColor"
+																		strokeWidth="3"
+																		strokeLinecap="round"
+																	>
+																		<line x1="18" y1="6" x2="6" y2="18"></line>
+																		<line x1="6" y1="6" x2="18" y2="18"></line>
+																	</svg>
+																</button>
+															</div>
+														))}
+													</div>
+												</motion.div>
+											)}
+									</AnimatePresence>
+
+									{(!dockPreviewEnabled ||
+										(dockPreviewEnabled && hoveredApp === itemKey(app) && !previewData)) && (
+										<div className="tooltip">{app.name}</div>
+									)}
+
+									<motion.div
+										className="dock-icon sidebar-mini-icon"
+										variants={iconVariants}
+										animate={
+											pressedApp === itemKey(app)
+												? "tap"
+												: hoveredApp === itemKey(app) && !isDragging
+													? "hover"
+													: "idle"
+										}
+										onPointerDown={() => setPressedApp(itemKey(app))}
+										onPointerUp={() => setPressedApp(null)}
+										onPointerCancel={() => setPressedApp(null)}
+									>
+										{(() => {
+											const isHost = isBrowserHost(app.path);
+											const cacheKey = isHost
+												? `${app.path}:${app.name.toLowerCase()}`
+												: app.hwnd
+													? `${app.path}-${app.hwnd}`
+													: app.path;
+											const allowPathFallback = !isHost || !app.is_running;
+											const icon =
+												customIcons[cacheKey] ||
+												(allowPathFallback && customIcons[app.path]) ||
+												iconsRef.current[cacheKey] ||
+												(allowPathFallback && iconsRef.current[app.path]) ||
+												app.icon;
+
+											const isBloomOrSettings =
+												app.name.toLowerCase() === "settings" ||
+												app.name.toLowerCase() === "bloom" ||
+												app.path.toLowerCase().includes("bloom.exe");
+
+											return icon ? (
+												<img
+													src={icon}
+													alt={app.name}
+													className={isBloomOrSettings ? "bloom-icon-img" : ""}
+													draggable={false}
+												/>
+											) : (
+												<div className="fallback-icon">{app.name[0]}</div>
+											);
+										})()}
+									</motion.div>
+									{app.is_running && (
+										<>
+											<div className="sidebar-app-active-dot" />
 											<WindowDots
 												count={app.all_hwnds?.length ?? 1}
 												background={app.is_background}
 											/>
-										)}
-									</motion.div>
-								))}
+										</>
+									)}
+								</motion.div>
+							))}
+							{dockExtras.length > 0 && dockExtras.map((extra) => renderExtra(extra))}
+						</div>
+					</div>
+				</div>
 
-								{dockExtrasPosition === "right" && dockExtras.length > 0 && (
-									<>
-										<div
-											className="dock-app-divider"
-											role="separator"
-											aria-orientation="horizontal"
-										/>
-										{dockExtras.map((extra) => renderExtra(extra))}
-									</>
-								)}
-							</motion.div>
+				{/* 2. MIDDLE: Vertical Active App Name */}
+				<div className="sidebar-middle">
+					<div className="window-title-vertical" title={activeAppName}>
+						<Monitor size={11} className="window-title-icon" />
+						<span className="window-title-text">{activeAppName}</span>
+					</div>
+				</div>
+
+				{/* 3. BOTTOM GROUP: System Buttons & Sidebar Clock */}
+				<div className="sidebar-group sidebar-bottom">
+					<div className="sys-pill">
+						{/* Bluetooth */}
+						<button
+							type="button"
+							className={`sys-btn ${activePopout === "bluetooth" ? "active" : ""}`}
+							onClick={(e) => togglePopout("bluetooth", e)}
+							title="Bluetooth"
+						>
+							{btEnabled ? (
+								<Bluetooth size={14} />
+							) : (
+								<BluetoothOff size={14} style={{ opacity: 0.5 }} />
+							)}
+						</button>
+
+						{/* Network / Wifi */}
+						<button
+							type="button"
+							className={`sys-btn ${activePopout === "wifi" ? "active" : ""}`}
+							onClick={(e) => togglePopout("wifi", e)}
+							title={`Wi-Fi: ${wifiStatus.connected ? wifiStatus.ssid || "Connected" : "Disconnected"}`}
+						>
+							{wifiStatus.connected ? (
+								<Wifi size={14} />
+							) : (
+								<WifiOff size={14} style={{ opacity: 0.5 }} />
+							)}
+						</button>
+
+						{/* Battery */}
+						<button
+							type="button"
+							className={`sys-btn ${activePopout === "battery" ? "active" : ""}`}
+							onClick={(e) => togglePopout("battery", e)}
+							title={`Battery: ${batteryLevel}% ${isCharging ? "(Charging)" : ""}`}
+						>
+							{isCharging ? (
+								<BatteryCharging size={14} style={{ color: "#34C759" }} />
+							) : (
+								<Battery size={14} />
+							)}
+						</button>
+
+						{/* Control Center */}
+						<button
+							type="button"
+							className={`sys-btn ${activePopout === "control_center" ? "active" : ""}`}
+							onClick={(e) => togglePopout("control_center", e)}
+							onContextMenu={async (e) => {
+								e.preventDefault();
+								e.stopPropagation();
+								setActivePopout(null);
+								await invoke("open_quick_settings");
+							}}
+							title="Control Center (Left-click: Bloom CC, Right-click: Win+A)"
+						>
+							<SlidersHorizontal size={14} />
+						</button>
+					</div>
+
+					{/* Sidebar Clock */}
+					<div className="sidebar-clock">
+						<span className="clock-hour">{clockTime.hour}</span>
+						<span className="clock-dots">•••</span>
+						<span className="clock-min">{clockTime.min}</span>
+					</div>
+				</div>
+			</motion.aside>
+
+			{/* Attached Sidebar Popouts */}
+			<AnimatePresence>
+				{activePopout && (
+					<motion.div
+						className="sidebar-popout-frame"
+						initial={{ opacity: 0, x: -16, scale: 0.96 }}
+						animate={{ opacity: 1, x: 0, scale: 1 }}
+						exit={{ opacity: 0, x: -16, scale: 0.96 }}
+						transition={{ type: "spring", stiffness: 450, damping: 30, mass: 0.8 }}
+						onClick={(e) => e.stopPropagation()}
+					>
+						{activePopout === "bluetooth" && (
+							<BluetoothPanel
+								enabled={btEnabled}
+								onToggle={async () => {
+									try {
+										await invoke("bluetooth_toggle");
+									} catch {}
+								}}
+								onBack={() => setActivePopout(null)}
+								onPinChange={() => {}}
+							/>
 						)}
-					</AnimatePresence>
-				</motion.div>
-			</div>
+						{activePopout === "wifi" && (
+							<WifiPopover
+								isOpen={true}
+								onClose={() => setActivePopout(null)}
+								enabled={wifiStatus.enabled}
+								onToggle={() => invoke("wifi_toggle")}
+							/>
+						)}
+						{activePopout === "battery" && (
+							<PowerPresetsPopover
+								isOpen={true}
+								onClose={() => setActivePopout(null)}
+								batteryLevel={batteryLevel}
+								isCharging={isCharging}
+							/>
+						)}
+						{activePopout === "control_center" && (
+							<ControlCenterPopover
+								isOpen={true}
+								onClose={() => setActivePopout(null)}
+								onOpenWifi={() => setActivePopout("wifi")}
+							/>
+						)}
+					</motion.div>
+				)}
+			</AnimatePresence>
 
 			{contextMenu && (
 				<div

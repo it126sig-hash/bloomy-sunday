@@ -789,3 +789,300 @@ body {
 	background: #888;
 	box-shadow: none;
 }
+
+/* ==================== CAELESTIA SHELL SIDEBAR ==================== */
+:root {
+	--c-sidebar-w: 48px;
+	--c-frame-bg: rgba(20, 19, 26, 0.88);
+	--c-card-bg: rgba(255, 255, 255, 0.07);
+	--c-card-hover: rgba(255, 255, 255, 0.12);
+	--c-accent: #d47a96;
+	--c-accent-soft: rgba(212, 122, 150, 0.25);
+	--c-text-main: #e6e1ee;
+	--c-text-muted: #878096;
+	--c-border: rgba(255, 255, 255, 0.08);
+	--c-ease: cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.light-mode {
+	--c-frame-bg: rgba(243, 236, 228, 0.92);
+	--c-card-bg: rgba(74, 53, 49, 0.06);
+	--c-card-hover: rgba(74, 53, 49, 0.12);
+	--c-accent: #a65447;
+	--c-accent-soft: rgba(166, 84, 71, 0.25);
+	--c-text-main: #4a3531;
+	--c-text-muted: #937b75;
+	--c-border: rgba(74, 53, 49, 0.12);
+}
+
+.caelestia-sidebar {
+	width: var(--c-sidebar-w);
+	height: 100vh;
+	display: flex;
+	flex-direction: column;
+	align-items: center;
+	justify-content: space-between;
+	padding: 14px 0;
+	z-index: 50;
+	position: fixed;
+	left: 0;
+	top: 0;
+	background: var(--c-frame-bg);
+	backdrop-filter: blur(28px);
+	-webkit-backdrop-filter: blur(28px);
+	border-right: 1px solid var(--c-border);
+	box-sizing: border-box;
+	transition: background-color 0.4s var(--c-ease);
+}
+
+.sidebar-group {
+	display: flex;
+	flex-direction: column;
+	align-items: center;
+	gap: 10px;
+	width: 100%;
+}
+
+.sidebar-top {
+	gap: 10px;
+}
+
+.sidebar-launcher-btn {
+	width: 32px;
+	height: 32px;
+	border-radius: 12px;
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	cursor: pointer;
+	transition: transform 0.3s var(--c-ease);
+	margin-bottom: 2px;
+}
+.sidebar-launcher-btn:hover {
+	transform: scale(1.18) rotate(-8deg);
+}
+.sidebar-launcher-img {
+	width: 22px;
+	height: 22px;
+	object-fit: contain;
+}
+
+/* Active Apps Pill Container (Small Dock) */
+.sidebar-apps-container {
+	display: flex;
+	flex-direction: column;
+	align-items: center;
+	background: var(--c-card-bg);
+	padding: 6px 4px;
+	border-radius: 22px;
+	width: 36px;
+	box-sizing: border-box;
+	border: 1px solid var(--c-border);
+	transition: background 0.3s ease;
+}
+
+.sidebar-apps-scroll {
+	display: flex;
+	flex-direction: column;
+	align-items: center;
+	gap: 6px;
+	max-height: calc(50vh - 110px);
+	overflow-y: auto;
+	overflow-x: hidden;
+	width: 100%;
+	padding: 2px 0;
+	scrollbar-width: thin;
+	scrollbar-color: rgba(255, 255, 255, 0.18) transparent;
+}
+.sidebar-apps-scroll::-webkit-scrollbar {
+	width: 3px;
+}
+.sidebar-apps-scroll::-webkit-scrollbar-thumb {
+	background: rgba(255, 255, 255, 0.2);
+	border-radius: 3px;
+}
+
+.sidebar-reorder-group {
+	display: flex;
+	flex-direction: column;
+	align-items: center;
+	gap: 6px;
+	width: 100%;
+}
+
+/* Mini App Icon Item */
+.sidebar-mini-app-wrap {
+	position: relative;
+	width: 28px !important;
+	height: 28px !important;
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	margin: 0 !important;
+}
+
+.sidebar-mini-icon {
+	width: 24px !important;
+	height: 24px !important;
+	border-radius: 8px !important;
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	cursor: pointer;
+	transition: transform 0.2s var(--c-ease);
+}
+.sidebar-mini-icon img {
+	width: 20px !important;
+	height: 20px !important;
+	border-radius: 5px;
+	object-fit: contain;
+}
+.sidebar-mini-icon .fallback-icon {
+	font-size: 11px !important;
+	width: 20px !important;
+	height: 20px !important;
+	line-height: 20px !important;
+}
+
+.sidebar-app-active-dot {
+	position: absolute;
+	right: -3px;
+	top: 50%;
+	transform: translateY(-50%);
+	width: 3px;
+	height: 7px;
+	border-radius: 3px;
+	background: var(--c-accent);
+	box-shadow: 0 0 6px var(--c-accent);
+}
+
+/* Vertical Active Window Title */
+.sidebar-middle {
+	flex: 1;
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	overflow: hidden;
+	padding: 10px 0;
+}
+.window-title-vertical {
+	writing-mode: vertical-rl;
+	transform: rotate(180deg);
+	font-family: 'JetBrains Mono', Consolas, monospace;
+	font-size: 11px;
+	font-weight: 500;
+	letter-spacing: 0.5px;
+	color: var(--c-text-muted);
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	white-space: nowrap;
+	max-height: 240px;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	transition: color 0.3s;
+}
+.window-title-icon {
+	transform: rotate(90deg);
+	opacity: 0.7;
+	flex-shrink: 0;
+}
+.window-title-text {
+	overflow: hidden;
+	text-overflow: ellipsis;
+}
+
+/* System Pill */
+.sys-pill {
+	background: var(--c-card-bg);
+	padding: 8px 4px;
+	border-radius: 20px;
+	display: flex;
+	flex-direction: column;
+	align-items: center;
+	gap: 7px;
+	width: 36px;
+	box-sizing: border-box;
+	border: 1px solid var(--c-border);
+	transition: background 0.3s ease;
+}
+
+.sys-btn {
+	width: 26px;
+	height: 26px;
+	border-radius: 50%;
+	border: none;
+	background: transparent;
+	color: var(--c-text-main);
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	cursor: pointer;
+	padding: 0;
+	transition: background 0.25s, color 0.25s, transform 0.25s var(--c-ease);
+}
+.sys-btn:hover,
+.sys-btn.active {
+	background: var(--c-accent);
+	color: #fff;
+	transform: scale(1.1);
+}
+
+/* Sidebar Clock */
+.sidebar-clock {
+	display: flex;
+	flex-direction: column;
+	align-items: center;
+	font-family: 'JetBrains Mono', Consolas, monospace;
+	font-size: 11px;
+	font-weight: 600;
+	line-height: 1.25;
+	color: var(--c-text-main);
+	margin-top: 4px;
+	user-select: none;
+}
+.clock-dots {
+	color: var(--c-accent);
+	font-size: 8px;
+	letter-spacing: 1px;
+	opacity: 0.85;
+}
+
+/* Sidebar Popout Frame (Attached seamlessly to sidebar) */
+.sidebar-popout-frame {
+	position: fixed;
+	left: 48px;
+	bottom: 24px;
+	background: var(--c-frame-bg);
+	backdrop-filter: blur(28px);
+	-webkit-backdrop-filter: blur(28px);
+	border-radius: 0 22px 22px 0;
+	padding: 14px;
+	box-shadow: 0 20px 50px rgba(0, 0, 0, 0.45);
+	z-index: 60;
+	border: 1px solid var(--c-border);
+	border-left: none;
+	max-height: 82vh;
+	overflow-y: auto;
+}
+/* Inverted concave corners to seamlessly merge with the sidebar edge */
+.sidebar-popout-frame::before,
+.sidebar-popout-frame::after {
+	content: '';
+	position: absolute;
+	left: 0;
+	width: 20px;
+	height: 20px;
+	background: transparent;
+	pointer-events: none;
+}
+.sidebar-popout-frame::before {
+	top: -20px;
+	border-bottom-left-radius: 20px;
+	box-shadow: 0 10px 0 0 var(--c-frame-bg);
+}
+.sidebar-popout-frame::after {
+	bottom: -20px;
+	border-top-left-radius: 20px;
+	box-shadow: 0 -10px 0 0 var(--c-frame-bg);
+}

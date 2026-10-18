@@ -157,6 +157,16 @@ function SettingsApp() {
 							handleBrightnessChange={settings.handleBrightnessChange}
 							cornersEnabled={settings.cornersEnabled}
 							toggleCorners={settings.toggleCorners}
+							screenBorderEnabled={settings.screenBorderEnabled}
+							toggleScreenBorder={settings.toggleScreenBorder}
+							screenBorderWidth={settings.screenBorderWidth}
+							handleScreenBorderWidthChange={settings.handleScreenBorderWidthChange}
+							screenBorderColor={settings.screenBorderColor}
+							handleScreenBorderColorChange={settings.handleScreenBorderColorChange}
+							screenBorderRadius={settings.screenBorderRadius}
+							handleScreenBorderRadiusChange={settings.handleScreenBorderRadiusChange}
+							screenBorderInset={settings.screenBorderInset}
+							handleScreenBorderInsetChange={settings.handleScreenBorderInsetChange}
 							scale={settings.scale}
 							handleScaleChange={settings.handleScaleChange}
 						/>

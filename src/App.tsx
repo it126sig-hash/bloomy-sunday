@@ -31,8 +31,7 @@ import { EdgeSurface } from "./components/EdgeSurface";
 import { ShelfTypeIcon } from "./components/ShelfTypeIcon";
 import { WifiPanel } from "./components/WifiPanel";
 import { BluetoothPanel } from "./components/BluetoothPanel";
-import { TopBarLeft } from "./components/TopBarLeft";
-import { TopBarRight } from "./components/TopBarRight";
+import { CaelestiaTopPanel } from "./components/CaelestiaTopPanel";
 import {
 	Cpu,
 	MemoryStick,
@@ -496,11 +495,7 @@ function App() {
 
 	const [time, setTime] = useState("");
 	const [dateStr, setDateStr] = useState("");
-	const [topBarPopupActive, setTopBarPopupActive] = useState(false);
-	const handleTopBarPopupChange = useCallback((active: boolean) => {
-		setTopBarPopupActive(active);
-		invoke("set_menu_open", { open: active, rect: null }).catch(() => {});
-	}, []);
+	const [caelestiaTab, setCaelestiaTab] = useState(0);
 	const [isHovered, setIsHovered] = useState(false);
 	// Expanded into a panel by a click. Hover alone only peeks.
 	const [isOpen, setIsOpen] = useState(false);
@@ -737,16 +732,32 @@ function App() {
 	useEffect(() => {
 		const updateRect = () => {
 			if (windowLabel === "main") {
-				const isExpandedOrOpen = isOpen || topBarPopupActive || isHovered;
-				const panelHeight = isExpandedOrOpen ? 420 : 36;
-				invoke("update_notch_rect", {
-					rect: {
-						x: 0,
-						y: 0,
-						width: Math.round(window.innerWidth || 1920),
-						height: panelHeight
-					}
-				}).catch(() => {});
+				const isExpandedOrOpen = isOpen;
+				if (isExpandedOrOpen) {
+					const panelWidth = 720;
+					const panelHeight = 420;
+					const x = Math.round(((window.innerWidth || 1920) - panelWidth) / 2);
+					invoke("update_notch_rect", {
+						rect: {
+							x: Math.max(0, x),
+							y: 0,
+							width: panelWidth,
+							height: panelHeight
+						}
+					}).catch(() => {});
+				} else {
+					const handleWidth = 160;
+					const handleHeight = 24;
+					const x = Math.round(((window.innerWidth || 1920) - handleWidth) / 2);
+					invoke("update_notch_rect", {
+						rect: {
+							x: Math.max(0, x),
+							y: 0,
+							width: handleWidth,
+							height: handleHeight
+						}
+					}).catch(() => {});
+				}
 			}
 		};
 		reportNotchRect.current = updateRect;
@@ -757,7 +768,7 @@ function App() {
 		return () => {
 			window.removeEventListener("resize", updateRect);
 		};
-	}, [isOpen, isHovered, topBarPopupActive, isExpanded, isHidden, windowLabel, scale]);
+	}, [isOpen, windowLabel]);
 
 	useEffect(() => {
 		if (!windowLabel) return;
@@ -2615,71 +2626,57 @@ function App() {
 				)}
 			</AnimatePresence>
 
-			{/* Unified Solid Top Bar */}
-			<div className="unified-topbar">
-				<TopBarLeft onMenuOpenChange={handleTopBarPopupChange} />
+			{/* Caelestia Shell Backdrop for click-outside */}
+			<AnimatePresence>
+				{isOpen && (
+					<motion.div
+						key="caelestia-backdrop"
+						className="caelestia-backdrop"
+						onClick={() => setIsOpen(false)}
+						initial={{ opacity: 0 }}
+						animate={{ opacity: 1 }}
+						exit={{ opacity: 0 }}
+						style={{
+							position: "fixed",
+							inset: 0,
+							zIndex: 9998,
+							background: "transparent"
+						}}
+					/>
+				)}
+			</AnimatePresence>
 
-				<div
-					className="topbar-section topbar-center"
-					onClick={(e) => {
-						e.stopPropagation();
-						if (!isOpen || bloomMode !== "calendar") {
-							setBloomMode("calendar");
-							setIsOpen(true);
-						} else {
-							setIsOpen(false);
-						}
-					}}
-					onWheel={() => {
-						if (!mediaInfo.has_media) return;
-						if (bloomMode === "calendar") {
-							setBloomMode("music");
-							setIsOpen(true);
-						} else if (bloomMode === "music") {
-							setBloomMode("calendar");
-							setIsOpen(true);
-						}
-					}}
-				>
-					<div className="topbar-center-clock">
-						<span className="topbar-time-text">{time}</span>
-						{dateStr && <span className="topbar-date-text">• {dateStr}</span>}
-					</div>
-
-					{mediaInfo.has_media && (
-						<div
-							className="topbar-media-badge"
-							onClick={(e) => {
-								e.stopPropagation();
-								if (!isOpen || bloomMode !== "music") {
-									setBloomMode("music");
-									setIsOpen(true);
-								} else {
-									setIsOpen(false);
-								}
-							}}
-							title={`${mediaInfo.title || "Playing"} - ${mediaInfo.artist || ""}`}
-						>
-							<MusicNoteIcon size={12} />
-							<span className="topbar-media-title">
-								{mediaInfo.title || "Media Playing"}
-							</span>
-						</div>
-					)}
-				</div>
-
-				<TopBarRight
-					batteryLevel={batteryLevel}
-					isCharging={isCharging}
-					onActivePopupChange={handleTopBarPopupChange}
-				/>
-			</div>
+			{/* Caelestia Shell Top Notch */}
+			<CaelestiaTopPanel
+				isOpen={isOpen}
+				onToggle={() => setIsOpen((prev) => !prev)}
+				onClose={() => setIsOpen(false)}
+				activeTab={caelestiaTab}
+				onTabChange={setCaelestiaTab}
+				time={time}
+				dateStr={dateStr}
+				mediaInfo={mediaInfo}
+				isPlaying={isPlaying}
+				albumArtUrl={albumArtUrl}
+				onTogglePlay={togglePlayPause}
+				onSkipNext={skipNext}
+				onSkipPrevious={skipPrevious}
+				weather={{
+					temperature,
+					weatherCondition,
+					cityName,
+					tempUnit
+				}}
+				cpuUsage={cpuUsage}
+				ramUsage={ramUsage}
+				batteryLevel={batteryLevel}
+			/>
 
 			<div
 				style={{
 					zoom: scale,
 					width: "100%",
-					display: "flex",
+					display: "none",
 					justifyContent: "center",
 					position: "relative"
 				}}

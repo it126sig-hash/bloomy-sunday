@@ -597,6 +597,23 @@ function OverlayApp() {
 		() => localStorage.getItem("bloom-brightness-edge-enabled") !== "false"
 	);
 
+	// Screen Border state (Caelestia Shell style)
+	const [screenBorderEnabled, setScreenBorderEnabled] = useState(
+		() => localStorage.getItem("bloom-screen-border-enabled") !== "false"
+	);
+	const [screenBorderWidth, setScreenBorderWidth] = useState(
+		() => parseFloat(localStorage.getItem("bloom-screen-border-width") || "1.5")
+	);
+	const [screenBorderColor, setScreenBorderColor] = useState(
+		() => localStorage.getItem("bloom-screen-border-color") || "rgba(255, 255, 255, 0.15)"
+	);
+	const [screenBorderRadius, setScreenBorderRadius] = useState(
+		() => parseFloat(localStorage.getItem("bloom-screen-border-radius") || "18")
+	);
+	const [screenBorderInset, setScreenBorderInset] = useState(
+		() => parseFloat(localStorage.getItem("bloom-screen-border-inset") || "8")
+	);
+
 	// Shared state
 	const [scale, setScale] = useState(() =>
 		parseFloat(localStorage.getItem("bloom-scale") || "1.0")
@@ -629,6 +646,21 @@ function OverlayApp() {
 				}
 				if (settings && settings["bloom-volume-overlay-enabled"] !== undefined) {
 					setVolumeOverlayEnabled(settings["bloom-volume-overlay-enabled"] === "true");
+				}
+				if (settings && settings["bloom-screen-border-enabled"] !== undefined) {
+					setScreenBorderEnabled(settings["bloom-screen-border-enabled"] === "true");
+				}
+				if (settings && settings["bloom-screen-border-width"] !== undefined) {
+					setScreenBorderWidth(parseFloat(settings["bloom-screen-border-width"]));
+				}
+				if (settings && settings["bloom-screen-border-color"] !== undefined) {
+					setScreenBorderColor(settings["bloom-screen-border-color"]);
+				}
+				if (settings && settings["bloom-screen-border-radius"] !== undefined) {
+					setScreenBorderRadius(parseFloat(settings["bloom-screen-border-radius"]));
+				}
+				if (settings && settings["bloom-screen-border-inset"] !== undefined) {
+					setScreenBorderInset(parseFloat(settings["bloom-screen-border-inset"]));
 				}
 			})
 			.catch(console.error);
@@ -781,6 +813,11 @@ function OverlayApp() {
 		"bloom-volume-edge-enabled": setVolumeEdgeEnabled,
 		"bloom-brightness-overlay-enabled": setBrightnessOverlayEnabled,
 		"bloom-brightness-edge-enabled": setBrightnessEdgeEnabled,
+		"bloom-screen-border-enabled": setScreenBorderEnabled,
+		"bloom-screen-border-width": setScreenBorderWidth,
+		"bloom-screen-border-color": setScreenBorderColor,
+		"bloom-screen-border-radius": setScreenBorderRadius,
+		"bloom-screen-border-inset": setScreenBorderInset,
 		"bloom-scale": setScale
 	});
 
@@ -801,10 +838,16 @@ function OverlayApp() {
 				}
 
 				if (mode === "idle") {
-					// Wait for exit animation to finish before hiding
-					hideWindowTimeoutRef.current = setTimeout(async () => {
-						await appWindow.hide();
-					}, 400);
+					if (screenBorderEnabled) {
+						// Keep overlay visible for click-through screen border
+						await invoke("sync_overlay_position");
+						await appWindow.show();
+					} else {
+						// Wait for exit animation to finish before hiding
+						hideWindowTimeoutRef.current = setTimeout(async () => {
+							await appWindow.hide();
+						}, 400);
+					}
 				} else {
 					// Position the window first, then show
 					await invoke("sync_overlay_position");
@@ -823,7 +866,7 @@ function OverlayApp() {
 		return () => {
 			if (hideWindowTimeoutRef.current) clearTimeout(hideWindowTimeoutRef.current);
 		};
-	}, [mode]);
+	}, [mode, screenBorderEnabled]);
 
 	// ── Volume Controls ──
 	const sendVolume = useTrailingThrottle((newVol: number) => {
@@ -978,6 +1021,19 @@ function OverlayApp() {
 						)}
 					</AnimatePresence>
 				</div>
+			)}
+
+			{/* Screen Border Frame (Caelestia Shell style) */}
+			{screenBorderEnabled && mode !== "splash" && mode !== "updating" && (
+				<div
+					className="screen-border-frame"
+					style={{
+						borderWidth: `${screenBorderWidth}px`,
+						borderColor: screenBorderColor,
+						borderRadius: `${screenBorderRadius}px`,
+						inset: `${screenBorderInset}px`
+					}}
+				/>
 			)}
 		</div>
 	);
