@@ -157,6 +157,8 @@ function SettingsApp() {
 							handleBrightnessChange={settings.handleBrightnessChange}
 							cornersEnabled={settings.cornersEnabled}
 							toggleCorners={settings.toggleCorners}
+							cornerSize={settings.cornerSize}
+							handleCornerSizeChange={settings.handleCornerSizeChange}
 							screenBorderEnabled={settings.screenBorderEnabled}
 							toggleScreenBorder={settings.toggleScreenBorder}
 							screenBorderWidth={settings.screenBorderWidth}

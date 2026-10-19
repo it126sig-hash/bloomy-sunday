@@ -14,6 +14,8 @@ interface AppearanceTabProps {
 	handleBrightnessChange: (val: number) => void;
 	cornersEnabled: boolean;
 	toggleCorners: () => void;
+	cornerSize: number;
+	handleCornerSizeChange: (val: number) => void;
 	screenBorderEnabled: boolean;
 	toggleScreenBorder: () => void;
 	screenBorderWidth: number;
@@ -41,6 +43,8 @@ export function AppearanceTab({
 	handleBrightnessChange,
 	cornersEnabled,
 	toggleCorners,
+	cornerSize,
+	handleCornerSizeChange,
 	screenBorderEnabled,
 	toggleScreenBorder,
 	screenBorderWidth,
@@ -149,12 +153,30 @@ export function AppearanceTab({
 
 			<div className="setting-group-label">Display</div>
 			<div className="setting-group">
-				<SettingRow icon={Square} label="Screen Corners" desc="Rounded top edges">
+				<SettingRow icon={Square} label="Screen Corners" desc="Rounded screen edges">
 					<label className="toggle-switch">
 						<input type="checkbox" checked={cornersEnabled} onChange={toggleCorners} />
 						<span className="slider"></span>
 					</label>
 				</SettingRow>
+
+				{cornersEnabled && (
+					<SettingRow
+						icon={Square}
+						label="Corner Size"
+						desc={`Corner roundness (${cornerSize}px)`}
+					>
+						<input
+							type="range"
+							min="12"
+							max="48"
+							step="1"
+							value={cornerSize}
+							onChange={(e) => handleCornerSizeChange(parseInt(e.target.value, 10))}
+							className="settings-slider"
+						/>
+					</SettingRow>
+				)}
 
 				<SettingRow
 					icon={Frame}

@@ -299,6 +299,12 @@ const Dock = memo(function Dock() {
 		parseFloat(localStorage.getItem("bloom-scale") || "1.0")
 	);
 	const [_viewportHeight, setViewportHeight] = useState(() => window.innerHeight);
+	const [cornersEnabled, setCornersEnabled] = useState(
+		() => localStorage.getItem("bloom-corners-enabled") !== "false"
+	);
+	const [cornerSize, setCornerSize] = useState(
+		() => parseInt(localStorage.getItem("bloom-corner-size") || "26", 10)
+	);
 
 	// ── Caelestia Shell Sidebar State ──
 	const [activeAppName, setActiveAppName] = useState<string>("Desktop");
@@ -713,6 +719,12 @@ const Dock = memo(function Dock() {
 			const scaleVal = getVal("bloom-scale");
 			if (scaleVal !== null) setScale(parseFloat(scaleVal));
 
+			const cornersVal = getVal("bloom-corners-enabled", "false");
+			setCornersEnabled(cornersVal !== "false");
+
+			const cornerSizeVal = getVal("bloom-corner-size", "26");
+			if (cornerSizeVal !== null) setCornerSize(parseInt(cornerSizeVal, 10) || 26);
+
 			const pinned = await invoke<AppInfo[]>("load_pinned_apps");
 			setPinnedApps(pinned.map((a) => ({ ...a, is_pinned: true })));
 			pinned.forEach((app) => fetchIcon(app.path));
@@ -784,7 +796,9 @@ const Dock = memo(function Dock() {
 		"bloom-dock-extras-drives": () => setDockExtrasRevision((r) => r + 1),
 		"bloom-dock-extras-recycle-bin": () => setDockExtrasRevision((r) => r + 1),
 		"bloom-dock-extras-folders": () => setDockExtrasRevision((r) => r + 1),
-		"bloom-dock-extras-custom-folders": () => setDockExtrasRevision((r) => r + 1)
+		"bloom-dock-extras-custom-folders": () => setDockExtrasRevision((r) => r + 1),
+		"bloom-corners-enabled": (val: any) => setCornersEnabled(val !== "false" && val !== false),
+		"bloom-corner-size": (val: any) => setCornerSize(parseInt(String(val), 10) || 26)
 	});
 
 	useEffect(() => {
@@ -1515,6 +1529,7 @@ const Dock = memo(function Dock() {
 			<motion.aside
 				ref={dockRef}
 				className="caelestia-sidebar"
+				style={{ "--c-corner-size": `${cornersEnabled ? cornerSize : 0}px` } as React.CSSProperties}
 				onMouseEnter={() => setIsDockHovered(true)}
 				onMouseLeave={() => {
 					setIsDockHovered(false);

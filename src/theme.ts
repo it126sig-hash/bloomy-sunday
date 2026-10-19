@@ -143,6 +143,7 @@ export async function applyTheme(
 		root.style.setProperty("--bloom-group-bg", "rgba(0, 0, 0, 0.04)");
 		root.style.setProperty("--bloom-accent", "#007aff");
 		root.style.setProperty("--bloom-scrollbar-thumb", "rgba(0, 0, 0, 0.15)");
+		root.style.setProperty("--c-frame-bg", "rgba(243, 236, 228, 0.95)");
 		root.classList.add("light-mode");
 		root.classList.remove("dark-mode");
 		root.classList.add("theme-light");
@@ -173,6 +174,10 @@ export async function applyTheme(
 		root.style.setProperty(
 			"--bloom-scrollbar-thumb",
 			isLight ? "rgba(0, 0, 0, 0.15)" : "rgba(255, 255, 255, 0.15)"
+		);
+		root.style.setProperty(
+			"--c-frame-bg",
+			isLight ? "rgba(243, 236, 228, 0.95)" : hexToRgba(finalBgColor, 0.95)
 		);
 		root.classList.add("theme-custom");
 		root.classList.remove("theme-light", "theme-dark", "theme-adaptive");
@@ -212,6 +217,10 @@ export async function applyTheme(
 				"--bloom-scrollbar-thumb",
 				isLight ? "rgba(0, 0, 0, 0.15)" : "rgba(255, 255, 255, 0.15)"
 			);
+			root.style.setProperty(
+				"--c-frame-bg",
+				isLight ? "rgba(243, 236, 228, 0.95)" : hexToRgba(finalBgColor, 0.95)
+			);
 			root.classList.add("theme-adaptive");
 			root.classList.remove("theme-light", "theme-dark", "theme-custom");
 			if (isLight) {
@@ -235,6 +244,7 @@ export async function applyTheme(
 		root.style.setProperty("--bloom-group-bg", "rgba(255, 255, 255, 0.04)");
 		root.style.setProperty("--bloom-accent", "#007aff");
 		root.style.setProperty("--bloom-scrollbar-thumb", "rgba(255, 255, 255, 0.1)");
+		root.style.setProperty("--c-frame-bg", "#1a1920");
 		root.classList.add("dark-mode");
 		root.classList.remove("light-mode");
 		root.classList.add("theme-dark");

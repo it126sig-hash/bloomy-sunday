@@ -597,6 +597,12 @@ function OverlayApp() {
 	const [cornersEnabled, setCornersEnabled] = useState(
 		() => localStorage.getItem("bloom-corners-enabled") !== "false"
 	);
+	const [cornerSize, setCornerSize] = useState(
+		() => parseInt(localStorage.getItem("bloom-corner-size") || "26", 10)
+	);
+	const [dockEnabled, setDockEnabled] = useState(
+		() => localStorage.getItem("bloom-dock-enabled") !== "false"
+	);
 
 	// Shared state
 	const [scale, setScale] = useState(() =>
@@ -633,6 +639,12 @@ function OverlayApp() {
 				}
 				if (settings && settings["bloom-corners-enabled"] !== undefined) {
 					setCornersEnabled(settings["bloom-corners-enabled"] !== "false");
+				}
+				if (settings && settings["bloom-corner-size"] !== undefined) {
+					setCornerSize(parseInt(String(settings["bloom-corner-size"]), 10) || 26);
+				}
+				if (settings && settings["bloom-dock-enabled"] !== undefined) {
+					setDockEnabled(settings["bloom-dock-enabled"] !== "false");
 				}
 			})
 			.catch(console.error);
@@ -785,7 +797,9 @@ function OverlayApp() {
 		"bloom-volume-edge-enabled": setVolumeEdgeEnabled,
 		"bloom-brightness-overlay-enabled": setBrightnessOverlayEnabled,
 		"bloom-brightness-edge-enabled": setBrightnessEdgeEnabled,
-		"bloom-corners-enabled": setCornersEnabled,
+		"bloom-corners-enabled": (val: any) => setCornersEnabled(val !== "false" && val !== false),
+		"bloom-corner-size": (val: any) => setCornerSize(parseInt(String(val), 10) || 26),
+		"bloom-dock-enabled": (val: any) => setDockEnabled(val !== "false" && val !== false),
 		"bloom-scale": setScale
 	});
 
@@ -993,17 +1007,27 @@ function OverlayApp() {
 
 			{/* Screen Corner Curves (Camellia Desktop Rice style) */}
 			{cornersEnabled && mode !== "splash" && mode !== "updating" && (
-				<>
-					{/* 4 Outer screen corners */}
-					<div className="corner-screen corner-tl" />
-					<div className="corner-screen corner-tr" />
-					<div className="corner-screen corner-bl" />
-					<div className="corner-screen corner-br" />
+				<div
+					className="screen-corners-layer"
+					style={{ "--corner-size": `${cornerSize}px` } as React.CSSProperties}
+				>
+					{/* When dock is enabled, the outer left edge is covered by the sidebar; render inner corners adjacent to dock */}
+					{dockEnabled ? (
+						<>
+							<div className="corner-screen corner-inner-tl" />
+							<div className="corner-screen corner-inner-bl" />
+						</>
+					) : (
+						<>
+							<div className="corner-screen corner-tl" />
+							<div className="corner-screen corner-bl" />
+						</>
+					)}
 
-					{/* 2 Inner corners adjacent to left sidebar */}
-					<div className="corner-screen corner-inner-tl" />
-					<div className="corner-screen corner-inner-bl" />
-				</>
+					{/* 2 Outer right screen corners */}
+					<div className="corner-screen corner-tr" />
+					<div className="corner-screen corner-br" />
+				</div>
 			)}
 		</div>
 	);

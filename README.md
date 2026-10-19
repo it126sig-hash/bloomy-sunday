@@ -5,172 +5,131 @@
   width="72"
 />
 
-# Bloom
+# Bloomy Sunday
+
+<p>
+  <strong>A customized Windows desktop shell — Forked from Bloom v3.10</strong>
+</p>
+
+[![Release](https://img.shields.io/github/v/release/it126sig-hash/bloomy-sunday?label=version&color=blue)](https://github.com/it126sig-hash/bloomy-sunday/releases)
+[![Fork of Bloom v3.10](https://img.shields.io/badge/fork%20of-Bloom%20v3.10-informational)](https://github.com/SehajveerSingh2005/bloom)
+[![License: GPL-3.0](https://img.shields.io/badge/License-GPL--3.0-green.svg)](LICENSE)
+[![Platform](https://img.shields.io/badge/platform-Windows%2010%20%7C%2011-lightgrey.svg)](https://microsoft.com/windows)
 
 <br/>
 
-<!-- HERO SHOWCASE — full-width cinematic shot or video -->
-<!-- ![Hero](your-hero-url) -->
-<img width="1920" height="1080" alt="Bloom Hero" src="https://github.com/user-attachments/assets/22041f25-a69e-457d-80d9-7dfbfbed2d29" />
-
-<video width="1920" height="1080" src="https://github.com/user-attachments/assets/fa7f949b-d9c3-4a92-b00d-e1132c0f3ff1">
+<img width="1920" height="1080" alt="Bloomy Sunday Hero" src="https://github.com/user-attachments/assets/22041f25-a69e-457d-80d9-7dfbfbed2d29" />
 
 </div>
 
 ---
 
-Bloom makes your Windows desktop feel alive.
-
-Every transition is a physics simulation.
-Every element responds to touch.
-Every pixel is in motion.
-
-Your desktop has been asleep for years.
-This wakes it up.
+> [!NOTE]
+> **Fork Notice**: **Bloomy Sunday** is an independent, heavily customized fork of [Bloom v3.10](https://github.com/SehajveerSingh2005/bloom) created by [Sehajveer Singh (@sehaz)](https://github.com/SehajveerSingh2005).
+> While the original Bloom focuses on replacing the Windows taskbar with a fluid dock and dynamic island, **Bloomy Sunday** extends the desktop experience into a comprehensive Linux-rice inspired aesthetic (Caelestia & Camellia shell), featuring a unified solid topbar, dock start launcher, virtual desktop switching, drop shelf, and notification center.
 
 ---
 
-## The Island
+## ✨ What Makes Bloomy Sunday Different?
 
-<!-- SHOWCASE: GIF or short clip — Island expanding, cycling through modes (3-5s) -->
-<!-- ![Island Demo](your-island-gif-url) -->
+Bloomy Sunday builds upon the fluid physics foundation of Bloom v3.10 while introducing exclusive enhancements and redesigns:
+
+- 🏛️ **Unified Solid Topbar**: Zero-seam popovers, strict centering, reversed control layout, and dedicated `Win+A` quick trigger.
+- 🌌 **Caelestia & Camellia Shell Aesthetics**: Seamless desktop rice with customizable screen corners, screen border insets, and cohesive panel styling.
+- 🗂️ **Virtual Desktop Integration**: Live monitoring and seamless switching across Windows virtual desktops.
+- 🚀 **Integrated Dock Start Launcher**: Quick application search and launcher right from your dock.
+- 📥 **Notch Shelf & Notification Center**: An expanding island with drag-and-drop file shelf storage and centralized notification feed.
+- 🔋 **Dock Battery & Tray App Viewer**: Built-in battery indicators and instant access to system tray icons directly within the dock.
+- 🎚️ **Edge Scroll Controls**: Adjust system volume and brightness by scrolling along screen edges without opening menus.
+- ⚡ **Low Overhead Performance**: Highly optimized Rust backend with event-driven sleeps, throttled thumbnail refreshing, and zero background audio visualizer wakeups when idle.
+
+---
+
+## 🪟 Core Highlights
+
+### The Island & Notification Center
 
 <p align="center">
-  <img width="430" height="70" alt="Bloom Island" src="https://github.com/user-attachments/assets/0d723558-9df4-4214-b20e-4a1f97eb1f22" />
+  <img width="430" height="70" alt="Bloomy Sunday Island" src="https://github.com/user-attachments/assets/0d723558-9df4-4214-b20e-4a1f97eb1f22" />
 </p>
 
-A notch at the top of your screen that adapts to what you're doing.
+An adaptive island at the top of your screen that expands to match your workflow:
 
-Scroll or swipe to switch modes.
-Watch it transform.
-
-**Music** — album art, track info, playback controls. A visualizer that reacts to five frequency bands with spring physics. It moves when the music plays.
-
-<!-- SHOWCASE: GIF — music mode reacting to a song -->
-<!-- ![Music Visualizer](your-music-gif-url) -->
-
-**Command Center** — WiFi, Bluetooth, Do Not Disturb, volume, brightness. Everything you usually dig through settings for.
-
-<!-- SHOWCASE: GIF — command center toggling controls -->
-<!-- ![Command Center](your-command-center-gif-url) -->
-
-**Status** — Battery, weather. Your desktop, summarized.
-
-**Calendar** — A month view with a Pomodoro timer. Focus without switching apps.
-
-Each transition is spring-loaded.
-Width, height, border-radius, position — all animate independently.
-It feels mechanical. In a good way.
+* **Music Visualizer** — Real-time 5-band spectrum analyzer powered by low-latency WASAPI with spring physics.
+* **Notification Center & Shelf** — Keep clipboard items, dropped files, and notifications organized right at the top.
+* **Command Center** — Immediate toggles for WiFi, Bluetooth, Do Not Disturb, volume, and brightness.
+* **Status & Calendar** — Weather summary, system battery stats, and a Pomodoro timer integrated into the month view.
 
 ---
 
-## The Dock
-
-<!-- SHOWCASE: GIF — dock appearing on hover, drag-reorder, window previews -->
-<!-- ![Dock Demo](your-dock-gif-url) -->
+### The Dock & Launcher
 
 <p align="center">
-  <img width="576" height="102" alt="Bloom Dock" src="https://github.com/user-attachments/assets/96229f0e-1246-4baf-b8ad-3e8f77142a12" />
+  <img width="576" height="102" alt="Bloomy Sunday Dock" src="https://github.com/user-attachments/assets/96229f0e-1246-4baf-b8ad-3e8f77142a12" />
 </p>
 
-A taskbar that actually moves.
+A modernized dock replacing the native Windows taskbar:
 
-Bloom replaces your native Windows taskbar.
-It sits at the bottom of your screen, always there when you need it.
-
-Drag to reorder.
-Hover for window previews.
-Right-click for context menus.
-
-It's not an overlay.
-It _is_ your taskbar.
-
-<!-- SHOWCASE: GIF — dock hover previews in action -->
-<!-- ![Window Previews](your-preview-gif-url) -->
+* **Start Launcher** — Search and launch apps with a single click.
+* **Live Previews** — Hover to inspect window thumbnails with smooth transitions.
+* **System Tray Access** — Bring background tray applications into view cleanly.
+* **Fluid Drag-and-Drop** — Rearrange pinned applications and dock extras naturally.
 
 ---
 
-## Under the Hood
+## ⚙️ Architecture & Under The Hood
 
-<!-- SHOWCASE: Optional — architecture diagram or visual of the 5-window system -->
-<!-- ![Architecture](your-arch-url) -->
-
-A Rust backend that speaks directly to the Windows shell.
-
-Global hooks intercepting keys before Windows sees them.
-WASAPI capturing system audio in real-time.
-COM controlling your media sessions.
-WMI monitoring your hardware.
-
-The whole thing sleeps when you don't need it.
-The audio visualizer pauses when nothing's playing.
-The cursor monitor hides when the dock is gone.
-Thumbnails only refresh on focus.
-
-It's fast because it has to be.
+* **Rust Backend**: Low-level Win32 integration via COM and Windows shell APIs.
+* **Tauri v2 + React 19 + TypeScript**: Hardware-accelerated Webview windows rendered with Mica effect support.
+* **Framer Motion**: Physical spring simulations for all interactive UI transitions.
+* **Smart Sleep Engine**: Background monitors suspend when hidden or inactive, preserving battery and CPU cycles.
 
 ---
 
-<!-- SHOWCASE: Full-width cinematic video or GIF montage -->
-<!-- ![Bloom Montage](your-montage-url) -->
+## 🛡️ Antivirus / Microsoft Defender
+
+Some users may see a Microsoft Defender SmartScreen prompt when installing unsigned community builds.
+
+The base engine and source code are open and safe. If SmartScreen appears, click **More info** &rarr; **Run anyway**. You can also build directly from source for complete transparency.
 
 ---
 
-## 🛡️ Microsoft Defender
+## 🚀 Getting Started
 
-Some users may see a Microsoft Defender warning when installing Bloom.
+### Download Release
 
-The executable was submitted directly to Microsoft for analysis. Microsoft reviewed the file and confirmed that it **does not meet their criteria for malware or potentially unwanted applications**, and **the detection has been removed**.
+Get the latest binary release from the [Releases page](https://github.com/it126sig-hash/bloomy-sunday/releases).
 
-<p align="center">
-  <img width="800" alt="Microsoft Security Intelligence" src="https://github.com/user-attachments/assets/67ddddde-9c68-4338-a0f2-c5645e416514" />
-</p>
+### Building From Source
 
-<details>
-<summary>Still seeing the detection?</summary>
-
-Your system may still have the previous Defender signature cached. Microsoft recommends updating your Defender security intelligence.
-
-Open **Command Prompt as Administrator** and run:
-
-```cmd
-cd "C:\Program Files\Windows Defender"
-MpCmdRun.exe -removedefinitions -dynamicsignatures
-MpCmdRun.exe -SignatureUpdate
-```
-
-</details>
-
-## Get It Running
-
-**Download** the latest build from [Releases](https://github.com/SehajveerSingh2005/bloom/releases/latest).
-
-Or build from source:
+Prerequisites:
+* [Rust](https://rustup.rs/) (stable toolchain)
+* [Bun](https://bun.sh/) (v1.4+)
+* Windows 10/11 build environment (Visual Studio C++ build tools)
 
 ```bash
-git clone https://github.com/SehajveerSingh2005/bloom.git
-cd bloom
+# Clone the repository
+git clone https://github.com/it126sig-hash/bloomy-sunday.git
+cd bloomy-sunday
+
+# Install dependencies
 bun install
+
+# Start development build
 bun run tauri dev
 ```
 
-You'll need [Rust](https://rustup.rs/) and [Bun](https://bun.sh/). That's it.
+To build a production executable:
+
+```bash
+bun run build
+bun tauri build
+```
 
 ---
 
-## Contributing
+## 📜 Credits & License
 
-Bloom is open source.
-Found a bug? Open an issue.
-Have an idea? Open a feature request first — we'll agree on the approach before you write code. See [CONTRIBUTING.md](CONTRIBUTING.md).
-Want to just say it's cool? A star goes a long way.
-
-Licensed under [GPLv3](LICENSE).
-
----
-
-<div align="center">
-
-**Your desktop is waiting.**
-
-</div>
+* **Original Creator**: Bloom was created by [Sehajveer Singh (@sehaz)](https://github.com/SehajveerSingh2005) under [GPLv3](https://github.com/SehajveerSingh2005/bloom). We are grateful for their incredible foundational work!
+* **Fork Maintainer**: [it126sig-hash](https://github.com/it126sig-hash)
+* **License**: Released under the terms of the [GNU General Public License v3.0](LICENSE).

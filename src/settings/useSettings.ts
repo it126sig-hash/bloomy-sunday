@@ -62,6 +62,9 @@ export function useSettings() {
 	const [cornersEnabled, setCornersEnabled] = useState(
 		() => localStorage.getItem("bloom-corners-enabled") === "true"
 	);
+	const [cornerSize, setCornerSize] = useState(
+		() => parseInt(localStorage.getItem("bloom-corner-size") || "26", 10)
+	);
 	const [screenBorderEnabled, setScreenBorderEnabled] = useState(
 		() => localStorage.getItem("bloom-screen-border-enabled") !== "false"
 	);
@@ -211,6 +214,7 @@ export function useSettings() {
 			apply(getVal("bloom-media-ambience-enabled"), setMediaAmbienceEnabled, readBool);
 			apply(getVal("bloom-media-compact-glow-enabled"), setMediaCompactGlowEnabled, readBool);
 			apply(getVal("bloom-corners-enabled"), setCornersEnabled, readBool);
+			apply(getVal("bloom-corner-size"), setCornerSize, (v) => parseInt(v, 10) || 26);
 			apply(getVal("bloom-screen-border-enabled"), setScreenBorderEnabled, readBool);
 			apply(getVal("bloom-screen-border-width"), setScreenBorderWidth, parseFloat);
 			apply(getVal("bloom-screen-border-color"), setScreenBorderColor, (v) => v);
@@ -376,6 +380,7 @@ export function useSettings() {
 		"bloom-media-compact-glow-enabled": setMediaCompactGlowEnabled,
 		"bloom-media-layout": setMediaLayout,
 		"bloom-corners-enabled": setCornersEnabled,
+		"bloom-corner-size": (v) => setCornerSize(parseInt(String(v), 10) || 26),
 		"bloom-screen-border-enabled": setScreenBorderEnabled,
 		"bloom-screen-border-width": setScreenBorderWidth,
 		"bloom-screen-border-color": setScreenBorderColor,
@@ -613,6 +618,11 @@ export function useSettings() {
 		const next = !cornersEnabled;
 		setCornersEnabled(next);
 		saveSetting("bloom-corners-enabled", String(next));
+	};
+
+	const handleCornerSizeChange = (val: number) => {
+		setCornerSize(val);
+		saveSetting("bloom-corner-size", String(val));
 	};
 
 	const toggleScreenBorder = () => {
@@ -871,9 +881,9 @@ export function useSettings() {
 		try {
 			const { ask } = await import("@tauri-apps/plugin-dialog");
 			const confirmed = await ask(
-				"All settings return to their defaults and Bloom restarts. Pinned apps and custom icons are kept.",
+				"All settings return to their defaults and Bloomy Sunday restarts. Pinned apps and custom icons are kept.",
 				{
-					title: "Reset Bloom to Defaults",
+					title: "Reset Bloomy Sunday to Defaults",
 					kind: "warning",
 					okLabel: "Reset and Restart",
 					cancelLabel: "Cancel"
@@ -955,6 +965,8 @@ export function useSettings() {
 		handleScaleChange,
 		cornersEnabled,
 		toggleCorners,
+		cornerSize,
+		handleCornerSizeChange,
 		screenBorderEnabled,
 		toggleScreenBorder,
 		screenBorderWidth,

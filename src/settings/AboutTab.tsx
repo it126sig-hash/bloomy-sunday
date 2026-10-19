@@ -37,7 +37,7 @@ export function AboutTab({
 			case "available":
 				return `Update Available (v${updateVersion})`;
 			case "uptodate":
-				return "Bloom is up to date";
+				return "Bloomy Sunday is up to date";
 			case "downloading":
 				return "Downloading Update...";
 			case "installing":
@@ -71,18 +71,26 @@ export function AboutTab({
 	return (
 		<div className="about-tab-container">
 			<div className="about-header">
-				<img src="/bloom.png" className="about-logo" alt="Bloom Logo" draggable={false} />
-				<h1 className="about-title">Bloom</h1>
-				<p className="about-version">Version {appVersion}</p>
+				<img src="/bloom.png" className="about-logo" alt="Bloomy Sunday Logo" draggable={false} />
+				<h1 className="about-title">Bloomy Sunday</h1>
+				<p className="about-version">v{appVersion} • Fork of Bloom v3.10</p>
 				<p className="about-credit">
-					Made with <span className="about-heart">❤️</span> by{" "}
+					Forked from{" "}
 					<button
 						className="about-author"
-						onClick={() => openUrl("https://github.com/SehajveerSingh2005")}
-						title="sehaz on GitHub"
+						onClick={() => openUrl("https://github.com/SehajveerSingh2005/bloom")}
+						title="Original Bloom by sehaz"
+					>
+						<span>Bloom</span>
+					</button>
+					{" "}by sehaz • Maintained by{" "}
+					<button
+						className="about-author"
+						onClick={() => openUrl("https://github.com/it126sig-hash/bloomy-sunday")}
+						title="Bloomy Sunday on GitHub"
 					>
 						<GithubIcon size={12} />
-						<span>sehaz</span>
+						<span>it126sig-hash</span>
 					</button>
 				</p>
 			</div>

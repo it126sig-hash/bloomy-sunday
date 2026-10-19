@@ -832,9 +832,20 @@ body {
 	background: var(--c-frame-bg);
 	backdrop-filter: blur(28px);
 	-webkit-backdrop-filter: blur(28px);
-	border-right: 1px solid var(--c-border);
 	box-sizing: border-box;
 	transition: background-color 0.4s var(--c-ease);
+}
+
+.caelestia-sidebar::after {
+	content: "";
+	position: absolute;
+	top: var(--c-corner-size, 0px);
+	bottom: var(--c-corner-size, 0px);
+	right: 0;
+	width: 1px;
+	background: var(--c-border);
+	pointer-events: none;
+	transition: top 0.2s ease, bottom 0.2s ease;
 }
 
 .sidebar-group {

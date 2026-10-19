@@ -101,7 +101,8 @@ Edit `settings.json` with any text editor while Bloom is running. Changes are ap
 | `bloom-theme-opacity`    | float string                                     | `"0.80"`    | Background opacity (0.1 to 1.0).                                                                                                                            |
 | `bloom-theme-saturation` | float string                                     | `"0.50"`    | Color saturation for custom/adaptive themes (0.0 to 1.0).                                                                                                   |
 | `bloom-theme-brightness` | float string                                     | `"0.15"`    | Background brightness for custom/adaptive themes (0.0 to 1.0).                                                                                              |
-| `bloom-corners-enabled`  | `"true"` / `"false"`                             | `"false"`   | Render rounded screen corner overlays on top edges.                                                                                                         |
+| `bloom-corners-enabled`  | `"true"` / `"false"`                             | `"false"`   | Render rounded screen corner overlays.                                                                                                                      |
+| `bloom-corner-size`      | integer string                                   | `"26"`      | Screen corner roundness / size in pixels (12 to 48).                                                                                                        |
 
 ### Status Widgets
 
