@@ -387,6 +387,16 @@ const RollDigit = memo(function RollDigit({
 	);
 });
 
+export interface MediaSessionItem {
+	id: string;
+	app_id: string;
+	app_name: string;
+	title: string;
+	artist: string;
+	is_playing: boolean;
+	is_selected: boolean;
+}
+
 interface MediaInfo {
 	title: string;
 	artist: string;
@@ -397,6 +407,9 @@ interface MediaInfo {
 	duration_ms?: number;
 	seek_enabled?: boolean;
 	position_updated_at?: number;
+	source_id?: string;
+	source_name?: string;
+	available_sources?: MediaSessionItem[];
 }
 
 interface WifiStatus {
@@ -520,30 +533,6 @@ function App() {
 	const powerPulseTimeoutRef = useRef<any>(null);
 	const lowBatteryPulseShownRef = useRef<boolean>(false);
 
-	// Notification System for Caelestia Notch
-	const [notifications, setNotifications] = useState<SystemNotification[]>([]);
-	const [activeNotification, setActiveNotification] = useState<SystemNotification | null>(null);
-	const activeNotifTimerRef = useRef<any>(null);
-
-	const addNotification = useCallback(
-		(type: SystemNotification["type"], title: string, message: string) => {
-			const notif: SystemNotification = {
-				id: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
-				type,
-				title,
-				message,
-				timestamp: Date.now()
-			};
-			setNotifications((prev) => [notif, ...prev].slice(0, 50));
-			setActiveNotification(notif);
-			if (activeNotifTimerRef.current) clearTimeout(activeNotifTimerRef.current);
-			activeNotifTimerRef.current = setTimeout(() => {
-				setActiveNotification(null);
-			}, 4500);
-		},
-		[]
-	);
-
 	const [eventPeek, setEventPeek] = useState(false);
 	const eventPeekTimeoutRef = useRef<any>(null);
 	const updatePulseTimerRef = useRef<any>(null);
@@ -558,6 +547,29 @@ function App() {
 		if (raw === "auto-hide") return "smart";
 		return raw;
 	});
+
+	// Notification System for Caelestia Notch
+	const [activeNotification, setActiveNotification] = useState<SystemNotification | null>(null);
+	const activeNotifTimerRef = useRef<any>(null);
+
+	const addNotification = useCallback(
+		(type: SystemNotification["type"], title: string, message: string) => {
+			const notif: SystemNotification = {
+				id: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+				type,
+				title,
+				message,
+				timestamp: Date.now()
+			};
+			setActiveNotification(notif);
+			if (notchMode === "peek") triggerEventPeek(5000);
+			if (activeNotifTimerRef.current) clearTimeout(activeNotifTimerRef.current);
+			activeNotifTimerRef.current = setTimeout(() => {
+				setActiveNotification(null);
+			}, 4500);
+		},
+		[notchMode, triggerEventPeek]
+	);
 
 	useEffect(() => {
 		if (isReady && prevChargingRef.current !== null && prevChargingRef.current !== isCharging) {
@@ -671,6 +683,11 @@ function App() {
 			updatePulseTimerRef.current = setTimeout(() => {
 				setShowUpdatePulse(false);
 			}, 6000);
+			addNotification(
+				"update",
+				"Update Available",
+				event.payload.version ? `Version ${event.payload.version} is ready` : "A new version of Bloom is available"
+			);
 		}).then((fn) => {
 			if (disposed) fn();
 			else unlisten = fn;
@@ -689,7 +706,7 @@ function App() {
 			unlisten?.();
 			if (updatePulseTimerRef.current) clearTimeout(updatePulseTimerRef.current);
 		};
-	}, [windowLabel, notchMode, triggerEventPeek]);
+	}, [windowLabel, notchMode, triggerEventPeek, addNotification]);
 
 	// Remote announcement shown as a persistent notch card until dismissed.
 	const {
@@ -736,6 +753,8 @@ function App() {
 	const isAnyInteraction = isHovered || isNotchHovered || isEdgeHovered;
 	const isHidden =
 		!startupAnimating &&
+		!isOpen &&
+		!activeNotification &&
 		((notchMode === "smart" && isOverlapped && interactionState === "none") ||
 			(notchMode === "peek" && interactionState === "none" && !eventPeek));
 
@@ -782,8 +801,8 @@ function App() {
 						}
 					}).catch(() => {});
 				} else {
-					const handleWidth = 360;
-					const handleHeight = 36;
+					const handleWidth = activeNotification ? 460 : 360;
+					const handleHeight = activeNotification ? 44 : 36;
 					const x = Math.round(((window.innerWidth || 1920) - handleWidth) / 2);
 					invoke("update_notch_rect", {
 						rect: {
@@ -949,9 +968,6 @@ function App() {
 	const [settingsCompactGlowEnabled, setSettingsCompactGlowEnabled] = useState(
 		() => localStorage.getItem("bloom-media-compact-glow-enabled") !== "false"
 	);
-	const [settingsCornersEnabled, setSettingsCornersEnabled] = useState(
-		() => localStorage.getItem("bloom-corners-enabled") !== "false"
-	);
 	const [mediaLayout, setMediaLayout] = useState<"classic" | "compact">(
 		() => (localStorage.getItem("bloom-media-layout") as "classic" | "compact") || "classic"
 	);
@@ -1002,7 +1018,6 @@ function App() {
 				setSettingsCompactGlowEnabled(
 					getVal("bloom-media-compact-glow-enabled", "true") !== "false"
 				);
-				setSettingsCornersEnabled(getVal("bloom-corners-enabled", "true") !== "false");
 				setTimeFormat24h(getVal("bloom-time-format-24h") === "true");
 
 				const thresholdStr = getVal("bloom-low-battery-threshold", "20");
@@ -1120,7 +1135,6 @@ function App() {
 			"bloom-media-ambience-enabled": setSettingsAmbienceEnabled,
 			"bloom-media-compact-glow-enabled": setSettingsCompactGlowEnabled,
 			"bloom-media-layout": setMediaLayout,
-			"bloom-corners-enabled": setSettingsCornersEnabled,
 			"bloom-scale": setScale,
 			"bloom-low-battery-threshold": setLowBatteryThreshold,
 			"bloom-dock-enabled": setDockEnabled,
@@ -2312,6 +2326,8 @@ function App() {
 					prev.artist === info.artist &&
 					prev.is_playing === info.is_playing &&
 					prev.has_media === info.has_media &&
+					prev.source_id === info.source_id &&
+					prev.available_sources?.length === info.available_sources?.length &&
 					!artChanged &&
 					prev.position_ms === info.position_ms &&
 					prev.duration_ms === info.duration_ms
@@ -2716,25 +2732,6 @@ function App() {
 
 	return (
 		<div className="screen" style={{ overflow: "hidden" }}>
-			{/* Screen Corners (Top) */}
-			<AnimatePresence>
-				{isVisible && settingsCornersEnabled && (
-					<>
-						<motion.div
-							className="screen-corner top-left"
-							initial={{ opacity: 0 }}
-							animate={{ opacity: 1, filter: "blur(0px)" }}
-							exit={{ opacity: 0, filter: "blur(10px)" }}
-						/>
-						<motion.div
-							className="screen-corner top-right"
-							initial={{ opacity: 0 }}
-							animate={{ opacity: 1, filter: "blur(0px)" }}
-							exit={{ opacity: 0, filter: "blur(10px)" }}
-						/>
-					</>
-				)}
-			</AnimatePresence>
 
 			{/* Caelestia Shell Top Notch */}
 			<CaelestiaTopPanel
@@ -2769,12 +2766,12 @@ function App() {
 				onPointerDownShelf={handleShelfPointerDown}
 				onPointerMoveShelf={handleShelfPointerMove}
 				isDragHovering={isDragHovering}
-				notifications={notifications}
 				activeNotification={activeNotification}
-				onClearNotifications={() => setNotifications([])}
-				onRemoveNotification={(id) =>
-					setNotifications((prev) => prev.filter((n) => n.id !== id))
-				}
+				onDismissActiveNotification={() => {
+					setActiveNotification(null);
+					if (activeNotifTimerRef.current) clearTimeout(activeNotifTimerRef.current);
+				}}
+				isHidden={isHidden}
 			/>
 
 			<div

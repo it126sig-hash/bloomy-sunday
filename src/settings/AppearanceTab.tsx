@@ -1,4 +1,4 @@
-import { Palette, Droplet, Contrast, Droplets, Sun, Square, Maximize2, Frame } from "lucide-react";
+import { Palette, Droplet, Contrast, Droplets, Sun, Square, Maximize2, Frame, Type } from "lucide-react";
 import { SettingRow } from "./SettingRow";
 
 interface AppearanceTabProps {
@@ -6,6 +6,8 @@ interface AppearanceTabProps {
 	handleThemeModeChange: (mode: string) => void;
 	themeColor: string;
 	handleThemeColorChange: (color: string) => void;
+	themeTextColor: string;
+	handleThemeTextColorChange: (color: string) => void;
 	themeOpacity: number;
 	handleOpacityChange: (val: number) => void;
 	themeSaturation: number;
@@ -35,6 +37,8 @@ export function AppearanceTab({
 	handleThemeModeChange,
 	themeColor,
 	handleThemeColorChange,
+	themeTextColor,
+	handleThemeTextColorChange,
 	themeOpacity,
 	handleOpacityChange,
 	themeSaturation,
@@ -79,21 +83,39 @@ export function AppearanceTab({
 				</SettingRow>
 
 				{showCustomColor && (
-					<SettingRow
-						icon={Droplet}
-						label="Custom Theme Color"
-						desc="Choose layout background color"
-					>
-						<div className="color-picker-row">
-							<input
-								type="color"
-								value={themeColor}
-								onChange={(e) => handleThemeColorChange(e.target.value)}
-								className="color-picker-input"
-							/>
-							<span className="color-picker-label">{themeColor.toUpperCase()}</span>
-						</div>
-					</SettingRow>
+					<>
+						<SettingRow
+							icon={Droplet}
+							label="Background Color"
+							desc="Choose background color for dock, notch & overlays"
+						>
+							<div className="color-picker-row">
+								<input
+									type="color"
+									value={themeColor}
+									onChange={(e) => handleThemeColorChange(e.target.value)}
+									className="color-picker-input"
+								/>
+								<span className="color-picker-label">{themeColor.toUpperCase()}</span>
+							</div>
+						</SettingRow>
+
+						<SettingRow
+							icon={Type}
+							label="Text Color"
+							desc="Choose text & icon color for dock, notch & overlays"
+						>
+							<div className="color-picker-row">
+								<input
+									type="color"
+									value={themeTextColor}
+									onChange={(e) => handleThemeTextColorChange(e.target.value)}
+									className="color-picker-input"
+								/>
+								<span className="color-picker-label">{themeTextColor.toUpperCase()}</span>
+							</div>
+						</SettingRow>
+					</>
 				)}
 
 				<SettingRow

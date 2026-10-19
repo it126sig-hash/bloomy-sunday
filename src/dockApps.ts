@@ -78,3 +78,56 @@ export function mergeTrayApps(windows: AppInfo[], tray: TrayApp[]): AppInfo[] {
 	}
 	return result;
 }
+
+const fileOf = (p: string) =>
+	(p.split("/").pop()?.split("\\").pop()?.toLowerCase() || "").replace(/\.lnk$/, "");
+
+export function checkAppFocused(app: AppInfo, activeAppName: string): boolean {
+	if (!app.is_running) return false;
+	if (
+		!activeAppName ||
+		activeAppName === "Desktop" ||
+		activeAppName === "Program Manager" ||
+		activeAppName.toLowerCase() === "bloom" ||
+		activeAppName.toLowerCase() === "bloom dock"
+	) {
+		return false;
+	}
+
+	const fg = activeAppName.trim().toLowerCase();
+	const name = app.name.trim().toLowerCase();
+
+	// 1. Direct name match
+	if (name === fg) return true;
+
+	// 2. Window title match in all_hwnds
+	if (app.all_hwnds && app.all_hwnds.length > 0) {
+		for (const [_, title] of app.all_hwnds) {
+			const t = title.trim().toLowerCase();
+			if (t === fg || t.includes(fg) || fg.includes(t)) {
+				return true;
+			}
+		}
+	}
+
+	// 3. Executable match
+	if (app.executable) {
+		const exeStem = app.executable.toLowerCase().replace(/\.exe$/, "");
+		if (exeStem === fg || fg.includes(exeStem) || exeStem.includes(fg)) {
+			return true;
+		}
+	}
+
+	// 4. Filename of app path
+	const pathStem = fileOf(app.path).toLowerCase();
+	if (pathStem && (pathStem === fg || fg.includes(pathStem))) {
+		return true;
+	}
+
+	// 5. Containment
+	if (name.length >= 3 && (fg.includes(name) || name.includes(fg))) {
+		return true;
+	}
+
+	return false;
+}

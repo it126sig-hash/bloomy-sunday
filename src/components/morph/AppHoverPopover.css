@@ -1,0 +1,116 @@
+@property --ear {
+	syntax: "<length>";
+	inherits: true;
+	initial-value: 0px;
+}
+
+.app-pop {
+	--morph: 0.5s cubic-bezier(0.32, 0.72, 0, 1);
+	--surface: var(--c-frame-bg, #1a1920);
+	--pop-w: 260px;
+	--dock-w: calc(var(--c-sidebar-w, 48px) - 1px);
+	--ear: 0px;
+
+	position: fixed;
+	left: var(--dock-w);
+	top: 0;                 /* top managed by Web Animations API */
+	z-index: 60;
+
+	display: grid;
+	grid-template-rows: 0fr;
+	width: 0;
+	min-height: 32px;       /* = CLOSED_H in hook */
+
+	background: var(--surface);
+	backdrop-filter: blur(28px);
+	-webkit-backdrop-filter: blur(28px);
+	border: 1px solid var(--c-border, rgba(255, 255, 255, 0.08));
+	border-left: 0;
+	border-radius: 0 22px 22px 0;
+	box-shadow:
+		0 20px 50px -10px rgba(0, 0, 0, 0.55),
+		0 8px 20px -6px rgba(0, 0, 0, 0.35);
+
+	opacity: 0;
+	pointer-events: none;
+	transition:
+		width var(--morph),
+		min-height var(--morph),
+		grid-template-rows var(--morph),
+		--ear var(--morph),
+		opacity 0.15s ease 0.3s; /* closing: fade late after morphing */
+}
+
+.app-pop[data-open="true"] {
+	--ear: 20px;
+	width: var(--pop-w);
+	min-height: 0;
+	grid-template-rows: 1fr;
+	opacity: 1;
+	pointer-events: auto;
+	transition:
+		width var(--morph),
+		min-height var(--morph),
+		grid-template-rows var(--morph),
+		--ear var(--morph),
+		opacity 0.12s ease 0s;   /* opening: visible immediately */
+}
+
+.app-pop__clip {
+	min-height: 0;           /* REQUIRED for 0fr grid */
+	overflow: hidden;
+	border-radius: inherit;
+}
+
+.app-pop__inner {
+	width: calc(var(--pop-w) - 1px); /* lock content width to prevent reflow */
+	padding: 12px;
+	box-sizing: border-box;
+	opacity: 0;
+	transition: opacity 0.12s ease;
+}
+
+.app-pop[data-open="true"] .app-pop__inner {
+	opacity: 1;
+	transition: opacity 0.25s ease 0.12s;
+}
+
+/* Ears: attach popover smoothly to sidebar */
+.app-pop__ear {
+	position: absolute;
+	left: 0;
+	width: var(--ear);
+	height: var(--ear);
+	pointer-events: none;
+	transition:
+		width var(--morph),
+		height var(--morph),
+		top var(--morph),
+		bottom var(--morph);
+}
+
+.app-pop__ear--top {
+	top: calc(-1 * var(--ear));
+	background: radial-gradient(
+		circle at 100% 0%,
+		transparent var(--ear),
+		var(--surface) calc(var(--ear) + 0.5px)
+	);
+}
+
+.app-pop__ear--bottom {
+	bottom: calc(-1 * var(--ear));
+	background: radial-gradient(
+		circle at 100% 100%,
+		transparent var(--ear),
+		var(--surface) calc(var(--ear) + 0.5px)
+	);
+}
+
+@media (prefers-reduced-motion: reduce) {
+	.app-pop,
+	.app-pop__inner {
+		transition-duration: 0.01s !important;
+		transition-delay: 0s !important;
+	}
+}

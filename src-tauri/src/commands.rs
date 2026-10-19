@@ -462,7 +462,7 @@ pub async fn change_dock_mode(app: AppHandle, mode: String) {
 }
 
 #[tauri::command]
-pub async fn change_notch_mode(app: AppHandle, mode: String) {
+pub async fn change_notch_mode(app: AppHandle, _mode: String) {
     if let Some(main_win) = app.get_webview_window("main") {
         let _ = main_win.show();
         crate::services::apply_main_appbar_mode(&app, false);
@@ -1028,6 +1028,74 @@ pub async fn focus_app_windows(hwnds: Vec<isize>) {
             let _ = ShowWindow(hwnd, SW_RESTORE);
         }
         let _ = SetForegroundWindow(hwnd);
+    })
+    .await
+    .unwrap_or_default();
+}
+
+#[tauri::command]
+pub async fn peek_window(app: AppHandle, hwnd: isize) {
+    let dock_isize = app
+        .get_webview_window("dock")
+        .and_then(|window| window.hwnd().ok())
+        .map(|h| h.0 as isize)
+        .unwrap_or(0);
+
+    tauri::async_runtime::spawn_blocking(move || unsafe {
+        use windows::Win32::Foundation::HWND;
+        use windows::Win32::System::LibraryLoader::{GetProcAddress, LoadLibraryW};
+        use windows::core::{w, PCSTR, BOOL, HRESULT};
+
+        let dock_hwnd = HWND(dock_isize as *mut _);
+        let target_hwnd = HWND(hwnd as *mut _);
+        if !windows::Win32::UI::WindowsAndMessaging::IsWindow(Some(target_hwnd)).as_bool() {
+            return;
+        }
+
+        let Ok(hmod) = LoadLibraryW(w!("dwmapi.dll")) else {
+            return;
+        };
+
+        type FnDwmpActivateLivePreview = unsafe extern "system" fn(
+            peek_on: BOOL,
+            h_peek_window: HWND,
+            h_topmost_window: HWND,
+            peek_type: u32,
+            extra_param: usize,
+        ) -> HRESULT;
+
+        if let Some(proc) = GetProcAddress(hmod, PCSTR(113 as *const u8)) {
+            let func: FnDwmpActivateLivePreview = std::mem::transmute(proc);
+            let _ = func(BOOL::from(true), target_hwnd, dock_hwnd, 1, 0);
+        }
+    })
+    .await
+    .unwrap_or_default();
+}
+
+#[tauri::command]
+pub async fn unpeek_window() {
+    tauri::async_runtime::spawn_blocking(move || unsafe {
+        use windows::Win32::Foundation::HWND;
+        use windows::Win32::System::LibraryLoader::{GetProcAddress, LoadLibraryW};
+        use windows::core::{w, PCSTR, BOOL, HRESULT};
+
+        let Ok(hmod) = LoadLibraryW(w!("dwmapi.dll")) else {
+            return;
+        };
+
+        type FnDwmpActivateLivePreview = unsafe extern "system" fn(
+            peek_on: BOOL,
+            h_peek_window: HWND,
+            h_topmost_window: HWND,
+            peek_type: u32,
+            extra_param: usize,
+        ) -> HRESULT;
+
+        if let Some(proc) = GetProcAddress(hmod, PCSTR(113 as *const u8)) {
+            let func: FnDwmpActivateLivePreview = std::mem::transmute(proc);
+            let _ = func(BOOL::from(false), HWND(std::ptr::null_mut()), HWND(std::ptr::null_mut()), 1, 0);
+        }
     })
     .await
     .unwrap_or_default();
@@ -2477,6 +2545,14 @@ pub fn media_seek(position_ms: f64) {
     if let Some(sender) = COMMAND_SENDER.get() {
         let _ = sender.send(crate::types::SystemCommand::MediaSeek(position_ms as i64));
     }
+}
+
+#[tauri::command]
+pub fn select_media_source(source_id: String) {
+    if let Ok(mut lock) = crate::state::SELECTED_MEDIA_SOURCE_ID.lock() {
+        *lock = if source_id.is_empty() { None } else { Some(source_id) };
+    }
+    crate::state::FORCE_MEDIA_UPDATE.store(true, std::sync::atomic::Ordering::Relaxed);
 }
 
 #[tauri::command]

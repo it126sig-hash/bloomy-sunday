@@ -934,6 +934,82 @@ pub fn setup_audio_visualization(app_handle: AppHandle) {
     });
 }
 
+pub fn clean_media_app_name(app_id: &str) -> String {
+    let lower = app_id.to_lowercase();
+    if lower.contains("spotify") {
+        "Spotify".to_string()
+    } else if lower.contains("chrome") {
+        "Google Chrome".to_string()
+    } else if lower.contains("msedge") || lower.contains("edge") {
+        "Microsoft Edge".to_string()
+    } else if lower.contains("firefox") {
+        "Firefox".to_string()
+    } else if lower.contains("brave") {
+        "Brave".to_string()
+    } else if lower.contains("opera") {
+        "Opera".to_string()
+    } else if lower.contains("vlc") {
+        "VLC Media Player".to_string()
+    } else if lower.contains("itunes") {
+        "iTunes".to_string()
+    } else if lower.contains("applemusic") {
+        "Apple Music".to_string()
+    } else if lower.contains("tidal") {
+        "Tidal".to_string()
+    } else if lower.contains("foobar") {
+        "Foobar2000".to_string()
+    } else if lower.contains("aimp") {
+        "AIMP".to_string()
+    } else if lower.contains("deezer") {
+        "Deezer".to_string()
+    } else {
+        let stem = app_id.split('\\').next_back().unwrap_or(app_id);
+        let stem = stem.split('!').next_back().unwrap_or(stem);
+        let stem = stem.strip_suffix(".exe").unwrap_or(stem);
+        if stem.is_empty() {
+            "Media App".to_string()
+        } else {
+            let mut chars = stem.chars();
+            match chars.next() {
+                None => "Media App".to_string(),
+                Some(first) => first.to_uppercase().collect::<String>() + chars.as_str(),
+            }
+        }
+    }
+}
+
+unsafe fn get_active_media_session(
+    mgr: &windows::Media::Control::GlobalSystemMediaTransportControlsSessionManager,
+) -> Option<windows::Media::Control::GlobalSystemMediaTransportControlsSession> {
+    if let Ok(sessions) = mgr.GetSessions() {
+        if let Ok(guard) = crate::state::SELECTED_MEDIA_SOURCE_ID.lock() {
+            if let Some(ref target_id) = *guard {
+                for i in 0..sessions.Size().unwrap_or(0) {
+                    if let Ok(session) = sessions.GetAt(i) {
+                        let app_id = session.SourceAppUserModelId().unwrap_or_default().to_string();
+                        let title = session
+                            .TryGetMediaPropertiesAsync()
+                            .ok()
+                            .and_then(|op| op.join().ok())
+                            .and_then(|p| p.Title().ok())
+                            .unwrap_or_default()
+                            .to_string();
+                        let session_id = if !title.is_empty() {
+                            format!("{}|{}", app_id, title)
+                        } else {
+                            app_id.clone()
+                        };
+                        if session_id == *target_id || app_id == *target_id {
+                            return Some(session);
+                        }
+                    }
+                }
+            }
+        }
+    }
+    mgr.GetCurrentSession().ok()
+}
+
 pub fn setup_system_worker(app_handle: AppHandle) -> Sender<SystemCommand> {
     let (tx, rx) = channel::<SystemCommand>();
     let handle_system = app_handle.clone();
@@ -989,6 +1065,9 @@ pub fn setup_system_worker(app_handle: AppHandle) -> Sender<SystemCommand> {
                 Option<String>,
                 i64,
                 i64,
+                Option<String>,
+                usize,
+                bool,
             )> = None;
             let mut last_volume: f32 = -1.0;
             let mut last_muted: bool = false;
@@ -1053,28 +1132,28 @@ pub fn setup_system_worker(app_handle: AppHandle) -> Sender<SystemCommand> {
                         (SystemCommand::SetVolume(_), None) => {}
                         (SystemCommand::MediaPlayPause, _) => {
                             if let Some(ref mgr) = manager {
-                                if let Ok(session) = mgr.GetCurrentSession() {
+                                if let Some(session) = get_active_media_session(mgr) {
                                     let _ = session.TryTogglePlayPauseAsync();
                                 }
                             }
                         }
                         (SystemCommand::MediaNext, _) => {
                             if let Some(ref mgr) = manager {
-                                if let Ok(session) = mgr.GetCurrentSession() {
+                                if let Some(session) = get_active_media_session(mgr) {
                                     let _ = session.TrySkipNextAsync();
                                 }
                             }
                         }
                         (SystemCommand::MediaPrevious, _) => {
                             if let Some(ref mgr) = manager {
-                                if let Ok(session) = mgr.GetCurrentSession() {
+                                if let Some(session) = get_active_media_session(mgr) {
                                     let _ = session.TrySkipPreviousAsync();
                                 }
                             }
                         }
                         (SystemCommand::MediaSeek(position_ms), _) => {
                             if let Some(ref mgr) = manager {
-                                if let Ok(session) = mgr.GetCurrentSession() {
+                                if let Some(session) = get_active_media_session(mgr) {
                                     let ticks = position_ms * 10_000;
                                     let _ = session.TryChangePlaybackPositionAsync(ticks);
                                 }
@@ -1112,26 +1191,45 @@ pub fn setup_system_worker(app_handle: AppHandle) -> Sender<SystemCommand> {
                         }
                     }
                 }
-                if last_processed_media.elapsed().as_millis() >= 2000 {
+                if last_processed_media.elapsed().as_millis() >= 2000
+                    || crate::state::FORCE_MEDIA_UPDATE.swap(false, Ordering::Relaxed)
+                {
                     last_processed_media = std::time::Instant::now();
-                    let mut best_info: Option<MediaInfo> = None;
+                    struct Candidate {
+                        session_id: String,
+                        app_id: String,
+                        app_name: String,
+                        title: String,
+                        artist: String,
+                        is_playing: bool,
+                        info: MediaInfo,
+                    }
+                    let mut candidates: Vec<Candidate> = Vec::new();
+
                     if let Some(ref mgr) = manager {
                         if let Ok(sessions) = mgr.GetSessions() {
                             for i in 0..sessions.Size().unwrap_or(0) {
                                 if let Ok(session) = sessions.GetAt(i) {
+                                    let app_id = session.SourceAppUserModelId().unwrap_or_default().to_string();
                                     let is_playing = session
-										.GetPlaybackInfo()
-										.ok()
-										.and_then(|p| p.PlaybackStatus().ok())
-										== Some(GlobalSystemMediaTransportControlsSessionPlaybackStatus::Playing);
+                                        .GetPlaybackInfo()
+                                        .ok()
+                                        .and_then(|p| p.PlaybackStatus().ok())
+                                        == Some(GlobalSystemMediaTransportControlsSessionPlaybackStatus::Playing);
                                     if let Ok(props) = session
                                         .TryGetMediaPropertiesAsync()
                                         .and_then(|op| op.join())
                                     {
                                         let title = props.Title().unwrap_or_default().to_string();
-                                        if !title.is_empty() {
+                                        if !title.is_empty() || !app_id.is_empty() {
                                             let artist =
                                                 props.Artist().unwrap_or_default().to_string();
+                                            let app_name = clean_media_app_name(&app_id);
+                                            let session_id = if !title.is_empty() {
+                                                format!("{}|{}", app_id, title)
+                                            } else {
+                                                app_id.clone()
+                                            };
                                             let mut artwork = None;
                                             let mut got_art_from_cache = false;
                                             if let Some((
@@ -1140,6 +1238,9 @@ pub fn setup_system_worker(app_handle: AppHandle) -> Sender<SystemCommand> {
                                                 _,
                                                 _,
                                                 ref last_art,
+                                                _,
+                                                _,
+                                                _,
                                                 _,
                                                 _,
                                             )) = last_emitted_info
@@ -1218,11 +1319,8 @@ pub fn setup_system_worker(app_handle: AppHandle) -> Sender<SystemCommand> {
                                                             .map(|t| t.Duration / 10_000)
                                                             .unwrap_or(0);
                                                         let dur = (end - start).max(0);
-                                                        // If duration is 0 but position > 0, some players don't report start/end
-                                                        // but still track position — use position as fallback duration indicator
                                                         let effective_dur =
                                                             if dur > 0 { dur } else { 0 };
-                                                        // Check if seeking is supported
                                                         let seek = session
                                                             .GetPlaybackInfo()
                                                             .ok()
@@ -1243,8 +1341,8 @@ pub fn setup_system_worker(app_handle: AppHandle) -> Sender<SystemCommand> {
                                                 .map(|d| d.as_millis() as u64)
                                                 .unwrap_or(0);
                                             let info = MediaInfo {
-                                                title,
-                                                artist,
+                                                title: title.clone(),
+                                                artist: artist.clone(),
                                                 is_playing,
                                                 has_media: true,
                                                 artwork,
@@ -1252,39 +1350,110 @@ pub fn setup_system_worker(app_handle: AppHandle) -> Sender<SystemCommand> {
                                                 duration_ms,
                                                 seek_enabled,
                                                 position_updated_at: now_ms,
+                                                source_id: Some(session_id.clone()),
+                                                source_name: Some(app_name.clone()),
+                                                available_sources: Vec::new(),
                                             };
-                                            if is_playing {
-                                                best_info = Some(info);
-                                                break;
-                                            } else if best_info.is_none() {
-                                                best_info = Some(info);
-                                            }
+                                            candidates.push(Candidate {
+                                                session_id,
+                                                app_id,
+                                                app_name,
+                                                title,
+                                                artist,
+                                                is_playing,
+                                                info,
+                                            });
                                         }
                                     }
                                 }
                             }
                         }
                     }
-                    let current = best_info.unwrap_or(MediaInfo {
-                        title: "".into(),
-                        artist: "".into(),
-                        is_playing: false,
-                        has_media: false,
-                        artwork: None,
-                        position_ms: 0,
-                        duration_ms: 0,
-                        seek_enabled: false,
-                        position_updated_at: 0,
-                    });
+
+                    let selected_target = crate::state::SELECTED_MEDIA_SOURCE_ID
+                        .lock()
+                        .ok()
+                        .and_then(|g| g.clone());
+                    let best_candidate = if let Some(ref target) = selected_target {
+                        candidates
+                            .iter()
+                            .find(|c| &c.session_id == target || &c.app_id == target)
+                            .or_else(|| candidates.iter().find(|c| c.is_playing))
+                            .or_else(|| candidates.iter().find(|c| !c.title.is_empty()))
+                            .or_else(|| candidates.first())
+                    } else {
+                        candidates
+                            .iter()
+                            .find(|c| c.is_playing)
+                            .or_else(|| candidates.iter().find(|c| !c.title.is_empty()))
+                            .or_else(|| candidates.first())
+                    };
+
+                    let best_session_id = best_candidate.map(|c| c.session_id.clone());
+                    let available_sources: Vec<crate::types::MediaSessionItem> = candidates
+                        .iter()
+                        .map(|c| crate::types::MediaSessionItem {
+                            id: c.session_id.clone(),
+                            app_id: c.app_id.clone(),
+                            app_name: c.app_name.clone(),
+                            title: c.title.clone(),
+                            artist: c.artist.clone(),
+                            is_playing: c.is_playing,
+                            is_selected: best_session_id.as_deref() == Some(&c.session_id),
+                        })
+                        .collect();
+
+                    let current = if let Some(best) = best_candidate {
+                        let mut info = best.info.clone();
+                        info.source_id = Some(best.session_id.clone());
+                        info.source_name = Some(best.app_name.clone());
+                        info.available_sources = available_sources;
+                        info
+                    } else {
+                        MediaInfo {
+                            title: "".into(),
+                            artist: "".into(),
+                            is_playing: false,
+                            has_media: false,
+                            artwork: None,
+                            position_ms: 0,
+                            duration_ms: 0,
+                            seek_enabled: false,
+                            position_updated_at: 0,
+                            source_id: None,
+                            source_name: None,
+                            available_sources: Vec::new(),
+                        }
+                    };
+
                     let art_str = current.artwork.as_ref().and_then(|a| a.first()).cloned();
-                    if last_emitted_info.as_ref().is_none_or(|(t, a, p, h, art, pos, _dur)| {
-                        t != &current.title || a != &current.artist || p != &current.is_playing || h != &current.has_media || art != &art_str ||
-                        // For position: emit if >1s difference (avoid spamming on every poll)
-                        (*pos - current.position_ms).abs() > 1000
+                    let sources_count = current.available_sources.len();
+                    let any_playing = current.available_sources.iter().any(|s| s.is_playing);
+                    if last_emitted_info.as_ref().is_none_or(|(t, a, p, h, art, pos, _dur, sid, count, any_p)| {
+                        t != &current.title
+                            || a != &current.artist
+                            || p != &current.is_playing
+                            || h != &current.has_media
+                            || art != &art_str
+                            || sid != &current.source_id
+                            || count != &sources_count
+                            || any_p != &any_playing
+                            || (*pos - current.position_ms).abs() > 1000
                     }) {
                         let _ = handle_system.emit("media-update", current.clone());
                         ANY_MEDIA_PLAYING.store(current.is_playing, Ordering::Relaxed);
-                        last_emitted_info = Some((current.title, current.artist, current.is_playing, current.has_media, art_str, current.position_ms, current.duration_ms));
+                        last_emitted_info = Some((
+                            current.title,
+                            current.artist,
+                            current.is_playing,
+                            current.has_media,
+                            art_str,
+                            current.position_ms,
+                            current.duration_ms,
+                            current.source_id,
+                            sources_count,
+                            any_playing,
+                        ));
                     }
                 }
                 std::thread::sleep(std::time::Duration::from_millis(64));
@@ -2060,11 +2229,13 @@ static MH_LAST_LEFT_EDGE_HOVER: AtomicI32 = AtomicI32::new(-1);
 static MH_LAST_RIGHT_EDGE_HOVER: AtomicI32 = AtomicI32::new(-1);
 static MH_DOCK_EXPIRY_MS: AtomicI64 = AtomicI64::new(0);
 static MH_TOPBAR_EXPIRY_MS: AtomicI64 = AtomicI64::new(0);
+#[allow(dead_code)]
 static MH_LEFT_EXPIRY_MS: AtomicI64 = AtomicI64::new(0);
 static MH_RIGHT_EXPIRY_MS: AtomicI64 = AtomicI64::new(0);
 static MH_LAST_MONITOR_UPDATE_MS: AtomicI64 = AtomicI64::new(0);
 static MH_CACHED_MON_POS: Mutex<Option<(i32, i32)>> = Mutex::new(None);
 static MH_CACHED_MON_SIZE: Mutex<Option<(u32, u32)>> = Mutex::new(None);
+static MH_CACHED_MON_SCALE: Mutex<Option<f64>> = Mutex::new(None);
 static CAPTURE_UI_ACTIVE: AtomicBool = AtomicBool::new(false);
 static CAPTURE_RECHECK: AtomicBool = AtomicBool::new(true);
 static CAPTURE_LAST_SCAN_MS: AtomicI64 = AtomicI64::new(0);
@@ -2140,9 +2311,13 @@ fn setup_volume_mixer_watchdog(app_handle: AppHandle) {
             .ok()
             .flatten()
             .is_some_and(|m| {
+                let bloom_scale = crate::utils::get_bloom_scale(&app_handle);
                 let pos = m.position();
                 let size = m.size();
-                pt.x >= pos.x + size.width as i32 - 8 && pt.y >= pos.y && pt.y <= pos.y + size.height as i32
+                let sc = m.scale_factor() * bloom_scale;
+                let nh = (200.0 * sc) as i32;
+                let ny = pos.y + (size.height as i32 / 2) - (nh / 2);
+                pt.x >= pos.x + size.width as i32 - 8 && pt.y >= ny && pt.y <= ny + nh
             });
         if !at_right_edge && MH_LAST_RIGHT_EDGE_HOVER.swap(0, Ordering::Relaxed) != 0 {
             MH_RIGHT_EXPIRY_MS.store(0, Ordering::Relaxed);
@@ -2435,6 +2610,45 @@ fn in_top_edge_band(cursor: windows::Win32::Foundation::POINT, scale: f64) -> bo
         && cursor.x <= (mon_x + mon_w)
 }
 
+/// True when the cursor sits inside the top-edge hot band within the notch's horizontal span.
+fn in_notch_top_band(cursor: windows::Win32::Foundation::POINT, scale: f64) -> bool {
+    if !in_top_edge_band(cursor, scale) {
+        return false;
+    }
+    let (mon_x, _) = MH_CACHED_MON_POS
+        .lock()
+        .ok()
+        .and_then(|g| *g)
+        .unwrap_or((0, 0));
+    let mon_w = MH_CACHED_MON_SIZE
+        .lock()
+        .ok()
+        .and_then(|g| *g)
+        .map(|s| s.0 as i32)
+        .unwrap_or(1920);
+
+    let main_rect_val = MAIN_WINDOW_RECT.lock().ok().and_then(|g| *g);
+    let (rx, rw) = if let Ok(region) = NOTCH_RECT.try_lock() {
+        if let Some(r) = *region {
+            let win_x = main_rect_val.map(|(p, _)| p.x).unwrap_or(mon_x);
+            let rx = win_x + (r.x as f64 * scale) as i32;
+            let rw = (r.width as f64 * scale) as i32;
+            (rx, rw)
+        } else {
+            let default_w = (360.0 * scale) as i32;
+            let rx = mon_x + (mon_w - default_w) / 2;
+            (rx, default_w)
+        }
+    } else {
+        let default_w = (360.0 * scale) as i32;
+        let rx = mon_x + (mon_w - default_w) / 2;
+        (rx, default_w)
+    };
+
+    let edge_pad = (60.0 * scale) as i32;
+    cursor.x >= rx - edge_pad && cursor.x <= rx + rw + edge_pad
+}
+
 /// True once the cursor has stayed inside the top band long enough to count as
 /// a deliberate reveal. Mere contact does not arm: a pass through the top strip
 /// on the way to a maximized window's tab/title-bar controls must not peek the
@@ -2449,7 +2663,7 @@ fn top_edge_armed_for(
     now: i64,
     scale: f64,
 ) -> bool {
-    if !in_top_edge_band(cursor, scale) {
+    if !in_notch_top_band(cursor, scale) {
         MH_TOP_EDGE_ENTER_MS.store(0, Ordering::Relaxed);
         MH_TOP_EDGE_ARMED.store(false, Ordering::Relaxed);
         return false;
@@ -2679,7 +2893,7 @@ fn dock_edge_armed_for(
         .ok()
         .and_then(|g| *g)
         .unwrap_or((0, 0));
-    let (mon_w, mon_h) = MH_CACHED_MON_SIZE
+    let (_mon_w, mon_h) = MH_CACHED_MON_SIZE
         .lock()
         .ok()
         .and_then(|g| *g)
@@ -2753,7 +2967,7 @@ fn update_dock_interaction(
         .ok()
         .and_then(|g| *g)
         .unwrap_or((0, 0));
-    let (mon_w, mon_h) = MH_CACHED_MON_SIZE
+    let (_mon_w, mon_h) = MH_CACHED_MON_SIZE
         .lock()
         .ok()
         .and_then(|g| *g)
@@ -2990,14 +3204,17 @@ fn process_mouse_position(app_handle: &AppHandle, cursor: windows::Win32::Founda
             if let Ok(Some(monitor)) = app_handle.primary_monitor() {
                 let pos = *monitor.position();
                 let size = *monitor.size();
+                let scale = monitor.scale_factor();
                 *MH_CACHED_MON_POS.lock().unwrap() = Some((pos.x, pos.y));
                 *MH_CACHED_MON_SIZE.lock().unwrap() = Some((size.width, size.height));
+                *MH_CACHED_MON_SCALE.lock().unwrap() = Some(scale);
                 MH_LAST_MONITOR_UPDATE_MS.store(now, Ordering::Relaxed);
             }
         }
 
         let cached_pos = MH_CACHED_MON_POS.lock().unwrap().unwrap_or((0, 0));
         let cached_size = MH_CACHED_MON_SIZE.lock().unwrap().unwrap_or((1920, 1080));
+        let cached_scale = MH_CACHED_MON_SCALE.lock().unwrap().unwrap_or(1.0);
         let mon_x = cached_pos.0;
         let mon_y = cached_pos.1;
         let mon_w = cached_size.0 as i32;
@@ -3027,31 +3244,24 @@ fn process_mouse_position(app_handle: &AppHandle, cursor: windows::Win32::Founda
         }
 
         // --- Right Edge (Controls: Volume & Brightness) ---
+        let bloom_scale = crate::utils::get_bloom_scale(app_handle);
+        let sc = cached_scale * bloom_scale;
+        let nw = (88.0 * sc) as i32;
+        let nh = (200.0 * sc) as i32;
+        let nx = mon_x + mon_w - nw;
+        let ny = mon_y + (mon_h / 2) - (nh / 2);
+
         if !fg_fs {
             let at_right_edge =
-                cursor.x >= (mon_x + mon_w - 8) && cursor.y >= mon_y && cursor.y <= (mon_y + mon_h);
+                cursor.x >= (mon_x + mon_w - 8) && cursor.y >= ny && cursor.y <= (ny + nh);
 
             let over_card = !at_right_edge
                 && (in_mixer
                     || (MH_LAST_RIGHT_EDGE_HOVER.load(Ordering::Relaxed) != 0
-                        && app_handle
-                            .primary_monitor()
-                            .ok()
-                            .flatten()
-                            .is_some_and(|m| {
-                                let bloom_scale = crate::utils::get_bloom_scale(app_handle);
-                                let ms = m.size();
-                                let mp = m.position();
-                                let sc = m.scale_factor() * bloom_scale;
-                                let nw = (88.0 * sc) as i32;
-                                let nh = (200.0 * sc) as i32;
-                                let nx = mp.x + ms.width as i32 - nw;
-                                let ny = mp.y + (ms.height as i32 / 2) - (nh / 2);
-                                cursor.x >= nx
-                                    && cursor.x <= nx + nw
-                                    && cursor.y >= ny
-                                    && cursor.y <= ny + nh
-                            })));
+                        && cursor.x >= nx
+                        && cursor.x <= nx + nw
+                        && cursor.y >= ny
+                        && cursor.y <= ny + nh));
 
             if at_right_edge || in_mixer || over_card {
                 MH_RIGHT_EXPIRY_MS.store(now + 500, Ordering::Relaxed);
@@ -3084,20 +3294,8 @@ fn process_mouse_position(app_handle: &AppHandle, cursor: windows::Win32::Founda
                     MH_LAST_OV_IGNORE.store(1, Ordering::Relaxed);
                 }
             } else {
-                let bloom_scale = crate::utils::get_bloom_scale(app_handle);
                 let over_right = in_mixer
-                    || if let Ok(Some(m)) = ov_win.primary_monitor() {
-                        let ms = m.size();
-                        let mp = m.position();
-                        let sc = m.scale_factor() * bloom_scale;
-                        let nw = (88.0 * sc) as i32;
-                        let nh = (200.0 * sc) as i32;
-                        let nx = mp.x + ms.width as i32 - nw;
-                        let ny = mp.y + (ms.height as i32 / 2) - (nh / 2);
-                        cursor.x >= nx && cursor.x <= nx + nw && cursor.y >= ny && cursor.y <= ny + nh
-                    } else {
-                        false
-                    };
+                    || (cursor.x >= nx && cursor.x <= nx + nw && cursor.y >= ny && cursor.y <= ny + nh);
 
                 let should_ignore = !over_right;
                 let prev = MH_LAST_OV_IGNORE.load(Ordering::Relaxed);
@@ -3460,33 +3658,49 @@ pub fn register_appbar(window: tauri::WebviewWindow) {
                     &format!("registration_result={registered}"),
                 );
                 if registered == 0 {
-                    eprintln!("Bloom: notch AppBar registration failed");
-                    return;
+                    eprintln!("Bloom: notch AppBar registration failed (continuing fallback positioning)");
+                } else {
+                    MAIN_APPBAR_REGISTERED.store(true, Ordering::Relaxed);
                 }
-                MAIN_APPBAR_REGISTERED.store(true, Ordering::Relaxed);
             }
 
-            abd.uEdge = ABE_TOP;
-            abd.rc = RECT {
-                left: m_pos.x,
-                top: m_pos.y,
-                right: m_pos.x + m_size.width as i32,
-                bottom: m_pos.y + pr,
-            };
+            if MAIN_APPBAR_REGISTERED.load(Ordering::Relaxed) {
+                abd.uEdge = ABE_TOP;
+                abd.rc = RECT {
+                    left: m_pos.x,
+                    top: m_pos.y,
+                    right: m_pos.x + m_size.width as i32,
+                    bottom: m_pos.y + pr,
+                };
 
-            SHAppBarMessage(ABM_QUERYPOS, &mut abd);
-            SHAppBarMessage(ABM_SETPOS, &mut abd);
+                SHAppBarMessage(ABM_QUERYPOS, &mut abd);
+                SHAppBarMessage(ABM_SETPOS, &mut abd);
+            }
 
             // Use the shell-approved rect for the final position, but keep our ph height for the window
-            let final_width = abd.rc.right - abd.rc.left;
+            let final_left = if MAIN_APPBAR_REGISTERED.load(Ordering::Relaxed) {
+                abd.rc.left
+            } else {
+                m_pos.x
+            };
+            let final_top = if MAIN_APPBAR_REGISTERED.load(Ordering::Relaxed) {
+                abd.rc.top
+            } else {
+                m_pos.y
+            };
+            let final_width = if MAIN_APPBAR_REGISTERED.load(Ordering::Relaxed) {
+                abd.rc.right - abd.rc.left
+            } else {
+                m_size.width as i32
+            };
 
             let mut current_rect = RECT::default();
             let mut already_positioned = false;
             if GetWindowRect(hwnd, &mut current_rect).is_ok() {
                 let current_width = current_rect.right - current_rect.left;
                 let current_height = current_rect.bottom - current_rect.top;
-                if current_rect.left == abd.rc.left
-                    && current_rect.top == abd.rc.top
+                if current_rect.left == final_left
+                    && current_rect.top == final_top
                     && current_width == final_width
                     && current_height == ph
                 {
@@ -3498,8 +3712,8 @@ pub fn register_appbar(window: tauri::WebviewWindow) {
                 let _ = SetWindowPos(
                     hwnd,
                     None,
-                    abd.rc.left,
-                    abd.rc.top,
+                    final_left,
+                    final_top,
                     final_width,
                     ph,
                     SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED,
@@ -3700,22 +3914,32 @@ fn register_dock_appbar_inner(window: tauri::WebviewWindow, attempt: i32) {
                     &format!("registration_result={registered}"),
                 );
                 if registered == 0 {
-                    eprintln!("Bloom: dock AppBar registration failed");
-                    return;
+                    if attempt < 10 {
+                        let w = window.clone();
+                        tauri::async_runtime::spawn(async move {
+                            tokio::time::sleep(std::time::Duration::from_millis(200)).await;
+                            register_dock_appbar_inner(w, attempt + 1);
+                        });
+                        return;
+                    }
+                    eprintln!("Bloom: dock AppBar registration failed (continuing fallback positioning)");
+                } else {
+                    DOCK_APPBAR_REGISTERED.store(true, Ordering::Relaxed);
                 }
-                DOCK_APPBAR_REGISTERED.store(true, Ordering::Relaxed);
             }
 
-            abd.uEdge = ABE_LEFT;
-            abd.rc = RECT {
-                left: m_pos.x,
-                top: m_pos.y,
-                right: m_pos.x + pr,
-                bottom: m_pos.y + m_size.height as i32,
-            };
+            if DOCK_APPBAR_REGISTERED.load(Ordering::Relaxed) {
+                abd.uEdge = ABE_LEFT;
+                abd.rc = RECT {
+                    left: m_pos.x,
+                    top: m_pos.y,
+                    right: m_pos.x + pr,
+                    bottom: m_pos.y + m_size.height as i32,
+                };
 
-            SHAppBarMessage(ABM_QUERYPOS, &mut abd);
-            SHAppBarMessage(ABM_SETPOS, &mut abd);
+                SHAppBarMessage(ABM_QUERYPOS, &mut abd);
+                SHAppBarMessage(ABM_SETPOS, &mut abd);
+            }
 
             // Force the window to the actual left of the screen:
             let final_x = m_pos.x;
@@ -4392,13 +4616,13 @@ mod tests {
 
     #[test]
     fn only_fixed_notch_mode_reserves_the_work_area() {
-        assert!(notch_mode_reserves_work_area(Some("fixed")));
+        // Caelestia shell aesthetic: top strip is never reserved as an AppBar so windows touch the screen edge
+        assert!(!notch_mode_reserves_work_area(Some("fixed")));
         assert!(!notch_mode_reserves_work_area(Some("smart")));
         assert!(!notch_mode_reserves_work_area(Some("peek")));
         // Legacy alias for smart
         assert!(!notch_mode_reserves_work_area(Some("auto-hide")));
-        // Unset defaults to fixed, matching SETTINGS.md
-        assert!(notch_mode_reserves_work_area(None));
+        assert!(!notch_mode_reserves_work_area(None));
     }
 
     #[test]

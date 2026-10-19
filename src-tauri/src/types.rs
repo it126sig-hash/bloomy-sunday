@@ -20,6 +20,17 @@ pub struct AudioVisualizationData {
     pub frequencies: Vec<f32>,
 }
 
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+pub struct MediaSessionItem {
+    pub id: String,
+    pub app_id: String,
+    pub app_name: String,
+    pub title: String,
+    pub artist: String,
+    pub is_playing: bool,
+    pub is_selected: bool,
+}
+
 #[derive(Serialize, Clone)]
 pub struct MediaInfo {
     pub title: String,
@@ -35,6 +46,12 @@ pub struct MediaInfo {
     pub seek_enabled: bool,
     #[serde(default)]
     pub position_updated_at: u64,
+    #[serde(default)]
+    pub source_id: Option<String>,
+    #[serde(default)]
+    pub source_name: Option<String>,
+    #[serde(default)]
+    pub available_sources: Vec<MediaSessionItem>,
 }
 
 pub enum SystemCommand {

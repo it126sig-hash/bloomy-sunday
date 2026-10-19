@@ -418,34 +418,22 @@ function ControlsNotch({
 		<motion.div
 			className="controls-notch-wrapper"
 			style={{ transformOrigin: "right center" }}
-			initial={{ scaleX: 0, scaleY: 0.5, opacity: 0, filter: "blur(12px)", y: "-50%" }}
-			animate={{ scaleX: 1, scaleY: 1, opacity: 1, filter: "blur(0px)", y: "-50%" }}
-			exit={
-				mixerExpanded
-					? {
-							x: 64,
-							opacity: 0,
-							filter: "blur(8px)",
-							y: "-50%",
-							transition: { duration: 0.22, ease: [0.32, 0.72, 0, 1] }
-						}
-					: {
-							scaleX: 0,
-							scaleY: 0.8,
-							opacity: 0,
-							filter: "blur(12px)",
-							y: "-50%",
-							transition: { duration: 0.2, ease: [0.32, 0.72, 0, 1] }
-						}
-			}
-			transition={{ type: "spring", stiffness: 450, damping: 25, mass: 0.7 }}
+			initial={{ scaleX: 0, opacity: 0, y: "-50%" }}
+			animate={{ scaleX: 1, opacity: 1, y: "-50%" }}
+			exit={{
+				scaleX: 0,
+				opacity: 0,
+				y: "-50%",
+				transition: { duration: 0.35, ease: [0.32, 0.72, 0, 1] }
+			}}
+			transition={{ duration: 0.45, ease: [0.32, 0.72, 0, 1] }}
 		>
 			<EdgeSurface edge="right" />
 			<motion.div
 				ref={shellRef}
 				className="controls-notch"
 				animate={{ width: mixerExpanded ? baseWidth + mixerPanelWidth : baseWidth }}
-				transition={{ type: "spring", bounce: 0, duration: 0.35 }}
+				transition={{ duration: 0.45, ease: [0.32, 0.72, 0, 1] }}
 				onAnimationComplete={reportPanelBounds}
 			>
 				<AnimatePresence>
@@ -747,13 +735,19 @@ function OverlayApp() {
 		});
 
 		const brightEdgePromise = listen<boolean>("brightness-edge-hover", (event) => {
-			if (splashActiveRef.current || !brightnessOverlayEnabled || !brightnessEdgeEnabled) return;
+			const edgeEnabled =
+				(brightnessOverlayEnabled && brightnessEdgeEnabled) ||
+				(volumeOverlayEnabled && volumeEdgeEnabled);
+			if (splashActiveRef.current || !edgeEnabled) return;
 			if (event.payload) {
 				setMode("controls");
 				if (timeoutRef.current) clearTimeout(timeoutRef.current);
 			} else {
 				if (timeoutRef.current) clearTimeout(timeoutRef.current);
-				timeoutRef.current = setTimeout(() => setMode("idle"), 1500);
+				timeoutRef.current = setTimeout(
+					() => setMode("idle"),
+					mixerExpandedRef.current ? 700 : 1500
+				);
 			}
 		});
 

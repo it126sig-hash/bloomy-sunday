@@ -272,7 +272,7 @@ const Dock = memo(function Dock({
 						initial={{ opacity: 0, scale: 0.95 }}
 						animate={{ opacity: 1, scale: 1 }}
 						exit={{ opacity: 0, scale: 0.95 }}
-						className="absolute bg-[#1a1a24]/95 border border-white/10 rounded-xl p-1.5 w-40 flex flex-col gap-0.5 shadow-2xl select-none z-[100] text-[12px] font-sans text-left"
+						className="absolute bg-[#1a1a24]/95 rounded-xl p-1.5 w-40 flex flex-col gap-0.5 shadow-2xl select-none z-[100] text-[12px] font-sans text-left"
 						style={{ left: contextMenu.x - 80, top: contextMenu.y }}
 						onClick={(e) => e.stopPropagation()}
 					>

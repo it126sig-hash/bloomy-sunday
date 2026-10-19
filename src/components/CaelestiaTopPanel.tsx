@@ -1,4 +1,5 @@
 import { useState, useMemo, useEffect } from "react";
+import { motion, AnimatePresence } from "framer-motion";
 import { invoke } from "@tauri-apps/api/core";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import {
@@ -23,15 +24,14 @@ import {
 	Bluetooth,
 	BatteryCharging,
 	BatteryWarning,
-	Trash2,
-	ExternalLink
+	Sparkles
 } from "lucide-react";
 import { ShelfTypeIcon } from "./ShelfTypeIcon";
 import "./CaelestiaTopPanel.css";
 
 export interface SystemNotification {
 	id: string;
-	type: "wifi" | "bluetooth" | "battery" | "charging";
+	type: "wifi" | "bluetooth" | "battery" | "charging" | "update" | "system";
 	title: string;
 	message: string;
 	timestamp: number;
@@ -52,6 +52,16 @@ export interface ShelfPreview {
 	folder: boolean;
 }
 
+export interface MediaSessionItem {
+	id: string;
+	app_id: string;
+	app_name: string;
+	title: string;
+	artist: string;
+	is_playing: boolean;
+	is_selected: boolean;
+}
+
 export interface CaelestiaTopPanelProps {
 	isOpen: boolean;
 	onToggle: () => void;
@@ -66,6 +76,9 @@ export interface CaelestiaTopPanelProps {
 		album?: string;
 		is_playing?: boolean;
 		has_media?: boolean;
+		source_id?: string;
+		source_name?: string;
+		available_sources?: MediaSessionItem[];
 	};
 	isPlaying: boolean;
 	albumArtUrl: string | null;
@@ -90,10 +103,9 @@ export interface CaelestiaTopPanelProps {
 	onPointerDownShelf?: (e: React.PointerEvent<HTMLDivElement>, item: ShelfItem) => void;
 	onPointerMoveShelf?: (e: React.PointerEvent<HTMLDivElement>, item: ShelfItem) => void;
 	isDragHovering?: boolean;
-	notifications?: SystemNotification[];
 	activeNotification?: SystemNotification | null;
-	onClearNotifications?: () => void;
-	onRemoveNotification?: (id: string) => void;
+	onDismissActiveNotification?: () => void;
+	isHidden?: boolean;
 }
 
 export interface WorkspaceItem {
@@ -130,10 +142,9 @@ export function CaelestiaTopPanel({
 	onPointerDownShelf,
 	onPointerMoveShelf,
 	isDragHovering = false,
-	notifications = [],
 	activeNotification = null,
-	onClearNotifications,
-	onRemoveNotification
+	onDismissActiveNotification,
+	isHidden = false
 }: CaelestiaTopPanelProps) {
 	const [workspaces, setWorkspaces] = useState<WorkspaceItem[]>([
 		{ id: 0, name: "Workspace 1", is_active: true }
@@ -173,6 +184,78 @@ export function CaelestiaTopPanel({
 		};
 	}, [isOpen, activeTab]);
 
+	const [audioSessions, setAudioSessions] = useState<
+		{ pid: number; name: string; volume: number; is_muted: boolean }[]
+	>([]);
+
+	useEffect(() => {
+		if (!isOpen || activeTab !== 1) return;
+		let cancelled = false;
+		const loadAudioSessions = async () => {
+			try {
+				const list = await invoke<
+					{ pid: number; name: string; volume: number; is_muted: boolean }[]
+				>("get_audio_sessions");
+				if (!cancelled && Array.isArray(list)) {
+					setAudioSessions(list);
+				}
+			} catch {
+				// Fallback if not supported
+			}
+		};
+		loadAudioSessions();
+		const interval = window.setInterval(loadAudioSessions, 2000);
+		return () => {
+			cancelled = true;
+			window.clearInterval(interval);
+		};
+	}, [isOpen, activeTab]);
+
+	const combinedSources = useMemo(() => {
+		const list: Array<{
+			id: string;
+			name: string;
+			title?: string;
+			isPlaying: boolean;
+			isSelected: boolean;
+		}> = [];
+		const knownNames = new Set<string>();
+
+		if (mediaInfo.available_sources && mediaInfo.available_sources.length > 0) {
+			for (const src of mediaInfo.available_sources) {
+				knownNames.add(src.app_name.toLowerCase());
+				list.push({
+					id: src.id,
+					name: src.app_name,
+					title: src.title,
+					isPlaying: src.is_playing,
+					isSelected: src.is_selected
+				});
+			}
+		}
+
+		for (const a of audioSessions) {
+			const norm = a.name.toLowerCase();
+			if (!knownNames.has(norm) && !norm.includes("bloom") && a.volume > 0) {
+				knownNames.add(norm);
+				list.push({
+					id: `audio:${a.pid}`,
+					name: a.name,
+					title: "Audio",
+					isPlaying: !a.is_muted,
+					isSelected: false
+				});
+			}
+		}
+
+		return list;
+	}, [mediaInfo.available_sources, audioSessions]);
+
+	const handleSelectSource = (sourceId: string) => {
+		if (sourceId.startsWith("audio:")) return;
+		invoke("select_media_source", { sourceId }).catch(() => {});
+	};
+
 	useEffect(() => {
 		if (!isOpen) return;
 		const handleKeyDown = (e: KeyboardEvent) => {
@@ -207,26 +290,22 @@ export function CaelestiaTopPanel({
 		}
 	};
 
-	const renderNotificationIcon = (type: SystemNotification["type"]) => {
+	const renderNotificationIcon = (type: SystemNotification["type"], animated: boolean = false) => {
 		switch (type) {
 			case "wifi":
-				return <Wifi size={13} style={{ color: "#38bdf8" }} />;
+				return <Wifi size={13} className={animated ? "notif-anim-wifi" : ""} style={{ color: "#38bdf8" }} />;
 			case "bluetooth":
-				return <Bluetooth size={13} style={{ color: "#818cf8" }} />;
+				return <Bluetooth size={13} className={animated ? "notif-anim-bt" : ""} style={{ color: "#818cf8" }} />;
 			case "charging":
-				return <BatteryCharging size={13} style={{ color: "#34C759" }} />;
+				return <BatteryCharging size={13} className={animated ? "notif-anim-charging" : ""} style={{ color: "#34C759" }} />;
 			case "battery":
+				return <BatteryWarning size={13} className={animated ? "notif-anim-battery" : ""} style={{ color: "#ff453a" }} />;
+			case "update":
+				return <Sparkles size={13} className={animated ? "notif-anim-update" : ""} style={{ color: "#c084fc" }} />;
+			case "system":
 			default:
-				return <BatteryWarning size={13} style={{ color: "#ff453a" }} />;
+				return <Bell size={13} className={animated ? "notif-anim-bell" : ""} style={{ color: "var(--c-accent)" }} />;
 		}
-	};
-
-	const formatNotifTime = (timestamp: number): string => {
-		const diff = Math.floor((Date.now() - timestamp) / 1000);
-		if (diff < 60) return "Just now";
-		if (diff < 3600) return `${Math.floor(diff / 60)}m ago`;
-		const d = new Date(timestamp);
-		return d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
 	};
 
 	const renderWeatherIcon = (condition: string) => {
@@ -240,6 +319,13 @@ export function CaelestiaTopPanel({
 		return <Sun className="caelestia-weather-icon sun" size={32} />;
 	};
 
+	const notchCollapsedWidth = useMemo(() => {
+		if (activeNotification) return 440;
+		if (isAudioActive) return shelfItems && shelfItems.length > 0 ? 350 : 310;
+		if (shelfItems && shelfItems.length > 0) return 260;
+		return 220;
+	}, [activeNotification, isAudioActive, shelfItems]);
+
 	return (
 		<div
 			className="caelestia-notch-wrapper"
@@ -247,10 +333,23 @@ export function CaelestiaTopPanel({
 			onPointerDown={(e) => e.stopPropagation()}
 			onMouseDown={(e) => e.stopPropagation()}
 		>
-			{/* Collapsed top handle with Camellia Notch Ears */}
-			<button
-				type="button"
-				className={`caelestia-top-handle ${isOpen ? "open" : ""} ${isHandleHovered ? "hovered" : ""} ${isAudioActive ? "has-audio" : ""}`}
+			{/* Edge trigger zone when notch is hidden in smart/peek mode */}
+			{isHidden && !isOpen && (
+				<div
+					className="caelestia-notch-edge-trigger"
+					onMouseEnter={() => {
+						onHoverChange?.(true);
+					}}
+				/>
+			)}
+
+			<header
+				className={`caelestia-notch ${isHandleHovered ? "hovered" : ""} ${isAudioActive ? "has-audio" : ""} ${activeNotification ? `has-notification notif-${activeNotification.type}` : ""}`}
+				data-collapsed={!isOpen}
+				data-hidden={isHidden}
+				style={{
+					"--notch-w": `${notchCollapsedWidth}px`
+				} as React.CSSProperties}
 				onMouseEnter={() => {
 					setIsHandleHovered(true);
 					onHoverChange?.(true);
@@ -259,72 +358,104 @@ export function CaelestiaTopPanel({
 					setIsHandleHovered(false);
 					onHoverChange?.(false);
 				}}
-				onClick={(e) => {
-					e.stopPropagation();
-					onToggle();
-				}}
-				title="Click to toggle Caelestia Notch"
 			>
-				<div className="top-handle-ear-left" />
-				<div className="top-handle-ear-right" />
-				<span className="caelestia-handle-content">
-					{activeNotification ? (
-						<span className="notch-notification-banner">
-							{renderNotificationIcon(activeNotification.type)}
-							<span className="notch-notification-text">
-								<strong>{activeNotification.title}</strong>
-								<span>{activeNotification.message}</span>
-							</span>
-						</span>
-					) : (
-						<>
-							{isAudioActive && (
-								<span
-									className="notch-media-indicator"
-									title={
-										mediaInfo?.title
-											? `${mediaInfo.title} • ${mediaInfo.artist || ""}`
-											: "Playing audio"
-									}
-								>
-									<Disc size={13} className="notch-media-disc spinning" />
-									<span className="notch-eq-bars">
-										<span className="notch-eq-bar b1" />
-										<span className="notch-eq-bar b2" />
-										<span className="notch-eq-bar b3" />
-									</span>
-								</span>
-							)}
-							{shelfItems && shelfItems.length > 0 && (
-								<span className="caelestia-handle-shelf" title={`${shelfItems.length} items in shelf`}>
-									<Inbox size={11} />
-									<span>{shelfItems.length}</span>
-								</span>
-							)}
-							<span className="caelestia-handle-datetime">
-								<ChevronDown size={13} className="caelestia-handle-chevron" />
-								<span className="caelestia-handle-text">
-									{dateStr ? `${dateStr} • ${time || ""}` : time || ""}
-								</span>
-							</span>
-						</>
-					)}
-				</span>
-			</button>
+				{/* Fluid concave ears with @property --ear */}
+				<span className="caelestia-notch-ear caelestia-notch-ear--left" aria-hidden="true" />
+				<span className="caelestia-notch-ear caelestia-notch-ear--right" aria-hidden="true" />
 
-			{/* Expanding Top Panel with Camellia Notch Ears */}
-			<div
-				className={`caelestia-top-panel ${isOpen ? "visible" : ""}`}
-				onMouseEnter={() => onHoverChange?.(true)}
-				onMouseLeave={() => onHoverChange?.(false)}
-				onClick={(e) => e.stopPropagation()}
-				onPointerDown={(e) => e.stopPropagation()}
-				onMouseDown={(e) => e.stopPropagation()}
-			>
-				<div className="caelestia-panel-ear-left" />
-				<div className="caelestia-panel-ear-right" />
-				{/* Top Tabs */}
-				<nav className="caelestia-tabs">
+				<div className="caelestia-notch-shell">
+					<button
+						type="button"
+						className="caelestia-notch-label"
+						onClick={(e) => {
+							e.stopPropagation();
+							if (!isOpen) onToggle();
+						}}
+						aria-expanded={isOpen}
+						title={activeNotification ? `${activeNotification.title}: ${activeNotification.message}` : "Click to expand Caelestia Notch"}
+					>
+						<span className="caelestia-handle-content">
+							<AnimatePresence mode="wait" initial={false}>
+								{activeNotification ? (
+									<motion.span
+										key={`notif-${activeNotification.id}`}
+										className="notch-notification-banner"
+										initial={{ opacity: 0, scale: 0.92, y: -3 }}
+										animate={{ opacity: 1, scale: 1, y: 0 }}
+										exit={{ opacity: 0, scale: 0.92, y: 3 }}
+										transition={{ duration: 0.22, ease: [0.16, 1, 0.3, 1] }}
+									>
+										<div className={`notch-notif-badge type-${activeNotification.type}`}>
+											<span className="notch-notif-badge-halo" />
+											{renderNotificationIcon(activeNotification.type, true)}
+										</div>
+										<span className="notch-notification-text">
+											<strong>{activeNotification.title}</strong>
+											<span>{activeNotification.message}</span>
+										</span>
+										{onDismissActiveNotification && (
+											<span
+												className="notch-notif-close-btn"
+												role="button"
+												tabIndex={0}
+												title="Dismiss"
+												onClick={(e) => {
+													e.stopPropagation();
+													onDismissActiveNotification();
+												}}
+											>
+												<X size={10} />
+											</span>
+										)}
+									</motion.span>
+								) : (
+									<motion.span
+										key="notch-status-content"
+										className="caelestia-handle-status-wrap"
+										initial={{ opacity: 0, scale: 0.96 }}
+										animate={{ opacity: 1, scale: 1 }}
+										exit={{ opacity: 0, scale: 0.96 }}
+										transition={{ duration: 0.18 }}
+									>
+										{isAudioActive && (
+											<span
+												className="notch-media-indicator"
+												title={
+													mediaInfo?.title
+														? `${mediaInfo.title} • ${mediaInfo.artist || ""}`
+														: "Playing audio"
+												}
+											>
+												<Disc size={13} className="notch-media-disc spinning" />
+												<span className="notch-eq-bars">
+													<span className="notch-eq-bar b1" />
+													<span className="notch-eq-bar b2" />
+													<span className="notch-eq-bar b3" />
+												</span>
+											</span>
+										)}
+										{shelfItems && shelfItems.length > 0 && (
+											<span className="caelestia-handle-shelf" title={`${shelfItems.length} items in shelf`}>
+												<Inbox size={11} />
+												<span>{shelfItems.length}</span>
+											</span>
+										)}
+										<span className="caelestia-handle-datetime">
+											<ChevronDown size={13} className="caelestia-handle-chevron" />
+											<span className="caelestia-handle-text">
+												{dateStr ? `${dateStr} • ${time || ""}` : time || ""}
+											</span>
+										</span>
+									</motion.span>
+								)}
+							</AnimatePresence>
+						</span>
+					</button>
+
+					<div className="caelestia-notch-body">
+						<div className="caelestia-notch-body-inner">
+							{/* Top Tabs */}
+							<nav className="caelestia-tabs">
 					<button
 						type="button"
 						className={`caelestia-tab-btn ${activeTab === 0 ? "active" : ""}`}
@@ -357,18 +488,6 @@ export function CaelestiaTopPanel({
 						className={`caelestia-tab-btn ${activeTab === 3 ? "active" : ""}`}
 						onClick={() => onTabChange(3)}
 					>
-						<Bell size={14} />
-						<span>Notifications</span>
-						{notifications && notifications.length > 0 && (
-							<span className="caelestia-shelf-badge">{notifications.length}</span>
-						)}
-					</button>
-
-					<button
-						type="button"
-						className={`caelestia-tab-btn ${activeTab === 4 ? "active" : ""}`}
-						onClick={() => onTabChange(4)}
-					>
 						<Inbox size={14} />
 						<span>Shelf</span>
 						{shelfItems && shelfItems.length > 0 && (
@@ -395,7 +514,7 @@ export function CaelestiaTopPanel({
 				<div className="caelestia-views-wrapper">
 					<div
 						className="caelestia-views-track"
-						style={{ transform: `translateX(-${activeTab * 20}%)` }}
+						style={{ transform: `translateX(-${activeTab * 25}%)` }}
 					>
 						{/* TAB 0: DASHBOARD & CALENDAR */}
 						<div className="caelestia-view">
@@ -589,6 +708,24 @@ export function CaelestiaTopPanel({
 
 								{/* Center: Track Info & Full Controls */}
 								<div className="caelestia-media-center-info">
+									{/* Source Switcher if more than 1 sound source is active */}
+									{combinedSources.length > 1 && (
+										<div className="caelestia-media-sources-bar" role="tablist" aria-label="Media Sources">
+											{combinedSources.map((src) => (
+												<button
+													key={src.id}
+													type="button"
+													className={`caelestia-source-chip ${src.isSelected ? "active" : ""}`}
+													onClick={() => handleSelectSource(src.id)}
+													title={`Control ${src.name}${src.title ? `: ${src.title}` : ""}`}
+												>
+													<span className={`source-dot ${src.isPlaying ? "playing" : ""}`} />
+													<span className="source-app-name">{src.name}</span>
+												</button>
+											))}
+										</div>
+									)}
+
 									<div className="full-song-title">
 										{mediaInfo.title || "Nothing playing right now"}
 									</div>
@@ -622,7 +759,10 @@ export function CaelestiaTopPanel({
 
 									<div className="caelestia-player-badge">
 										<Disc size={12} />
-										<span>{isPlaying ? "Playing Now" : "Paused"}</span>
+										<span>
+											{mediaInfo.source_name ? `${mediaInfo.source_name} • ` : ""}
+											{isPlaying ? "Playing Now" : "Paused"}
+										</span>
 									</div>
 								</div>
 
@@ -664,87 +804,7 @@ export function CaelestiaTopPanel({
 							</div>
 						</div>
 
-						{/* TAB 3: NOTIFICATIONS */}
-						<div className="caelestia-view">
-							<div className="caelestia-notif-container">
-								<div className="caelestia-notif-header">
-									<div className="caelestia-notif-title-wrap">
-										<Bell size={15} style={{ color: "var(--c-accent)" }} />
-										<span className="caelestia-notif-title">Notifications</span>
-										<span className="caelestia-notif-count">
-											{notifications && notifications.length > 0
-												? `${notifications.length} notifications`
-												: "All caught up"}
-										</span>
-									</div>
-									<div className="caelestia-notif-actions">
-										<button
-											type="button"
-											className="caelestia-notif-action-btn"
-											onClick={() => invoke("open_notification_center").catch(() => {})}
-											title="Open Windows Action Center (Win+N)"
-										>
-											<ExternalLink size={12} />
-											<span>Action Center</span>
-										</button>
-										{notifications && notifications.length > 0 && onClearNotifications && (
-											<button
-												type="button"
-												className="caelestia-notif-clear-btn"
-												onClick={onClearNotifications}
-												title="Clear all notifications"
-											>
-												<Trash2 size={12} />
-												<span>Clear all</span>
-											</button>
-										)}
-									</div>
-								</div>
-
-								{(!notifications || notifications.length === 0) ? (
-									<div className="caelestia-notif-empty">
-										<Bell size={32} style={{ opacity: 0.35, color: "var(--c-accent)" }} />
-										<span className="caelestia-notif-empty-title">
-											No New Notifications
-										</span>
-										<span className="caelestia-notif-empty-sub">
-											System events like Wi-Fi connection, Bluetooth pairing, and battery status will appear here.
-										</span>
-									</div>
-								) : (
-									<div className="caelestia-notif-list">
-										{notifications.map((item) => (
-											<div key={item.id} className="caelestia-notif-card">
-												<div className={`caelestia-notif-icon-wrap ${item.type}`}>
-													{renderNotificationIcon(item.type)}
-												</div>
-												<div className="caelestia-notif-content">
-													<div className="caelestia-notif-item-header">
-														<span className="caelestia-notif-item-title">{item.title}</span>
-														<span className="caelestia-notif-item-time">
-															{formatNotifTime(item.timestamp)}
-														</span>
-													</div>
-													<div className="caelestia-notif-item-msg">{item.message}</div>
-												</div>
-												{onRemoveNotification && (
-													<button
-														type="button"
-														className="caelestia-notif-remove-btn"
-														title="Dismiss"
-														onClick={() => onRemoveNotification(item.id)}
-													>
-														<X size={12} />
-													</button>
-												)}
-											</div>
-										))}
-									</div>
-								)}
-							</div>
-						</div>
-
-						{/* TAB 4: SHELF (Stashed files & text) */}
+						{/* TAB 3: SHELF (Stashed files & text) */}
 						<div className="caelestia-view">
 							<div className="caelestia-shelf-container">
 								<div className="caelestia-shelf-header">
@@ -835,6 +895,9 @@ export function CaelestiaTopPanel({
 				</div>
 			</div>
 		</div>
+	</div>
+</header>
+</div>
 	);
 }
 

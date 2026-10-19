@@ -161,6 +161,9 @@ export function useSettings() {
 	const [themeColor, setThemeColor] = useState(
 		() => localStorage.getItem("bloom-theme-color") || "#007aff"
 	);
+	const [themeTextColor, setThemeTextColor] = useState(
+		() => localStorage.getItem("bloom-theme-text-color") || "#ffffff"
+	);
 	const [themeOpacity, setThemeOpacity] = useState(() => {
 		const val = localStorage.getItem("bloom-theme-opacity");
 		return val !== null ? parseFloat(val) : 0.8;
@@ -252,6 +255,7 @@ export function useSettings() {
 
 			apply(getVal("bloom-theme-mode"), setThemeMode, (v) => v);
 			apply(getVal("bloom-theme-color"), setThemeColor, (v) => v);
+			apply(getVal("bloom-theme-text-color"), setThemeTextColor, (v) => v);
 			apply(getVal("bloom-theme-opacity"), setThemeOpacity, parseFloat);
 			apply(getVal("bloom-theme-saturation"), setThemeSaturation, parseFloat);
 			apply(getVal("bloom-theme-brightness"), setThemeBrightness, parseFloat);
@@ -398,6 +402,7 @@ export function useSettings() {
 		"bloom-brightness-edge-enabled": setBrightnessEdgeEnabled,
 		"bloom-theme-mode": setThemeMode,
 		"bloom-theme-color": setThemeColor,
+		"bloom-theme-text-color": setThemeTextColor,
 		"bloom-theme-opacity": setThemeOpacity,
 		"bloom-theme-saturation": setThemeSaturation,
 		"bloom-theme-brightness": setThemeBrightness,
@@ -833,6 +838,11 @@ export function useSettings() {
 		}
 	};
 
+	const handleThemeTextColorChange = (color: string) => {
+		setThemeTextColor(color);
+		saveSetting("bloom-theme-text-color", color);
+	};
+
 	const handleOpacityChange = (value: number) => {
 		setThemeOpacity(value);
 		saveSetting("bloom-theme-opacity", String(value));
@@ -983,6 +993,8 @@ export function useSettings() {
 		handleThemeModeChange,
 		themeColor,
 		handleThemeColorChange,
+		themeTextColor,
+		handleThemeTextColorChange,
 		themeOpacity,
 		handleOpacityChange,
 		themeSaturation,

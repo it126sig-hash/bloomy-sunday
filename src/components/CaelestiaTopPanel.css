@@ -19,23 +19,218 @@
 .caelestia-notch-wrapper {
 	position: fixed;
 	top: 0;
-	left: 50%;
-	transform: translateX(-50%);
+	left: 0;
+	right: 0;
+	width: 100%;
 	z-index: 9999;
 	display: flex;
 	flex-direction: column;
 	align-items: center;
-	pointer-events: auto;
+	pointer-events: none;
 	user-select: none;
 	font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
 }
 
+.caelestia-notch-edge-trigger {
+	position: fixed;
+	top: 0;
+	left: 50%;
+	transform: translateX(-50%);
+	width: 380px;
+	height: 12px;
+	pointer-events: auto;
+	z-index: 99999;
+}
+
+@property --ear {
+	syntax: "<length>";
+	inherits: true;
+	initial-value: 0px;
+}
+
 /* --------------------------------------------------------------------------
-   Top Handle (Collapsed state)
+   Caelestia Morph Notch (Pola A from Panduan Morph)
+   -------------------------------------------------------------------------- */
+.caelestia-notch {
+	--morph: 0.6s cubic-bezier(0.32, 0.72, 0, 1);
+	--surface: var(--c-panel-bg, #1e1e26);
+	--full-w: min(92vw, 720px);
+	--notch-w: 220px;
+	--notch-h: 30px;
+	--ear: 24px;
+
+	position: fixed;
+	top: 0;
+	left: 50%;
+	transform: translate(-50%, 0);
+	z-index: 9999;
+	width: var(--full-w);
+	background: var(--surface);
+	backdrop-filter: blur(28px) saturate(180%);
+	-webkit-backdrop-filter: blur(28px) saturate(180%);
+	border: 1px solid var(--c-border, rgba(255, 255, 255, 0.08));
+	border-top: none;
+	border-radius: 0 0 28px 28px;
+	box-shadow: 0 20px 50px -10px rgba(0, 0, 0, 0.55), 0 8px 20px -6px rgba(0, 0, 0, 0.35);
+	overflow: visible; /* WAJIB: telinga ada di luar kotak */
+	pointer-events: auto;
+	transition:
+		width var(--morph),
+		border-radius var(--morph),
+		--ear var(--morph),
+		transform var(--morph),
+		opacity 0.25s ease,
+		box-shadow var(--morph);
+}
+
+.caelestia-notch[data-collapsed="true"] {
+	--ear: 16px;
+	width: var(--notch-w);
+	border-radius: 0 0 16px 16px;
+	box-shadow: 0 4px 16px rgba(0, 0, 0, 0.45);
+}
+
+.caelestia-notch[data-hidden="true"] {
+	transform: translate(-50%, -120%);
+	opacity: 0;
+	pointer-events: none;
+	--ear: 0px;
+}
+
+/* Concave ears */
+.caelestia-notch-ear {
+	position: absolute;
+	top: 0;
+	width: var(--ear);
+	height: var(--ear);
+	pointer-events: none;
+	transition:
+		width var(--morph),
+		height var(--morph),
+		left var(--morph),
+		right var(--morph);
+}
+
+.caelestia-notch-ear--left {
+	left: calc(-1 * var(--ear));
+	background: radial-gradient(
+		circle at 0 100%,
+		transparent var(--ear),
+		var(--surface) calc(var(--ear) + 0.5px)
+	);
+}
+
+.caelestia-notch-ear--right {
+	right: calc(-1 * var(--ear));
+	background: radial-gradient(
+		circle at 100% 100%,
+		transparent var(--ear),
+		var(--surface) calc(var(--ear) + 0.5px)
+	);
+}
+
+/* Shell: grid 2 rows [label | body] */
+.caelestia-notch-shell {
+	display: grid;
+	grid-template-rows: 0px 1fr;
+	border-radius: inherit;
+	overflow: hidden; /* clip konten, bukan telinga */
+	transition: grid-template-rows var(--morph);
+}
+
+.caelestia-notch[data-collapsed="true"] .caelestia-notch-shell {
+	grid-template-rows: var(--notch-h) 0fr;
+}
+
+/* Notch Label (collapsed button) */
+.caelestia-notch-label {
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	gap: 6px;
+	min-height: 0;
+	overflow: hidden;
+	white-space: nowrap;
+	color: var(--c-accent, #e2869b);
+	font-size: 11px;
+	font-weight: 600;
+	cursor: pointer;
+	background: none;
+	border: 0;
+	padding: 0 14px;
+	opacity: 0;
+	visibility: hidden;
+	transition: opacity 0.15s ease, visibility 0s 0.15s;
+}
+
+.caelestia-notch[data-collapsed="true"] .caelestia-notch-label {
+	opacity: 1;
+	visibility: visible;
+	transition: opacity 0.25s ease 0.3s, visibility 0s 0.3s;
+}
+
+/* Notch Body */
+.caelestia-notch-body {
+	min-height: 0; /* WAJIB */
+	overflow: hidden;
+}
+
+.caelestia-notch-body-inner {
+	width: var(--full-w);
+	margin-left: calc(50% - var(--full-w) / 2);
+	opacity: 1;
+	visibility: visible;
+	padding: 14px 22px 20px 22px;
+	box-sizing: border-box;
+	transition: opacity 0.3s ease 0.15s, visibility 0s;
+}
+
+.caelestia-notch[data-collapsed="true"] .caelestia-notch-body-inner {
+	opacity: 0;
+	visibility: hidden;
+	transition: opacity 0.15s ease, visibility 0s 0.6s;
+}
+
+/* Notification styling on notch */
+.caelestia-notch.has-notification {
+	--notch-h: 36px;
+	border-color: var(--notif-border, var(--c-border));
+	box-shadow:
+		0 8px 24px rgba(0, 0, 0, 0.55),
+		0 0 16px var(--notif-glow, rgba(255, 255, 255, 0.08));
+}
+.caelestia-notch.notif-charging {
+	--notif-border: rgba(52, 199, 89, 0.5);
+	--notif-glow: rgba(52, 199, 89, 0.25);
+}
+.caelestia-notch.notif-battery {
+	--notif-border: rgba(255, 69, 58, 0.5);
+	--notif-glow: rgba(255, 69, 58, 0.25);
+}
+.caelestia-notch.notif-wifi {
+	--notif-border: rgba(56, 189, 248, 0.5);
+	--notif-glow: rgba(56, 189, 248, 0.25);
+}
+.caelestia-notch.notif-bluetooth {
+	--notif-border: rgba(129, 140, 248, 0.5);
+	--notif-glow: rgba(129, 140, 248, 0.25);
+}
+.caelestia-notch.notif-update {
+	--notif-border: rgba(192, 132, 252, 0.5);
+	--notif-glow: rgba(192, 132, 252, 0.25);
+}
+.caelestia-notch.notif-system {
+	--notif-border: rgba(226, 134, 155, 0.5);
+	--notif-glow: rgba(226, 134, 155, 0.25);
+}
+
+/* --------------------------------------------------------------------------
+   Top Handle (Legacy fallback & inner helpers)
    -------------------------------------------------------------------------- */
 .caelestia-top-handle {
 	position: relative;
 	overflow: visible;
+	pointer-events: auto;
 	background: var(--c-panel-bg, #1e1e26);
 	color: var(--c-accent, #e2869b);
 	padding: 4px 14px 5px;
@@ -50,8 +245,54 @@
 	justify-content: center;
 	gap: 6px;
 	box-shadow: 0 4px 16px rgba(0, 0, 0, 0.45);
-	outline: none;
-	transition: all 0.45s var(--c-fluid-ease);
+	transition:
+		background 0.25s ease,
+		border-color 0.25s ease,
+		box-shadow 0.25s ease,
+		min-height 0.3s cubic-bezier(0.16, 1, 0.3, 1),
+		padding 0.3s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+/* Expanded state when displaying notification */
+.caelestia-top-handle.has-notification {
+	min-height: 36px;
+	padding: 6px 18px 7px;
+	border-radius: 0 0 20px 20px;
+	gap: 10px;
+	border-color: var(--notif-border, var(--c-border));
+	box-shadow:
+		0 8px 24px rgba(0, 0, 0, 0.55),
+		0 0 16px var(--notif-glow, rgba(255, 255, 255, 0.08));
+}
+
+.caelestia-top-handle.notif-charging {
+	--notif-border: rgba(52, 199, 89, 0.5);
+	--notif-glow: rgba(52, 199, 89, 0.25);
+}
+
+.caelestia-top-handle.notif-battery {
+	--notif-border: rgba(255, 69, 58, 0.5);
+	--notif-glow: rgba(255, 69, 58, 0.25);
+}
+
+.caelestia-top-handle.notif-wifi {
+	--notif-border: rgba(56, 189, 248, 0.5);
+	--notif-glow: rgba(56, 189, 248, 0.25);
+}
+
+.caelestia-top-handle.notif-bluetooth {
+	--notif-border: rgba(129, 140, 248, 0.5);
+	--notif-glow: rgba(129, 140, 248, 0.25);
+}
+
+.caelestia-top-handle.notif-update {
+	--notif-border: rgba(192, 132, 252, 0.5);
+	--notif-glow: rgba(192, 132, 252, 0.25);
+}
+
+.caelestia-top-handle.notif-system {
+	--notif-border: rgba(226, 134, 155, 0.5);
+	--notif-glow: rgba(226, 134, 155, 0.25);
 }
 
 .caelestia-top-handle .top-handle-pill {
@@ -79,7 +320,7 @@
 	font-weight: 600;
 	font-family: "JetBrains Mono", Consolas, monospace;
 	letter-spacing: -0.01em;
-	color: var(--c-accent, #e2869b);
+	color: var(--c-text-main, var(--bloom-text, #ffffff));
 }
 
 /* Media playing indicator on notch */
@@ -87,7 +328,7 @@
 	display: inline-flex;
 	align-items: center;
 	gap: 6px;
-	color: var(--c-accent, #e2869b);
+	color: var(--c-text-main, var(--bloom-text, #ffffff));
 }
 
 .notch-media-disc {
@@ -107,7 +348,8 @@
 
 .notch-eq-bar {
 	width: 2.5px;
-	background: var(--c-accent, #e2869b);
+	background: #34d399;
+	box-shadow: 0 0 6px rgba(52, 211, 153, 0.7);
 	border-radius: 1px;
 	animation: notch-eq-pulse 0.8s ease-in-out infinite alternate;
 }
@@ -151,46 +393,269 @@
 		opacity 0.25s ease;
 }
 
+.caelestia-handle-status-wrap {
+	display: inline-flex;
+	align-items: center;
+	gap: 6px;
+}
+
 /* Dynamic notification banner in handle */
 .notch-notification-banner {
 	display: inline-flex;
 	align-items: center;
-	gap: 8px;
-	padding: 0 4px;
-	animation: notch-notif-pop 0.35s var(--c-fluid-ease);
+	gap: 9px;
+	padding: 0 2px;
+	max-width: 440px;
+	user-select: none;
 }
 
-@keyframes notch-notif-pop {
+.notch-notif-badge {
+	position: relative;
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	width: 22px;
+	height: 22px;
+	border-radius: 50%;
+	flex-shrink: 0;
+	background: var(--badge-bg, rgba(255, 255, 255, 0.1));
+	border: 1px solid var(--badge-border, rgba(255, 255, 255, 0.2));
+	box-shadow: 0 2px 8px var(--badge-shadow, rgba(0, 0, 0, 0.3));
+}
+
+.notch-notif-badge-halo {
+	position: absolute;
+	inset: -2px;
+	border-radius: 50%;
+	border: 1.5px solid var(--badge-halo, transparent);
+	pointer-events: none;
+	animation: notif-halo-pulse 1.8s ease-out infinite;
+}
+
+@keyframes notif-halo-pulse {
 	0% {
-		opacity: 0;
-		transform: scale(0.92) translateY(-2px);
+		transform: scale(0.85);
+		opacity: 0.85;
 	}
 	100% {
-		opacity: 1;
-		transform: scale(1) translateY(0);
+		transform: scale(1.6);
+		opacity: 0;
+	}
+}
+
+.notch-notif-badge.type-charging {
+	--badge-bg: rgba(52, 199, 89, 0.2);
+	--badge-border: rgba(52, 199, 89, 0.5);
+	--badge-shadow: rgba(52, 199, 89, 0.3);
+	--badge-halo: rgba(52, 199, 89, 0.65);
+}
+
+.notch-notif-badge.type-battery {
+	--badge-bg: rgba(255, 69, 58, 0.2);
+	--badge-border: rgba(255, 69, 58, 0.5);
+	--badge-shadow: rgba(255, 69, 58, 0.3);
+	--badge-halo: rgba(255, 69, 58, 0.65);
+}
+
+.notch-notif-badge.type-wifi {
+	--badge-bg: rgba(56, 189, 248, 0.2);
+	--badge-border: rgba(56, 189, 248, 0.5);
+	--badge-shadow: rgba(56, 189, 248, 0.3);
+	--badge-halo: rgba(56, 189, 248, 0.65);
+}
+
+.notch-notif-badge.type-bluetooth {
+	--badge-bg: rgba(129, 140, 248, 0.2);
+	--badge-border: rgba(129, 140, 248, 0.5);
+	--badge-shadow: rgba(129, 140, 248, 0.3);
+	--badge-halo: rgba(129, 140, 248, 0.65);
+}
+
+.notch-notif-badge.type-update {
+	--badge-bg: rgba(192, 132, 252, 0.2);
+	--badge-border: rgba(192, 132, 252, 0.5);
+	--badge-shadow: rgba(192, 132, 252, 0.3);
+	--badge-halo: rgba(192, 132, 252, 0.65);
+}
+
+.notch-notif-badge.type-system {
+	--badge-bg: rgba(226, 134, 155, 0.2);
+	--badge-border: rgba(226, 134, 155, 0.5);
+	--badge-shadow: rgba(226, 134, 155, 0.3);
+	--badge-halo: rgba(226, 134, 155, 0.65);
+}
+
+/* Specific icon keyframe animations */
+.notif-anim-charging {
+	animation: notif-charge-pulse 1.4s ease-in-out infinite;
+}
+
+@keyframes notif-charge-pulse {
+	0%, 100% {
+		transform: scale(1);
+		filter: drop-shadow(0 0 1px #34c759);
+	}
+	50% {
+		transform: scale(1.18);
+		filter: drop-shadow(0 0 6px rgba(52, 199, 89, 0.9));
+	}
+}
+
+.notif-anim-battery {
+	animation: notif-battery-alert 1.8s ease-in-out infinite;
+}
+
+@keyframes notif-battery-alert {
+	0%, 100% {
+		transform: rotate(0deg) scale(1);
+		filter: drop-shadow(0 0 1px #ff453a);
+	}
+	12% {
+		transform: rotate(-9deg) scale(1.12);
+		filter: drop-shadow(0 0 6px rgba(255, 69, 58, 0.95));
+	}
+	24% {
+		transform: rotate(9deg) scale(1.12);
+	}
+	36% {
+		transform: rotate(-6deg) scale(1.06);
+	}
+	48% {
+		transform: rotate(4deg) scale(1.06);
+	}
+	60% {
+		transform: rotate(0deg) scale(1);
+	}
+}
+
+.notif-anim-wifi {
+	animation: notif-wifi-ping 1.5s ease-in-out infinite;
+}
+
+@keyframes notif-wifi-ping {
+	0%, 100% {
+		transform: scale(1);
+		filter: drop-shadow(0 0 1px #38bdf8);
+	}
+	50% {
+		transform: scale(1.16);
+		filter: drop-shadow(0 0 6px rgba(56, 189, 248, 0.95));
+	}
+}
+
+.notif-anim-bt {
+	animation: notif-bt-pulse 1.6s cubic-bezier(0.34, 1.56, 0.64, 1) infinite;
+}
+
+@keyframes notif-bt-pulse {
+	0%, 100% {
+		transform: scale(1);
+		filter: drop-shadow(0 0 1px #818cf8);
+	}
+	40% {
+		transform: scale(1.2) rotate(-6deg);
+		filter: drop-shadow(0 0 7px rgba(129, 140, 248, 0.95));
+	}
+	60% {
+		transform: scale(1.14) rotate(6deg);
+	}
+	80% {
+		transform: scale(1);
+	}
+}
+
+.notif-anim-update {
+	animation: notif-sparkle-spin 1.8s ease-in-out infinite;
+}
+
+@keyframes notif-sparkle-spin {
+	0%, 100% {
+		transform: scale(1) rotate(0deg);
+		filter: drop-shadow(0 0 1px #c084fc);
+	}
+	50% {
+		transform: scale(1.22) rotate(22deg);
+		filter: drop-shadow(0 0 7px rgba(192, 132, 252, 0.95));
+	}
+}
+
+.notif-anim-bell {
+	transform-origin: top center;
+	animation: notif-bell-swing 2s ease-in-out infinite;
+}
+
+@keyframes notif-bell-swing {
+	0%, 100% {
+		transform: rotate(0deg);
+	}
+	15% {
+		transform: rotate(-14deg);
+	}
+	30% {
+		transform: rotate(14deg);
+	}
+	45% {
+		transform: rotate(-8deg);
+	}
+	60% {
+		transform: rotate(6deg);
+	}
+	75% {
+		transform: rotate(0deg);
 	}
 }
 
 .notch-notification-text {
 	display: inline-flex;
-	align-items: center;
+	align-items: baseline;
 	gap: 6px;
 	font-size: 11px;
 	font-family: inherit;
+	min-width: 0;
+	overflow: hidden;
 }
 
 .notch-notification-text strong {
-	color: #fff;
+	color: #ffffff;
 	font-weight: 600;
+	font-size: 11.5px;
+	letter-spacing: -0.01em;
+	white-space: nowrap;
+	flex-shrink: 0;
 }
 
 .notch-notification-text span {
-	color: var(--c-text-muted);
+	color: var(--c-text-muted, rgba(255, 255, 255, 0.65));
 	font-size: 10.5px;
+	white-space: nowrap;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	max-width: 260px;
+}
+
+.notch-notif-close-btn {
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	width: 16px;
+	height: 16px;
+	border-radius: 50%;
+	background: rgba(255, 255, 255, 0.08);
+	color: var(--c-text-muted, rgba(255, 255, 255, 0.6));
+	cursor: pointer;
+	margin-left: 2px;
+	transition: all 0.2s ease;
+	flex-shrink: 0;
+}
+
+.notch-notif-close-btn:hover {
+	background: rgba(255, 255, 255, 0.18);
+	color: #ffffff;
+	transform: scale(1.1);
 }
 
 .caelestia-handle-chevron {
-	color: var(--c-accent, #e2869b);
+	color: var(--c-text-muted, var(--bloom-text-muted, rgba(255, 255, 255, 0.6)));
 	transition: transform 0.25s ease;
 	flex-shrink: 0;
 }
@@ -201,7 +666,7 @@
 }
 
 .caelestia-handle-text {
-	color: var(--c-accent, #e2869b);
+	color: var(--c-text-main, var(--bloom-text, #ffffff));
 	white-space: nowrap;
 }
 
@@ -276,29 +741,19 @@
 	border: 1px solid var(--c-border);
 	border-top: none;
 	width: 720px;
-	max-height: 0;
-	opacity: 0;
-	overflow: hidden;
-	transform: translateY(-16px) scale(0.97);
-	transform-origin: top center;
-	transition:
-		max-height 0.65s var(--c-fluid-ease),
-		opacity 0.45s var(--c-fluid-ease),
-		transform 0.65s var(--c-fluid-ease),
-		background-color 0.4s;
+	height: auto;
 	box-shadow: var(--c-shadow);
 	position: relative;
-	padding: 0 22px;
+	padding: 14px 22px 20px 22px;
 	color: var(--c-text-main);
 	box-sizing: border-box;
+	pointer-events: auto;
+	overflow: visible;
 }
 
 .caelestia-top-panel.visible {
-	max-height: 420px;
 	opacity: 1;
 	overflow: visible;
-	transform: translateY(0) scale(1);
-	padding: 14px 22px 20px 22px;
 	pointer-events: auto;
 }
 
@@ -331,7 +786,7 @@
    -------------------------------------------------------------------------- */
 .caelestia-tabs {
 	display: grid;
-	grid-template-columns: repeat(5, 1fr);
+	grid-template-columns: repeat(4, 1fr);
 	position: relative;
 	border-bottom: 1px solid var(--c-border);
 	padding-bottom: 10px;
@@ -339,39 +794,52 @@
 }
 
 .caelestia-tab-btn {
-	background: none;
+	background: transparent;
 	border: none;
-	color: var(--c-text-muted);
+	color: var(--c-text-muted, #9490a0);
 	font-family: inherit;
 	font-size: 12px;
-	font-weight: 600;
+	font-weight: 500;
 	display: flex;
 	align-items: center;
 	justify-content: center;
 	gap: 6px;
 	cursor: pointer;
-	padding: 6px 0;
+	padding: 6px 12px;
+	border-radius: 8px;
 	transition:
-		color 0.25s var(--c-fluid-ease),
+		color 0.2s ease,
+		background-color 0.2s ease,
+		box-shadow 0.2s ease,
 		transform 0.2s;
 	outline: none;
 }
 
 .caelestia-tab-btn:hover {
-	color: var(--c-text-main);
+	color: #ffffff;
+	background: rgba(255, 255, 255, 0.06);
 }
 
 .caelestia-tab-btn.active {
-	color: var(--c-accent);
+	color: #ffffff !important;
+	font-weight: 700;
+	background: rgba(255, 255, 255, 0.12);
+	box-shadow: 0 2px 8px rgba(0, 0, 0, 0.25);
+}
+
+.caelestia-tab-btn.active svg {
+	color: #ffffff !important;
+	filter: drop-shadow(0 0 6px var(--c-accent, #ff79a5));
 }
 
 .caelestia-tab-underline {
 	position: absolute;
 	bottom: -1px;
 	left: 0;
-	width: 20%;
+	width: 25%;
 	height: 2.5px;
-	background: var(--c-accent);
+	background: linear-gradient(90deg, #ff79a5, #ff9bb5);
+	box-shadow: 0 0 10px rgba(255, 121, 165, 0.85);
 	border-radius: 4px;
 	transition: transform 0.5s var(--c-fluid-ease);
 }
@@ -410,12 +878,12 @@
 
 .caelestia-views-track {
 	display: flex;
-	width: 500%;
+	width: 400%;
 	transition: transform 0.65s var(--c-fluid-ease);
 }
 
 .caelestia-view {
-	width: 20%;
+	width: 25%;
 	padding: 2px;
 	flex-shrink: 0;
 	box-sizing: border-box;
@@ -633,7 +1101,7 @@
 
 .eq-bar {
 	width: 5px;
-	background: var(--c-accent-soft);
+	background: rgba(255, 255, 255, 0.08);
 	border-radius: 4px;
 	position: relative;
 	overflow: hidden;
@@ -644,7 +1112,8 @@
 	position: absolute;
 	bottom: 0;
 	width: 100%;
-	background: var(--c-accent);
+	background: linear-gradient(to top, #22c55e, #34d399);
+	box-shadow: 0 0 8px rgba(52, 211, 153, 0.55);
 	border-radius: 4px;
 	transition: height 0.4s var(--c-fluid-ease);
 }
@@ -828,7 +1297,8 @@
 .caelestia-r-bar {
 	position: absolute;
 	width: 3px;
-	background: var(--c-accent);
+	background: linear-gradient(to top, #ff79a5, #ff9bb5);
+	box-shadow: 0 0 6px rgba(255, 121, 165, 0.45);
 	border-radius: 3px;
 	transform-origin: bottom center;
 	bottom: 50%;
@@ -853,6 +1323,87 @@
 	gap: 6px;
 	width: 250px;
 	text-align: center;
+}
+
+/* Media Sources Switcher */
+.caelestia-media-sources-bar {
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	gap: 6px;
+	margin-bottom: 6px;
+	max-width: 100%;
+	overflow-x: auto;
+	scrollbar-width: none;
+	padding: 2px 4px;
+}
+
+.caelestia-media-sources-bar::-webkit-scrollbar {
+	display: none;
+}
+
+.caelestia-source-chip {
+	display: inline-flex;
+	align-items: center;
+	gap: 6px;
+	padding: 3px 9px;
+	border-radius: 12px;
+	background: rgba(255, 255, 255, 0.08);
+	border: 1px solid rgba(255, 255, 255, 0.12);
+	color: var(--c-text-muted, #a0a0b0);
+	font-family: inherit;
+	font-size: 10.5px;
+	font-weight: 600;
+	cursor: pointer;
+	white-space: nowrap;
+	transition: all 0.2s ease;
+	outline: none;
+}
+
+.caelestia-source-chip:hover {
+	background: rgba(255, 255, 255, 0.14);
+	color: #ffffff;
+	border-color: rgba(255, 255, 255, 0.22);
+}
+
+.caelestia-source-chip.active {
+	background: rgba(255, 255, 255, 0.18);
+	border-color: var(--c-accent, #ff79a5);
+	color: #ffffff !important;
+	box-shadow: 0 0 10px rgba(255, 121, 165, 0.4);
+}
+
+.source-dot {
+	width: 5px;
+	height: 5px;
+	border-radius: 50%;
+	background: rgba(255, 255, 255, 0.35);
+	flex-shrink: 0;
+	transition: all 0.2s ease;
+}
+
+.source-dot.playing {
+	background: #22c55e;
+	box-shadow: 0 0 6px #22c55e;
+	animation: source-dot-pulse 1.2s ease-in-out infinite alternate;
+}
+
+@keyframes source-dot-pulse {
+	0% {
+		opacity: 0.7;
+		transform: scale(0.9);
+	}
+	100% {
+		opacity: 1;
+		transform: scale(1.25);
+	}
+}
+
+.source-app-name {
+	white-space: nowrap;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	max-width: 100px;
 }
 
 .full-song-title {
@@ -1065,187 +1616,7 @@
 }
 
 /* --------------------------------------------------------------------------
-   TAB 3: NOTIFICATIONS
-   -------------------------------------------------------------------------- */
-.caelestia-notif-container {
-	display: flex;
-	flex-direction: column;
-	height: 100%;
-	padding: 8px 12px;
-	box-sizing: border-box;
-	gap: 10px;
-}
-
-.caelestia-notif-header {
-	display: flex;
-	align-items: center;
-	justify-content: space-between;
-	padding-bottom: 8px;
-	border-bottom: 1px solid var(--c-border);
-}
-
-.caelestia-notif-title-wrap {
-	display: flex;
-	align-items: center;
-	gap: 8px;
-}
-
-.caelestia-notif-title {
-	font-size: 13px;
-	font-weight: 700;
-	color: var(--c-text-main);
-	letter-spacing: -0.01em;
-}
-
-.caelestia-notif-count {
-	font-size: 11px;
-	color: var(--c-text-muted);
-	background: rgba(255, 255, 255, 0.05);
-	padding: 2px 8px;
-	border-radius: 10px;
-}
-
-.caelestia-notif-actions {
-	display: flex;
-	align-items: center;
-	gap: 6px;
-}
-
-.caelestia-notif-action-btn,
-.caelestia-notif-clear-btn {
-	display: flex;
-	align-items: center;
-	gap: 5px;
-	font-size: 11px;
-	font-weight: 600;
-	color: var(--c-text-muted);
-	background: rgba(255, 255, 255, 0.05);
-	border: 1px solid var(--c-border);
-	border-radius: 8px;
-	padding: 4px 9px;
-	cursor: pointer;
-	transition: all 0.2s ease;
-}
-
-.caelestia-notif-action-btn:hover,
-.caelestia-notif-clear-btn:hover {
-	color: var(--c-text-main);
-	background: rgba(255, 255, 255, 0.1);
-	border-color: rgba(255, 255, 255, 0.18);
-}
-
-.caelestia-notif-empty {
-	display: flex;
-	flex-direction: column;
-	align-items: center;
-	justify-content: center;
-	height: 180px;
-	gap: 8px;
-	text-align: center;
-}
-
-.caelestia-notif-empty-title {
-	font-size: 13px;
-	font-weight: 600;
-	color: var(--c-text-main);
-}
-
-.caelestia-notif-empty-sub {
-	font-size: 11px;
-	color: var(--c-text-muted);
-	max-width: 280px;
-	line-height: 1.4;
-}
-
-.caelestia-notif-list {
-	display: flex;
-	flex-direction: column;
-	gap: 6px;
-	max-height: 200px;
-	overflow-y: auto;
-	padding-right: 4px;
-}
-
-.caelestia-notif-card {
-	display: flex;
-	align-items: center;
-	gap: 10px;
-	background: var(--c-card-bg);
-	border: 1px solid var(--c-border);
-	border-radius: 12px;
-	padding: 8px 12px;
-	transition: all 0.2s ease;
-}
-
-.caelestia-notif-card:hover {
-	background: var(--c-card-hover);
-	border-color: rgba(255, 255, 255, 0.14);
-}
-
-.caelestia-notif-icon-wrap {
-	display: flex;
-	align-items: center;
-	justify-content: center;
-	width: 28px;
-	height: 28px;
-	border-radius: 8px;
-	background: rgba(255, 255, 255, 0.06);
-	flex-shrink: 0;
-}
-
-.caelestia-notif-content {
-	flex: 1;
-	min-width: 0;
-	display: flex;
-	flex-direction: column;
-	gap: 2px;
-}
-
-.caelestia-notif-item-header {
-	display: flex;
-	align-items: center;
-	justify-content: space-between;
-}
-
-.caelestia-notif-item-title {
-	font-size: 11.5px;
-	font-weight: 600;
-	color: var(--c-text-main);
-}
-
-.caelestia-notif-item-time {
-	font-size: 10px;
-	color: var(--c-text-muted);
-}
-
-.caelestia-notif-item-msg {
-	font-size: 11px;
-	color: var(--c-text-muted);
-	white-space: nowrap;
-	overflow: hidden;
-	text-overflow: ellipsis;
-}
-
-.caelestia-notif-remove-btn {
-	background: transparent;
-	border: none;
-	color: var(--c-text-muted);
-	cursor: pointer;
-	padding: 4px;
-	border-radius: 6px;
-	display: flex;
-	align-items: center;
-	justify-content: center;
-	transition: all 0.2s ease;
-}
-
-.caelestia-notif-remove-btn:hover {
-	color: #ff453a;
-	background: rgba(255, 69, 58, 0.15);
-}
-
-/* --------------------------------------------------------------------------
-   TAB 4: SHELF (Stashed files & text)
+   TAB 3: SHELF (Stashed files & text)
    -------------------------------------------------------------------------- */
 .caelestia-shelf-badge {
 	font-size: 10px;

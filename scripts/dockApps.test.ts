@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { mergeTrayApps, selectDockTrayApps, type AppInfo, type TrayApp } from "../src/dockApps";
+import { mergeTrayApps, selectDockTrayApps, checkAppFocused, type AppInfo, type TrayApp } from "../src/dockApps";
 const tray: TrayApp = {
 	name: "Discord",
 	path: "C:\\Apps\\Discord.exe",
@@ -78,5 +78,61 @@ describe("dock tray lifecycle", () => {
 	test("does not match a different process by display name", () => {
 		const other = { ...windowApp, hwnd: 99, all_hwnds: [[99, "Discord"]] as [number, string][] };
 		expect(mergeTrayApps([other], [tray])).toHaveLength(2);
+	});
+});
+
+describe("checkAppFocused", () => {
+	const runningApp: AppInfo = {
+		name: "Visual Studio Code",
+		path: "C:\\Users\\User\\AppData\\Local\\Programs\\Microsoft VS Code\\Code.exe",
+		icon: null,
+		is_running: true,
+		executable: "Code.exe",
+		all_hwnds: [[101, "bloom - Visual Studio Code"]]
+	};
+
+	test("returns false when app is not running", () => {
+		const closedApp: AppInfo = { ...runningApp, is_running: false };
+		expect(checkAppFocused(closedApp, "Visual Studio Code")).toBe(false);
+	});
+
+	test("returns false when foreground is Desktop, Program Manager, or Bloom", () => {
+		expect(checkAppFocused(runningApp, "Desktop")).toBe(false);
+		expect(checkAppFocused(runningApp, "Program Manager")).toBe(false);
+		expect(checkAppFocused(runningApp, "Bloom")).toBe(false);
+		expect(checkAppFocused(runningApp, "Bloom Dock")).toBe(false);
+		expect(checkAppFocused(runningApp, "")).toBe(false);
+	});
+
+	test("matches by exact app name", () => {
+		expect(checkAppFocused(runningApp, "Visual Studio Code")).toBe(true);
+		expect(checkAppFocused(runningApp, "visual studio code")).toBe(true);
+	});
+
+	test("matches by window title in all_hwnds", () => {
+		expect(checkAppFocused(runningApp, "bloom - Visual Studio Code")).toBe(true);
+	});
+
+	test("matches by executable stem", () => {
+		expect(checkAppFocused(runningApp, "Code")).toBe(true);
+	});
+
+	test("matches by containment", () => {
+		const chrome: AppInfo = {
+			name: "Google Chrome",
+			path: "C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe",
+			icon: null,
+			is_running: true,
+			executable: "chrome.exe",
+			all_hwnds: [[202, "YouTube - Google Chrome"]]
+		};
+		expect(checkAppFocused(chrome, "Google Chrome")).toBe(true);
+		expect(checkAppFocused(chrome, "Chrome")).toBe(true);
+		expect(checkAppFocused(chrome, "YouTube - Google Chrome")).toBe(true);
+	});
+
+	test("returns false when a different app is focused", () => {
+		expect(checkAppFocused(runningApp, "Google Chrome")).toBe(false);
+		expect(checkAppFocused(runningApp, "Spotify")).toBe(false);
 	});
 });
