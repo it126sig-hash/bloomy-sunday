@@ -46,7 +46,8 @@ pub fn setup_keyboard_hook(app_handle: AppHandle) {
     std::thread::spawn(move || {
         // Exiting removes the hook with the process; never touch it mid-shutdown.
         while !SHUTTING_DOWN.load(Ordering::Relaxed) {
-            let wanted = NATIVE_TASKBAR_HIDDEN.load(Ordering::Relaxed) && dock_win_number_enabled();
+            let wanted = (NATIVE_TASKBAR_HIDDEN.load(Ordering::Relaxed) && dock_win_number_enabled())
+                || alttab_enabled();
             if wanted != (KEYBOARD_HOOK.load(Ordering::Relaxed) != 0) {
                 // A low-level hook runs on the thread that installed it, which
                 // needs a message loop, so install and remove it on the main thread.
@@ -88,6 +89,16 @@ fn dock_win_number_enabled() -> bool {
         return true;
     };
     crate::utils::get_setting_str(app, "bloom-dock-win-number-enabled")
+        .map(|v| v != "false")
+        .unwrap_or(true)
+}
+
+/// Alt+Tab window switcher replacement setting (defaults to true).
+fn alttab_enabled() -> bool {
+    let Some(app) = KEYBOARD_HOOK_APP_HANDLE.get() else {
+        return true;
+    };
+    crate::utils::get_setting_str(app, "bloom-alttab-enabled")
         .map(|v| v != "false")
         .unwrap_or(true)
 }
@@ -182,6 +193,107 @@ unsafe extern "system" fn keyboard_hook_proc(
         // Only physical presses drive the Win+Number replacement; injected
         // events (our own Start taps and mask key) must not re-enter it.
         if (kb.flags.0 & LLKHF_INJECTED.0) == 0 {
+            if alttab_enabled() {
+                use windows::Win32::UI::Input::KeyboardAndMouse::{
+                    GetAsyncKeyState, VK_DOWN, VK_ESCAPE, VK_LMENU, VK_MENU, VK_OEM_3, VK_RETURN, VK_RMENU,
+                    VK_SHIFT, VK_TAB, VK_UP,
+                };
+                let is_alt_down = (kb.flags.0 & 0x20) != 0
+                    || (unsafe { GetAsyncKeyState(VK_MENU.0 as i32) } as u16 & 0x8000) != 0;
+
+                let is_switch_key = vk_code == VK_TAB || vk_code == VK_OEM_3;
+
+                if is_switch_key && (is_alt_down || ALT_TAB_ACTIVE.load(Ordering::Relaxed)) {
+                    if is_down {
+                        let is_shift = (unsafe { GetAsyncKeyState(VK_SHIFT.0 as i32) } as u16 & 0x8000) != 0;
+                        let direction: i32 = if is_shift { -1 } else { 1 };
+                        let is_same_app = vk_code == VK_OEM_3;
+                        let was_active = ALT_TAB_ACTIVE.swap(true, Ordering::Relaxed);
+                        if !was_active {
+                            send_start_menu_mask();
+                        }
+                        if let Some(app) = KEYBOARD_HOOK_APP_HANDLE.get().cloned() {
+                            let active_hwnd = if !was_active {
+                                unsafe {
+                                    use windows::Win32::UI::WindowsAndMessaging::{GetAncestor, GetForegroundWindow, GA_ROOTOWNER};
+                                    let raw_fg = GetForegroundWindow();
+                                    let root = GetAncestor(raw_fg, GA_ROOTOWNER);
+                                    (if !root.0.is_null() { root } else { raw_fg }).0 as isize
+                                }
+                            } else {
+                                0
+                            };
+                            tauri::async_runtime::spawn(async move {
+                                if !was_active {
+                                    if active_hwnd != 0 {
+                                        ALT_TAB_PREV_FOREGROUND.store(active_hwnd, Ordering::Relaxed);
+                                    }
+                                    crate::commands::set_alttab_active(app.clone(), true, true);
+                                    let mode = if is_same_app { "same_app" } else { "all" };
+                                    let _ = app.emit_to(
+                                        "overlay",
+                                        "alt-tab-open",
+                                        serde_json::json!({
+                                            "direction": direction,
+                                            "mode": mode,
+                                            "active_hwnd": active_hwnd
+                                        }),
+                                    );
+                                } else {
+                                    let _ = app.emit_to("overlay", "alt-tab-cycle", direction);
+                                }
+                            });
+                        }
+                    }
+                    return windows::Win32::Foundation::LRESULT(1);
+                }
+
+                if ALT_TAB_ACTIVE.load(Ordering::Relaxed) {
+                    if is_down {
+                        if vk_code == VK_ESCAPE {
+                            ALT_TAB_ACTIVE.store(false, Ordering::Relaxed);
+                            ALT_TAB_PINNED.store(false, Ordering::Relaxed);
+                            if let Some(app) = KEYBOARD_HOOK_APP_HANDLE.get().cloned() {
+                                tauri::async_runtime::spawn(async move {
+                                    if let Some(ov_win) = app.get_webview_window("overlay") {
+                                        let _ = ov_win.set_ignore_cursor_events(true);
+                                    }
+                                    let _ = app.emit_to("overlay", "alt-tab-close", ());
+                                });
+                            }
+                            return windows::Win32::Foundation::LRESULT(1);
+                        } else if vk_code == VK_RETURN && !ALT_TAB_PINNED.load(Ordering::Relaxed) {
+                            ALT_TAB_ACTIVE.store(false, Ordering::Relaxed);
+                            if let Some(app) = KEYBOARD_HOOK_APP_HANDLE.get().cloned() {
+                                tauri::async_runtime::spawn(async move {
+                                    let _ = app.emit_to("overlay", "alt-tab-confirm", ());
+                                });
+                            }
+                            return windows::Win32::Foundation::LRESULT(1);
+                        } else if (vk_code == VK_UP || vk_code == VK_DOWN) && !ALT_TAB_PINNED.load(Ordering::Relaxed) {
+                            let direction: i32 = if vk_code == VK_UP { -1 } else { 1 };
+                            if let Some(app) = KEYBOARD_HOOK_APP_HANDLE.get().cloned() {
+                                tauri::async_runtime::spawn(async move {
+                                    let _ = app.emit_to("overlay", "alt-tab-cycle", direction);
+                                });
+                            }
+                            return windows::Win32::Foundation::LRESULT(1);
+                        }
+                    } else if is_up
+                        && (vk_code == VK_MENU || vk_code == VK_LMENU || vk_code == VK_RMENU)
+                        && !ALT_TAB_PINNED.load(Ordering::Relaxed)
+                    {
+                        ALT_TAB_ACTIVE.store(false, Ordering::Relaxed);
+                        if let Some(app) = KEYBOARD_HOOK_APP_HANDLE.get().cloned() {
+                            tauri::async_runtime::spawn(async move {
+                                let _ = app.emit_to("overlay", "alt-tab-confirm", ());
+                            });
+                        }
+                        // Allow the Alt keyup to reach the OS so the modifier key is released
+                    }
+                }
+            }
+
             if vk_code == VK_LWIN || vk_code == VK_RWIN {
                 if is_down {
                     WIN_KEY_DOWN.store(true, Ordering::Relaxed);
@@ -310,6 +422,9 @@ pub fn setup_window_change_hook(app_handle: AppHandle) {
 
         // Store hooks to prevent them from being dropped
         Box::leak(Box::new(_create_hook));
+        Box::leak(Box::new(_destroy_hook));
+        Box::leak(Box::new(_show_hook));
+        Box::leak(Box::new(_hide_hook));
     }
 }
 
@@ -379,17 +494,16 @@ unsafe extern "system" fn window_change_event_proc(
         }
     }
 
-    // Debounce bursts: closing a window (especially a UWP app) emits several
-    // show/hide/destroy events within milliseconds. Every event stores its
-    // timestamp and schedules an emit; only the newest one actually fires, so
-    // the final state of a burst is always reported. Dropping the trailing
-    // events would leave closed apps visible in the dock.
+    notify_windows_changed();
+}
+
+pub fn notify_windows_changed() {
     let now = crate::utils::get_now_ms();
     LAST_WINDOW_CHANGE_MS.store(now, Ordering::Relaxed);
 
     if let Some(app_handle) = WINDOW_CHANGE_APP_HANDLE.get().cloned() {
         tauri::async_runtime::spawn(async move {
-            tokio::time::sleep(tokio::time::Duration::from_millis(200)).await;
+            tokio::time::sleep(tokio::time::Duration::from_millis(60)).await;
             if LAST_WINDOW_CHANGE_MS.load(Ordering::Relaxed) == now {
                 let _ = app_handle.emit("windows-changed", ());
             }
@@ -468,6 +582,8 @@ unsafe extern "system" fn focus_event_proc(
             guard.insert(hwnd_raw, crate::utils::get_now_ms());
         }
     }
+
+    notify_windows_changed();
 
     // Keep the thumbnail cache warm for the focused window so that hovering a
     // later-minimized window uses the cached image instead of restoring it.
@@ -577,6 +693,12 @@ unsafe extern "system" fn thumbnail_capture_proc(
 ) {
     if hwnd.0.is_null() {
         return;
+    }
+
+    if event == windows::Win32::UI::WindowsAndMessaging::EVENT_SYSTEM_MINIMIZESTART
+        || event == windows::Win32::UI::WindowsAndMessaging::EVENT_SYSTEM_MINIMIZEEND
+    {
+        notify_windows_changed();
     }
 
     // Only the restore event is useful here. On MINIMIZESTART the window is
@@ -1767,7 +1889,7 @@ pub fn setup_system_worker(app_handle: AppHandle) -> Sender<SystemCommand> {
                                                 let d_top = (dr.y as f64 * scale) as i32;
                                                 let d_bottom =
                                                     d_top + (dr.height as f64 * scale) as i32;
-                                                let res_w = (40.0 * scale) as i32;
+                                                let res_w = (48.0 * scale) as i32;
                                                 let trigger_x = screen_rect.left + res_w;
 
                                                 if rect.top < d_bottom - 4
@@ -3284,7 +3406,8 @@ fn process_mouse_position(app_handle: &AppHandle, cursor: windows::Win32::Founda
 
         // --- Overlay cursor passthrough ---
         if let Some(ov_win) = app_handle.get_webview_window("overlay") {
-            if fg_fs {
+            let alt_tab_active = ALT_TAB_ACTIVE.load(Ordering::Relaxed);
+            if fg_fs && !alt_tab_active {
                 let prev = MH_LAST_OV_IGNORE.load(Ordering::Relaxed);
                 if prev != 1 {
                     if let Ok(hwnd) = ov_win.hwnd() {
@@ -3294,7 +3417,8 @@ fn process_mouse_position(app_handle: &AppHandle, cursor: windows::Win32::Founda
                     MH_LAST_OV_IGNORE.store(1, Ordering::Relaxed);
                 }
             } else {
-                let over_right = in_mixer
+                let over_right = alt_tab_active
+                    || in_mixer
                     || (cursor.x >= nx && cursor.x <= nx + nw && cursor.y >= ny && cursor.y <= ny + nh);
 
                 let should_ignore = !over_right;
@@ -3869,7 +3993,7 @@ fn register_dock_appbar_inner(window: tauri::WebviewWindow, attempt: i32) {
             return;
         }
 
-        let pr = ((40.0 * bloom_scale) * scale) as i32;
+        let pr = ((48.0 * bloom_scale) * scale) as i32;
 
         // Serialize with disable_dock_appbar, then check the setting again.
         // A pending registration must not outlive a dock-disable request.
@@ -4012,7 +4136,7 @@ fn register_dock_appbar_inner(window: tauri::WebviewWindow, attempt: i32) {
 /// True when a top-level dialog is a Windows property sheet, detected by its
 /// tab-control child. This is locale-independent, unlike matching the
 /// "Properties" window title.
-unsafe fn dialog_has_tab_control(hwnd: HWND) -> bool {
+pub(crate) unsafe fn dialog_has_tab_control(hwnd: HWND) -> bool {
     unsafe extern "system" fn child_proc(child: HWND, lparam: LPARAM) -> BOOL {
         let found = &mut *(lparam.0 as *mut bool);
         let mut class_name = [0u8; 64];
@@ -4034,7 +4158,7 @@ unsafe fn dialog_has_tab_control(hwnd: HWND) -> bool {
 }
 
 /// True if another window that is on screen owns `hwnd`.
-unsafe fn has_visible_owner(hwnd: HWND) -> bool {
+pub(crate) unsafe fn has_visible_owner(hwnd: HWND) -> bool {
     use windows::Win32::UI::WindowsAndMessaging::{GetWindow, GW_OWNER};
     GetWindow(hwnd, GW_OWNER)
         .is_ok_and(|owner| !owner.is_invalid() && IsWindowVisible(owner).as_bool())

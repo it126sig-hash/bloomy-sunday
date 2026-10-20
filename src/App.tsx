@@ -547,6 +547,17 @@ function App() {
 		if (raw === "auto-hide") return "smart";
 		return raw;
 	});
+	const [notchShadowEnabled, setNotchShadowEnabled] = useState(
+		() => localStorage.getItem("bloom-notch-shadow-enabled") !== "false"
+	);
+	const [notchShadowIntensity, setNotchShadowIntensity] = useState(() => {
+		const val = localStorage.getItem("bloom-notch-shadow-intensity");
+		return val !== null ? parseFloat(val) : 0.5;
+	});
+	const [notchShadowSpread, setNotchShadowSpread] = useState(() => {
+		const val = localStorage.getItem("bloom-notch-shadow-spread");
+		return val !== null ? parseInt(val, 10) : 0;
+	});
 
 	// Notification System for Caelestia Notch
 	const [activeNotification, setActiveNotification] = useState<SystemNotification | null>(null);
@@ -1029,6 +1040,13 @@ function App() {
 					setNotchMode(mapped);
 				}
 
+				const shadowEnabledVal = getVal("bloom-notch-shadow-enabled", "true");
+				setNotchShadowEnabled(shadowEnabledVal !== "false");
+				const shadowIntensityVal = getVal("bloom-notch-shadow-intensity", "0.5");
+				if (shadowIntensityVal !== null) setNotchShadowIntensity(parseFloat(shadowIntensityVal as string) || 0.5);
+				const shadowSpreadVal = getVal("bloom-notch-shadow-spread", "0");
+				if (shadowSpreadVal !== null) setNotchShadowSpread(parseInt(shadowSpreadVal as string, 10) || 0);
+
 				if (windowLabel === "main") {
 					const firstRun = localStorage.getItem("bloom-first-run") === null;
 					if (firstRun) {
@@ -1140,6 +1158,9 @@ function App() {
 			"bloom-dock-enabled": setDockEnabled,
 			"bloom-dock-mode": setDockMode,
 			"bloom-notch-mode": setNotchMode,
+			"bloom-notch-shadow-enabled": (val: any) => setNotchShadowEnabled(val !== "false" && val !== false),
+			"bloom-notch-shadow-intensity": (val: any) => setNotchShadowIntensity(parseFloat(String(val)) || 0.5),
+			"bloom-notch-shadow-spread": (val: any) => setNotchShadowSpread(parseInt(String(val), 10) || 0),
 			"bloom-status-widgets": (value) => {
 				try {
 					const parsed = JSON.parse(value);
@@ -1674,7 +1695,7 @@ function App() {
 			shelfPrevOpenRef.current = isOpenRef.current;
 			shelfDragActiveRef.current = true;
 			setIsOpen(true);
-			setCaelestiaTab(4);
+			setCaelestiaTab(3);
 			setBloomMode("shelf");
 		};
 		const leave = () => {
@@ -1699,7 +1720,7 @@ function App() {
 			if (text) addShelfText(text);
 			if (bloomModeRef.current !== "announcement") {
 				setIsOpen(true);
-				setCaelestiaTab(4);
+				setCaelestiaTab(3);
 				setBloomMode("shelf");
 			}
 			collapseShelfSoon();
@@ -2772,6 +2793,9 @@ function App() {
 					if (activeNotifTimerRef.current) clearTimeout(activeNotifTimerRef.current);
 				}}
 				isHidden={isHidden}
+				shadowEnabled={notchShadowEnabled}
+				shadowIntensity={notchShadowIntensity}
+				shadowSpread={notchShadowSpread}
 			/>
 
 			<div
@@ -2832,7 +2856,12 @@ function App() {
 						if (bloomMode === "shelf") clearShelfCollapse();
 					}}
 					onHoverEnd={releaseNotchHover}
-					style={{ originY: 0 }}
+					style={{
+						originY: 0,
+						boxShadow: notchShadowEnabled
+							? `0 12px 36px ${notchShadowSpread}px rgba(0, 0, 0, ${(notchShadowIntensity * 0.7).toFixed(3)})`
+							: "none"
+					}}
 					transition={{
 						width: { type: "spring", stiffness: 400, damping: 31 },
 						height: { type: "spring", stiffness: 450, damping: 29 },

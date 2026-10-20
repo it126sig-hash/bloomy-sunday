@@ -55,6 +55,7 @@ export function DockSystrayView({ onClose }: DockSystrayViewProps) {
 	}, [fetchTrayApps]);
 
 	const handleLeftClick = async (trayId: string) => {
+		onClose();
 		try {
 			await invoke("activate_tray_icon", { trayId });
 		} catch (e) {
@@ -65,6 +66,7 @@ export function DockSystrayView({ onClose }: DockSystrayViewProps) {
 	const handleRightClick = async (e: React.MouseEvent, trayId: string) => {
 		e.preventDefault();
 		e.stopPropagation();
+		onClose();
 		try {
 			await invoke("show_tray_context_menu", { trayId });
 		} catch (e) {

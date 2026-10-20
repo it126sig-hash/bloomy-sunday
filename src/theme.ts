@@ -113,7 +113,8 @@ export async function applyTheme(
 	opacity?: number,
 	saturation?: number,
 	brightness?: number,
-	textColor?: string
+	textColor?: string,
+	accentColor?: string
 ) {
 	const root = document.documentElement;
 
@@ -136,6 +137,10 @@ export async function applyTheme(
 		textColor = localStorage.getItem("bloom-theme-text-color") || "";
 	}
 
+	if (accentColor === undefined || accentColor === null) {
+		accentColor = localStorage.getItem("bloom-theme-accent-color") || "#e2869b";
+	}
+
 	const op = opacity;
 	const opExpanded = Math.min(1.0, opacity + 0.12);
 
@@ -148,7 +153,7 @@ export async function applyTheme(
 		const bgExpanded = `rgba(245, 245, 247, ${opExpanded})`;
 		const border = "rgba(0, 0, 0, 0.12)";
 		const groupBg = "rgba(0, 0, 0, 0.04)";
-		const accent = "#007aff";
+		const accent = accentColor || "#e2869b";
 
 		root.style.setProperty("--bloom-bg", bg);
 		root.style.setProperty("--bloom-bg-expanded", bgExpanded);
@@ -166,7 +171,8 @@ export async function applyTheme(
 		root.style.setProperty("--c-card-hover", "rgba(0, 0, 0, 0.08)");
 		root.style.setProperty("--c-border", border);
 		root.style.setProperty("--c-accent", accent);
-		root.style.setProperty("--c-accent-soft", "rgba(0, 122, 255, 0.18)");
+		root.style.setProperty("--c-accent-soft", hexToRgba(accent, 0.18));
+		root.style.setProperty("--bloom-accent-soft", hexToRgba(accent, 0.18));
 		root.classList.add("light-mode");
 		root.classList.remove("dark-mode");
 		root.classList.add("theme-light");
@@ -188,6 +194,7 @@ export async function applyTheme(
 		const border = isLight ? "rgba(0, 0, 0, 0.12)" : "rgba(255, 255, 255, 0.12)";
 		const groupBg = isLight ? "rgba(0, 0, 0, 0.04)" : "rgba(255, 255, 255, 0.06)";
 		const groupHover = isLight ? "rgba(0, 0, 0, 0.08)" : "rgba(255, 255, 255, 0.12)";
+		const accent = accentColor || "#e2869b";
 
 		root.style.setProperty("--bloom-bg", bg);
 		root.style.setProperty("--bloom-bg-expanded", bgExpanded);
@@ -195,7 +202,7 @@ export async function applyTheme(
 		root.style.setProperty("--bloom-text-muted", resolvedTextMuted);
 		root.style.setProperty("--bloom-border", border);
 		root.style.setProperty("--bloom-group-bg", groupBg);
-		root.style.setProperty("--bloom-accent", customColor);
+		root.style.setProperty("--bloom-accent", accent);
 		root.style.setProperty(
 			"--bloom-scrollbar-thumb",
 			isLight ? "rgba(0, 0, 0, 0.15)" : "rgba(255, 255, 255, 0.15)"
@@ -207,8 +214,9 @@ export async function applyTheme(
 		root.style.setProperty("--c-card-bg", groupBg);
 		root.style.setProperty("--c-card-hover", groupHover);
 		root.style.setProperty("--c-border", border);
-		root.style.setProperty("--c-accent", customColor);
-		root.style.setProperty("--c-accent-soft", hexToRgba(customColor, 0.22));
+		root.style.setProperty("--c-accent", accent);
+		root.style.setProperty("--c-accent-soft", hexToRgba(accent, 0.22));
+		root.style.setProperty("--bloom-accent-soft", hexToRgba(accent, 0.22));
 		root.classList.add("theme-custom");
 		root.classList.remove("theme-light", "theme-dark", "theme-adaptive");
 		if (isLight) {
@@ -258,6 +266,7 @@ export async function applyTheme(
 			root.style.setProperty("--c-border", border);
 			root.style.setProperty("--c-accent", accentHex);
 			root.style.setProperty("--c-accent-soft", hexToRgba(accentHex, 0.22));
+			root.style.setProperty("--bloom-accent-soft", hexToRgba(accentHex, 0.22));
 			root.classList.add("theme-adaptive");
 			root.classList.remove("theme-light", "theme-dark", "theme-custom");
 			if (isLight) {
@@ -269,7 +278,7 @@ export async function applyTheme(
 			}
 		} catch (e) {
 			console.error("Failed to apply adaptive theme:", e);
-			applyTheme("dark", customColor, op, saturation, brightness, textColor);
+			applyTheme("dark", customColor, op, saturation, brightness, textColor, accentColor);
 		}
 	} else {
 		// default/dark
@@ -282,7 +291,7 @@ export async function applyTheme(
 		const bgExpanded = `rgba(0, 0, 0, ${opExpanded})`;
 		const border = "rgba(255, 255, 255, 0.1)";
 		const groupBg = "rgba(255, 255, 255, 0.04)";
-		const accent = "#007aff";
+		const accent = accentColor || "#e2869b";
 
 		root.style.setProperty("--bloom-bg", bg);
 		root.style.setProperty("--bloom-bg-expanded", bgExpanded);
@@ -300,7 +309,8 @@ export async function applyTheme(
 		root.style.setProperty("--c-card-hover", "rgba(255, 255, 255, 0.12)");
 		root.style.setProperty("--c-border", border);
 		root.style.setProperty("--c-accent", accent);
-		root.style.setProperty("--c-accent-soft", "rgba(0, 122, 255, 0.18)");
+		root.style.setProperty("--c-accent-soft", hexToRgba(accent, 0.18));
+		root.style.setProperty("--bloom-accent-soft", hexToRgba(accent, 0.18));
 		root.classList.add("dark-mode");
 		root.classList.remove("light-mode");
 		root.classList.add("theme-dark");
@@ -318,9 +328,10 @@ export function initTheme() {
 	const syncBrightnessVal = localStorage.getItem("bloom-theme-brightness");
 	const syncBrightness = syncBrightnessVal !== null ? parseFloat(syncBrightnessVal) : 0.15;
 	const syncTextColor = localStorage.getItem("bloom-theme-text-color") || "";
+	const syncAccentColor = localStorage.getItem("bloom-theme-accent-color") || "#e2869b";
 
 	// Fast synchronous draw using cached localStorage
-	applyTheme(syncMode, syncColor, syncOpacity, syncSaturation, syncBrightness, syncTextColor);
+	applyTheme(syncMode, syncColor, syncOpacity, syncSaturation, syncBrightness, syncTextColor, syncAccentColor);
 
 	// Sync settings.json in background to avoid flickers
 	invoke<Record<string, any>>("load_settings")
@@ -343,6 +354,9 @@ export function initTheme() {
 			const textColorVal = settings["bloom-theme-text-color"]
 				? String(settings["bloom-theme-text-color"])
 				: syncTextColor;
+			const accentVal = settings["bloom-theme-accent-color"]
+				? String(settings["bloom-theme-accent-color"])
+				: syncAccentColor;
 
 			if (
 				mode !== syncMode ||
@@ -350,7 +364,8 @@ export function initTheme() {
 				opacityVal !== syncOpacity ||
 				saturationVal !== syncSaturation ||
 				brightnessVal !== syncBrightness ||
-				textColorVal !== syncTextColor
+				textColorVal !== syncTextColor ||
+				accentVal !== syncAccentColor
 			) {
 				localStorage.setItem("bloom-theme-mode", mode);
 				localStorage.setItem("bloom-theme-color", color);
@@ -358,7 +373,8 @@ export function initTheme() {
 				localStorage.setItem("bloom-theme-saturation", String(saturationVal));
 				localStorage.setItem("bloom-theme-brightness", String(brightnessVal));
 				localStorage.setItem("bloom-theme-text-color", textColorVal);
-				applyTheme(mode, color, opacityVal, saturationVal, brightnessVal, textColorVal);
+				localStorage.setItem("bloom-theme-accent-color", accentVal);
+				applyTheme(mode, color, opacityVal, saturationVal, brightnessVal, textColorVal, accentVal);
 			}
 		})
 		.catch(console.error);
@@ -371,13 +387,15 @@ export function initTheme() {
 		const saturation = parseFloat(localStorage.getItem("bloom-theme-saturation") || "0.50");
 		const brightness = parseFloat(localStorage.getItem("bloom-theme-brightness") || "0.15");
 		const textColor = localStorage.getItem("bloom-theme-text-color") || "";
-		applyTheme(mode, color, opacity, saturation, brightness, textColor);
+		const accent = localStorage.getItem("bloom-theme-accent-color") || "#e2869b";
+		applyTheme(mode, color, opacity, saturation, brightness, textColor, accent);
 	};
 
 	const bloomThemeKeys = [
 		"bloom-theme-mode",
 		"bloom-theme-color",
 		"bloom-theme-text-color",
+		"bloom-theme-accent-color",
 		"bloom-theme-opacity",
 		"bloom-theme-saturation",
 		"bloom-theme-brightness"

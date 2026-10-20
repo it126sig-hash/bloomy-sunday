@@ -1759,23 +1759,23 @@ img {
 	text-overflow: ellipsis;
 }
 
-/* Active Monochrome pill states */
+/* Active Accent pill states */
 .cc-pill-tile.active {
-	background: var(--bloom-text, rgba(255, 255, 255, 0.95));
-	border-color: var(--bloom-text, rgba(255, 255, 255, 0.95));
+	background: var(--bloom-accent-soft, color-mix(in srgb, var(--bloom-accent, #007aff) 18%, transparent));
+	border-color: color-mix(in srgb, var(--bloom-accent, #007aff) 45%, transparent);
 }
 
 .cc-pill-tile.active .cc-pill-title {
-	color: var(--bloom-bg-expanded, rgba(0, 0, 0, 0.9));
+	color: var(--bloom-text, #ffffff);
 }
 
 .cc-pill-tile.active .cc-pill-status {
-	color: var(--bloom-bg-expanded, rgba(0, 0, 0, 0.5));
+	color: var(--bloom-accent, #007aff);
 }
 
 .cc-pill-tile.active .cc-pill-icon-wrapper {
-	background: var(--bloom-group-bg, rgba(0, 0, 0, 0.08));
-	color: var(--bloom-bg-expanded, #000);
+	background: color-mix(in srgb, var(--bloom-accent, #007aff) 25%, transparent);
+	color: var(--bloom-accent, #007aff);
 }
 
 /* Opens a tile's detail view from the controls panel. */
@@ -1810,7 +1810,7 @@ img {
 }
 
 .cc-pill-tile.active .cc-pill-more {
-	color: var(--bloom-bg-expanded, black);
+	color: var(--bloom-accent, #007aff);
 }
 
 /* Circular Actions Row */
@@ -2980,7 +2980,7 @@ img {
 	top: 0;
 	left: 0;
 	bottom: 0;
-	background: #007aff;
+	background: var(--bloom-accent, var(--c-accent, #007aff));
 	border-radius: 3px;
 	pointer-events: none;
 }

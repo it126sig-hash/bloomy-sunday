@@ -39,9 +39,9 @@
 }
 
 .cc-tile.active {
-	background: rgba(226, 134, 155, 0.22);
-	border-color: rgba(226, 134, 155, 0.4);
-	color: #e2869b;
+	background: var(--c-accent-soft);
+	border-color: var(--c-accent);
+	color: var(--c-accent);
 }
 
 .cc-tile-icon-wrap {
@@ -69,7 +69,7 @@
 }
 
 .cc-tile.active .cc-tile-title {
-	color: #e2869b;
+	color: var(--c-accent);
 }
 
 .cc-tile-status {
@@ -82,7 +82,8 @@
 }
 
 .cc-tile.active .cc-tile-status {
-	color: rgba(226, 134, 155, 0.85);
+	color: var(--c-accent);
+	opacity: 0.85;
 }
 
 .cc-tile-more-btn {
@@ -151,7 +152,7 @@
 	top: 0;
 	left: 0;
 	bottom: 0;
-	background: #e2869b;
+	background: var(--c-accent);
 	border-radius: 3px;
 	pointer-events: none;
 }
@@ -261,12 +262,13 @@
 }
 
 .cc-media-btn-play {
-	background: rgba(226, 134, 155, 0.2);
-	color: #e2869b;
+	background: var(--c-accent-soft);
+	color: var(--c-accent);
 }
 
 .cc-media-btn-play:hover {
-	background: rgba(226, 134, 155, 0.35);
+	background: var(--c-accent-soft);
+	filter: brightness(1.2);
 	color: #fff;
 }
 
@@ -300,9 +302,9 @@
 }
 
 .cc-bottom-btn:hover {
-	background: rgba(226, 134, 155, 0.16);
-	color: #e2869b;
-	border-color: rgba(226, 134, 155, 0.3);
+	background: var(--c-accent-soft);
+	color: var(--c-accent);
+	border-color: var(--c-accent);
 }
 
 /* Power & Battery Panel Styles */
@@ -400,9 +402,9 @@
 }
 
 .power-preset-item.selected {
-	background: rgba(226, 134, 155, 0.18);
-	border-color: rgba(226, 134, 155, 0.35);
-	color: #e2869b;
+	background: var(--c-accent-soft);
+	border-color: var(--c-accent);
+	color: var(--c-accent);
 	font-weight: 600;
 }
 
@@ -428,7 +430,7 @@
 
 .power-preset-check {
 	flex-shrink: 0;
-	color: #e2869b;
+	color: var(--c-accent);
 	margin-left: 8px;
 }
 
@@ -458,6 +460,6 @@
 }
 
 .power-settings-link:hover {
-	color: #e2869b;
+	color: var(--c-accent);
 	background: rgba(255, 255, 255, 0.06);
 }

@@ -1,4 +1,4 @@
-import { Palette, Droplet, Contrast, Droplets, Sun, Square, Maximize2, Frame, Type } from "lucide-react";
+import { Palette, Droplet, Contrast, Droplets, Sun, Square, Maximize2, Frame, Type, Layers } from "lucide-react";
 import { SettingRow } from "./SettingRow";
 
 interface AppearanceTabProps {
@@ -8,12 +8,38 @@ interface AppearanceTabProps {
 	handleThemeColorChange: (color: string) => void;
 	themeTextColor: string;
 	handleThemeTextColorChange: (color: string) => void;
+	themeAccentColor: string;
+	handleThemeAccentColorChange: (color: string) => void;
 	themeOpacity: number;
 	handleOpacityChange: (val: number) => void;
 	themeSaturation: number;
 	handleSaturationChange: (val: number) => void;
 	themeBrightness: number;
 	handleBrightnessChange: (val: number) => void;
+	dockShadowEnabled: boolean;
+	toggleDockShadow: () => void;
+	dockShadowIntensity: number;
+	handleDockShadowIntensityChange: (val: number) => void;
+	dockShadowSpread: number;
+	handleDockShadowSpreadChange: (val: number) => void;
+	notchShadowEnabled: boolean;
+	toggleNotchShadow: () => void;
+	notchShadowIntensity: number;
+	handleNotchShadowIntensityChange: (val: number) => void;
+	notchShadowSpread: number;
+	handleNotchShadowSpreadChange: (val: number) => void;
+	overlayShadowEnabled: boolean;
+	toggleOverlayShadow: () => void;
+	overlayShadowIntensity: number;
+	handleOverlayShadowIntensityChange: (val: number) => void;
+	overlayShadowSpread: number;
+	handleOverlayShadowSpreadChange: (val: number) => void;
+	alttabShadowEnabled: boolean;
+	toggleAlttabShadow: () => void;
+	alttabShadowIntensity: number;
+	handleAlttabShadowIntensityChange: (val: number) => void;
+	alttabShadowSpread: number;
+	handleAlttabShadowSpreadChange: (val: number) => void;
 	cornersEnabled: boolean;
 	toggleCorners: () => void;
 	cornerSize: number;
@@ -39,12 +65,38 @@ export function AppearanceTab({
 	handleThemeColorChange,
 	themeTextColor,
 	handleThemeTextColorChange,
+	themeAccentColor,
+	handleThemeAccentColorChange,
 	themeOpacity,
 	handleOpacityChange,
 	themeSaturation,
 	handleSaturationChange,
 	themeBrightness,
 	handleBrightnessChange,
+	dockShadowEnabled,
+	toggleDockShadow,
+	dockShadowIntensity,
+	handleDockShadowIntensityChange,
+	dockShadowSpread,
+	handleDockShadowSpreadChange,
+	notchShadowEnabled,
+	toggleNotchShadow,
+	notchShadowIntensity,
+	handleNotchShadowIntensityChange,
+	notchShadowSpread,
+	handleNotchShadowSpreadChange,
+	overlayShadowEnabled,
+	toggleOverlayShadow,
+	overlayShadowIntensity,
+	handleOverlayShadowIntensityChange,
+	overlayShadowSpread,
+	handleOverlayShadowSpreadChange,
+	alttabShadowEnabled,
+	toggleAlttabShadow,
+	alttabShadowIntensity,
+	handleAlttabShadowIntensityChange,
+	alttabShadowSpread,
+	handleAlttabShadowSpreadChange,
 	cornersEnabled,
 	toggleCorners,
 	cornerSize,
@@ -81,6 +133,24 @@ export function AppearanceTab({
 						<option value="adaptive">Adaptive Accent</option>
 					</select>
 				</SettingRow>
+
+				{themeMode !== "adaptive" && (
+					<SettingRow
+						icon={Droplet}
+						label="Accent Color"
+						desc="Choose accent color for active indicators, sliders & highlights"
+					>
+						<div className="color-picker-row">
+							<input
+								type="color"
+								value={themeAccentColor}
+								onChange={(e) => handleThemeAccentColorChange(e.target.value)}
+								className="color-picker-input"
+							/>
+							<span className="color-picker-label">{themeAccentColor.toUpperCase()}</span>
+						</div>
+					</SettingRow>
+				)}
 
 				{showCustomColor && (
 					<>
@@ -166,6 +236,215 @@ export function AppearanceTab({
 								step="0.02"
 								value={themeBrightness}
 								onChange={(e) => handleBrightnessChange(parseFloat(e.target.value))}
+								className="settings-slider"
+							/>
+						</SettingRow>
+					</>
+				)}
+			</div>
+
+			<div className="setting-group-label">Shadows</div>
+			<div className="setting-group">
+				<SettingRow
+					icon={Layers}
+					label="Dock Shadow"
+					desc="Drop shadow along the dock edge"
+				>
+					<label className="toggle-switch">
+						<input
+							type="checkbox"
+							checked={dockShadowEnabled}
+							onChange={toggleDockShadow}
+						/>
+						<span className="slider"></span>
+					</label>
+				</SettingRow>
+
+				{dockShadowEnabled && (
+					<>
+						<SettingRow
+							icon={Layers}
+							label="Dock Shadow Intensity"
+							desc={`Shadow strength (${Math.round(dockShadowIntensity * 100)}%)`}
+						>
+							<input
+								type="range"
+								min="0.1"
+								max="1.0"
+								step="0.05"
+								value={dockShadowIntensity}
+								onChange={(e) => handleDockShadowIntensityChange(parseFloat(e.target.value))}
+								className="settings-slider"
+							/>
+						</SettingRow>
+
+						<SettingRow
+							icon={Layers}
+							label="Dock Shadow Spread"
+							desc={`Shadow expansion (${dockShadowSpread}px)`}
+						>
+							<input
+								type="range"
+								min="-10"
+								max="25"
+								step="1"
+								value={dockShadowSpread}
+								onChange={(e) => handleDockShadowSpreadChange(parseInt(e.target.value, 10))}
+								className="settings-slider"
+							/>
+						</SettingRow>
+					</>
+				)}
+
+				<SettingRow
+					icon={Layers}
+					label="Notch Shadow"
+					desc="Drop shadow under the top notch"
+				>
+					<label className="toggle-switch">
+						<input
+							type="checkbox"
+							checked={notchShadowEnabled}
+							onChange={toggleNotchShadow}
+						/>
+						<span className="slider"></span>
+					</label>
+				</SettingRow>
+
+				{notchShadowEnabled && (
+					<>
+						<SettingRow
+							icon={Layers}
+							label="Notch Shadow Intensity"
+							desc={`Shadow strength (${Math.round(notchShadowIntensity * 100)}%)`}
+						>
+							<input
+								type="range"
+								min="0.1"
+								max="1.0"
+								step="0.05"
+								value={notchShadowIntensity}
+								onChange={(e) => handleNotchShadowIntensityChange(parseFloat(e.target.value))}
+								className="settings-slider"
+							/>
+						</SettingRow>
+
+						<SettingRow
+							icon={Layers}
+							label="Notch Shadow Spread"
+							desc={`Shadow expansion (${notchShadowSpread}px)`}
+						>
+							<input
+								type="range"
+								min="-10"
+								max="25"
+								step="1"
+								value={notchShadowSpread}
+								onChange={(e) => handleNotchShadowSpreadChange(parseInt(e.target.value, 10))}
+								className="settings-slider"
+							/>
+						</SettingRow>
+					</>
+				)}
+
+				<SettingRow
+					icon={Layers}
+					label="Volume & Brightness Shadow"
+					desc="Drop shadow for volume and brightness flyouts"
+				>
+					<label className="toggle-switch">
+						<input
+							type="checkbox"
+							checked={overlayShadowEnabled}
+							onChange={toggleOverlayShadow}
+						/>
+						<span className="slider"></span>
+					</label>
+				</SettingRow>
+
+				{overlayShadowEnabled && (
+					<>
+						<SettingRow
+							icon={Layers}
+							label="Volume & Brightness Intensity"
+							desc={`Shadow strength (${Math.round(overlayShadowIntensity * 100)}%)`}
+						>
+							<input
+								type="range"
+								min="0.1"
+								max="1.0"
+								step="0.05"
+								value={overlayShadowIntensity}
+								onChange={(e) => handleOverlayShadowIntensityChange(parseFloat(e.target.value))}
+								className="settings-slider"
+							/>
+						</SettingRow>
+
+						<SettingRow
+							icon={Layers}
+							label="Volume & Brightness Spread"
+							desc={`Shadow expansion (${overlayShadowSpread}px)`}
+						>
+							<input
+								type="range"
+								min="-10"
+								max="25"
+								step="1"
+								value={overlayShadowSpread}
+								onChange={(e) => handleOverlayShadowSpreadChange(parseInt(e.target.value, 10))}
+								className="settings-slider"
+							/>
+						</SettingRow>
+					</>
+				)}
+
+				<SettingRow
+					icon={Layers}
+					label="Alt+Tab Shadow"
+					desc="Drop shadow for the task switcher drawer"
+					divider={alttabShadowEnabled}
+				>
+					<label className="toggle-switch">
+						<input
+							type="checkbox"
+							checked={alttabShadowEnabled}
+							onChange={toggleAlttabShadow}
+						/>
+						<span className="slider"></span>
+					</label>
+				</SettingRow>
+
+				{alttabShadowEnabled && (
+					<>
+						<SettingRow
+							icon={Layers}
+							label="Alt+Tab Shadow Intensity"
+							desc={`Shadow strength (${Math.round(alttabShadowIntensity * 100)}%)`}
+						>
+							<input
+								type="range"
+								min="0.1"
+								max="1.0"
+								step="0.05"
+								value={alttabShadowIntensity}
+								onChange={(e) => handleAlttabShadowIntensityChange(parseFloat(e.target.value))}
+								className="settings-slider"
+							/>
+						</SettingRow>
+
+						<SettingRow
+							icon={Layers}
+							label="Alt+Tab Shadow Spread"
+							desc={`Shadow expansion (${alttabShadowSpread}px)`}
+							divider={false}
+						>
+							<input
+								type="range"
+								min="-10"
+								max="25"
+								step="1"
+								value={alttabShadowSpread}
+								onChange={(e) => handleAlttabShadowSpreadChange(parseInt(e.target.value, 10))}
 								className="settings-slider"
 							/>
 						</SettingRow>

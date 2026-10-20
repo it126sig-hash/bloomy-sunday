@@ -552,8 +552,8 @@ body {
 }
 
 input:checked + .slider {
-	background-color: #34c759;
-	border-color: #34c759;
+	background-color: var(--bloom-accent, #34c759);
+	border-color: var(--bloom-accent, #34c759);
 }
 
 input:checked + .slider:before {

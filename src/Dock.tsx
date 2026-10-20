@@ -173,7 +173,7 @@ const POPOVER_MORPH_TRANSITION = {
 };
 
 const POPOVER_MORPH_EXIT = {
-	duration: 0.35,
+	duration: 0.2,
 	ease: [0.32, 0.72, 0, 1] as const
 };
 
@@ -262,6 +262,17 @@ const Dock = memo(function Dock() {
 	const [cornerSize, setCornerSize] = useState(
 		() => parseInt(localStorage.getItem("bloom-corner-size") || "26", 10)
 	);
+	const [dockShadowEnabled, setDockShadowEnabled] = useState(
+		() => localStorage.getItem("bloom-dock-shadow-enabled") !== "false"
+	);
+	const [dockShadowIntensity, setDockShadowIntensity] = useState(() => {
+		const val = localStorage.getItem("bloom-dock-shadow-intensity");
+		return val !== null ? parseFloat(val) : 0.5;
+	});
+	const [dockShadowSpread, setDockShadowSpread] = useState(() => {
+		const val = localStorage.getItem("bloom-dock-shadow-spread");
+		return val !== null ? parseInt(val, 10) : 0;
+	});
 
 	// ── Caelestia Shell Sidebar State ──
 	const [activeAppName, setActiveAppName] = useState<string>("Desktop");
@@ -536,7 +547,14 @@ const Dock = memo(function Dock() {
 
 	const isCurrentlyHovered = isDockHovered || isEdgeHovered;
 	const [interactionState, setInteractionState] = useState<"active" | "grace" | "none">("none");
-	const isAnyInteraction = isCurrentlyHovered || !!contextMenu || showAddPopup || nativeMenuOpen;
+	const isAnyInteraction =
+		isCurrentlyHovered ||
+		!!contextMenu ||
+		showAddPopup ||
+		nativeMenuOpen ||
+		appHoverMorph.open ||
+		!!activePopout ||
+		!!previewData;
 
 	const previewTimerRef = useRef<any>(null);
 	const isPreviewHoveredRef = useRef(false);
@@ -692,6 +710,13 @@ const Dock = memo(function Dock() {
 			const cornerSizeVal = getVal("bloom-corner-size", "26");
 			if (cornerSizeVal !== null) setCornerSize(parseInt(cornerSizeVal, 10) || 26);
 
+			const shadowEnabledVal = getVal("bloom-dock-shadow-enabled", "true");
+			setDockShadowEnabled(shadowEnabledVal !== "false");
+			const shadowIntensityVal = getVal("bloom-dock-shadow-intensity", "0.5");
+			if (shadowIntensityVal !== null) setDockShadowIntensity(parseFloat(shadowIntensityVal) || 0.5);
+			const shadowSpreadVal = getVal("bloom-dock-shadow-spread", "0");
+			if (shadowSpreadVal !== null) setDockShadowSpread(parseInt(shadowSpreadVal, 10) || 0);
+
 			const pinned = await invoke<AppInfo[]>("load_pinned_apps");
 			setPinnedApps(pinned.map((a) => ({ ...a, is_pinned: true })));
 			pinned.forEach((app) => fetchIcon(app.path));
@@ -765,7 +790,10 @@ const Dock = memo(function Dock() {
 		"bloom-dock-extras-folders": () => setDockExtrasRevision((r) => r + 1),
 		"bloom-dock-extras-custom-folders": () => setDockExtrasRevision((r) => r + 1),
 		"bloom-corners-enabled": (val: any) => setCornersEnabled(val !== "false" && val !== false),
-		"bloom-corner-size": (val: any) => setCornerSize(parseInt(String(val), 10) || 26)
+		"bloom-corner-size": (val: any) => setCornerSize(parseInt(String(val), 10) || 26),
+		"bloom-dock-shadow-enabled": (val: any) => setDockShadowEnabled(val !== "false" && val !== false),
+		"bloom-dock-shadow-intensity": (val: any) => setDockShadowIntensity(parseFloat(String(val)) || 0.5),
+		"bloom-dock-shadow-spread": (val: any) => setDockShadowSpread(parseInt(String(val), 10) || 0)
 	});
 
 	useEffect(() => {
@@ -1469,10 +1497,10 @@ const Dock = memo(function Dock() {
 		idle: { scale: 1, x: 0 },
 		hover: {
 			scale: 1.15,
-			x: 3,
+			x: 0,
 			transition: { type: "spring" as const, stiffness: 450, damping: 22 }
 		},
-		drag: { scale: 1.12, x: 5, opacity: 0.85 },
+		drag: { scale: 1.12, x: 0, opacity: 0.85 },
 		tap: {
 			scale: 0.92,
 			transition: { type: "spring" as const, stiffness: 500, damping: 25 }
@@ -1487,7 +1515,7 @@ const Dock = memo(function Dock() {
 			animate={{ opacity: 1, scale: 1 }}
 			exit={{ opacity: 0, scale: 0.6, transition: { duration: 0.16 } }}
 			transition={{ type: "spring", stiffness: 420, damping: 28 }}
-			className="dock-icon-wrapper"
+			className="dock-icon-wrapper sidebar-mini-app-wrap"
 			onContextMenu={(e) => handleExtraContextMenu(e, extra)}
 			onMouseEnter={() => setHoveredApp(extra.id)}
 			onMouseLeave={() => {
@@ -1504,7 +1532,7 @@ const Dock = memo(function Dock() {
 		>
 			{hoveredApp === extra.id && <div className="tooltip">{extra.name}</div>}
 			<motion.div
-				className="dock-icon"
+				className="dock-icon sidebar-mini-icon"
 				variants={iconVariants}
 				animate={pressedApp === extra.id ? "tap" : hoveredApp === extra.id ? "hover" : "idle"}
 				onPointerDown={() => setPressedApp(extra.id)}
@@ -1529,7 +1557,12 @@ const Dock = memo(function Dock() {
 			<motion.aside
 				ref={dockRef}
 				className="caelestia-sidebar"
-				style={{ "--c-corner-size": `${cornersEnabled ? cornerSize : 0}px` } as React.CSSProperties}
+				style={{
+					"--c-corner-size": `${cornersEnabled ? cornerSize : 0}px`,
+					boxShadow: dockShadowEnabled
+						? `10px 0 32px ${dockShadowSpread}px rgba(0, 0, 0, ${(dockShadowIntensity * 0.7).toFixed(3)})`
+						: "none"
+				} as React.CSSProperties}
 				onMouseEnter={() => setIsDockHovered(true)}
 				onMouseLeave={() => {
 					setIsDockHovered(false);
@@ -1622,6 +1655,7 @@ const Dock = memo(function Dock() {
 										as="div"
 										key={itemKey(app)}
 										value={itemKey(app)}
+										className="sidebar-reorder-item"
 										style={{ position: "relative" }}
 										onDragStart={() => {
 											setIsDragging(true);
@@ -2037,7 +2071,7 @@ const Dock = memo(function Dock() {
 						title="System Tray (Left-click: Tray Popover, Right-click: Windows Native Tray)"
 					>
 						{activePopout === "systray" ? (
-							<ChevronRight size={16} style={{ color: "#34C759" }} />
+							<ChevronRight size={16} style={{ color: "var(--c-accent)" }} />
 						) : (
 							<ChevronLeft size={16} />
 						)}
@@ -2055,9 +2089,9 @@ const Dock = memo(function Dock() {
 							{!btEnabled ? (
 								<BluetoothOff size={14} style={{ opacity: 0.4 }} />
 							) : btConnected ? (
-								<BluetoothConnected size={14} style={{ color: "#34C759" }} />
+								<BluetoothConnected size={14} style={{ color: "var(--c-accent)" }} />
 							) : (
-								<Bluetooth size={14} style={{ color: "#34C759" }} />
+								<Bluetooth size={14} style={{ color: "var(--c-accent)" }} />
 							)}
 						</button>
 
@@ -2071,7 +2105,7 @@ const Dock = memo(function Dock() {
 							{!wifiStatus.enabled ? (
 								<WifiOff size={14} style={{ opacity: 0.4 }} />
 							) : wifiStatus.connected ? (
-								<Wifi size={14} style={{ color: "#34C759" }} />
+								<Wifi size={14} style={{ color: "var(--c-accent)" }} />
 							) : (
 								<WifiOff size={14} style={{ opacity: 0.4 }} />
 							)}
@@ -2085,7 +2119,7 @@ const Dock = memo(function Dock() {
 							title={`Battery: ${batteryLevel}% ${isCharging ? "(Charging)" : ""}`}
 						>
 							{isCharging ? (
-								<BatteryCharging size={13} style={{ color: "#34C759" }} />
+								<BatteryCharging size={13} style={{ color: "var(--c-accent)" }} />
 							) : (
 								<Battery
 									size={13}
@@ -2119,7 +2153,7 @@ const Dock = memo(function Dock() {
 						title="Clock & Time"
 					>
 						<span className="clock-hour">{clockTime.hour}</span>
-						<span className="clock-dots" style={{ color: "#34C759" }}>•••</span>
+						<span className="clock-dots" style={{ color: "var(--c-accent)" }}>•••</span>
 						<span className="clock-min">{clockTime.min}</span>
 					</div>
 
@@ -2145,21 +2179,24 @@ const Dock = memo(function Dock() {
 						className="unified-notch-popover tray-notch-popover"
 						initial={{
 							opacity: 0,
-							scaleX: 0,
+							scaleX: 0.1,
+							scaleY: 0.15,
 							bottom: 16
 						}}
 						animate={{
 							opacity: 1,
 							scaleX: 1,
+							scaleY: 1,
 							bottom: 16
 						}}
 						exit={{
 							opacity: 0,
-							scaleX: 0,
+							scaleX: 0.1,
+							scaleY: 0.15,
 							bottom: 16,
 							transition: POPOVER_MORPH_EXIT
 						}}
-						style={{ originX: 0 }}
+						style={{ originX: 0, originY: 1 }}
 						transition={POPOVER_MORPH_TRANSITION}
 						onClick={(e) => e.stopPropagation()}
 					>
@@ -2167,8 +2204,15 @@ const Dock = memo(function Dock() {
 						<DockEarTop />
 						<DockEarBottom />
 
-						{/* Popover Mini Switcher Header */}
-						<div className="popover-mini-header">
+						<motion.div
+							className="popover-morph-content"
+							initial={{ opacity: 0 }}
+							animate={{ opacity: 1 }}
+							exit={{ opacity: 0, transition: { duration: 0.08 } }}
+							transition={{ duration: 0.18, delay: 0.26 }}
+						>
+							{/* Popover Mini Switcher Header */}
+							<div className="popover-mini-header">
 							<div className="popover-subtabs">
 								<button
 									type="button"
@@ -2319,7 +2363,7 @@ const Dock = memo(function Dock() {
 												<div className="dnd-left">
 													<BellOff
 														size={14}
-														style={{ color: dndActive ? "#e2869b" : "rgba(255,255,255,0.4)" }}
+														style={{ color: dndActive ? "var(--c-accent)" : "rgba(255,255,255,0.4)" }}
 													/>
 													<span>Do Not Disturb</span>
 												</div>
@@ -2335,6 +2379,7 @@ const Dock = memo(function Dock() {
 								</motion.div>
 							</AnimatePresence>
 						</div>
+						</motion.div>
 					</motion.div>
 				)}
 			</AnimatePresence>
@@ -2347,96 +2392,107 @@ const Dock = memo(function Dock() {
 						className="unified-notch-popover start-menu-notch-popover"
 						initial={{
 							opacity: 0,
-							scaleX: 0,
+							scaleX: 0.1,
+							scaleY: 0.15,
 							top: 20
 						}}
 						animate={{
 							opacity: 1,
 							scaleX: 1,
+							scaleY: 1,
 							top: 20
 						}}
 						exit={{
 							opacity: 0,
-							scaleX: 0,
+							scaleX: 0.1,
+							scaleY: 0.15,
 							top: 20,
 							transition: POPOVER_MORPH_EXIT
 						}}
-						style={{ originX: 0 }}
+						style={{ originX: 0, originY: 0 }}
 						transition={POPOVER_MORPH_TRANSITION}
 						onClick={(e) => e.stopPropagation()}
 					>
 						<DockEarTop />
 						<DockEarBottom />
 
-						<div className="start-menu-section-label">Folders</div>
-						<button
-							type="button"
-							className="start-menu-item"
-							onClick={() => handleOpenFolder("thispc", "shell:MyComputerFolder")}
+						<motion.div
+							className="popover-morph-content"
+							initial={{ opacity: 0 }}
+							animate={{ opacity: 1 }}
+							exit={{ opacity: 0, transition: { duration: 0.08 } }}
+							transition={{ duration: 0.18, delay: 0.26 }}
 						>
-							<Monitor size={15} />
-							<span>This PC</span>
-						</button>
-						<button
-							type="button"
-							className="start-menu-item"
-							onClick={() => handleOpenFolder("downloads", "shell:Downloads")}
-						>
-							<Download size={15} />
-							<span>Downloads</span>
-						</button>
-						<button
-							type="button"
-							className="start-menu-item"
-							onClick={() => handleOpenFolder("documents", "shell:Personal")}
-						>
-							<FileText size={15} />
-							<span>Documents</span>
-						</button>
-						<button
-							type="button"
-							className="start-menu-item"
-							onClick={() => handleOpenFolder("music", "shell:My Music")}
-						>
-							<Music size={15} />
-							<span>Music</span>
-						</button>
-						<button
-							type="button"
-							className="start-menu-item"
-							onClick={() => handleOpenFolder("videos", "shell:My Video")}
-						>
-							<Film size={15} />
-							<span>Videos</span>
-						</button>
+							<div className="start-menu-section-label">Folders</div>
+							<button
+								type="button"
+								className="start-menu-item"
+								onClick={() => handleOpenFolder("thispc", "shell:MyComputerFolder")}
+							>
+								<Monitor size={15} />
+								<span>This PC</span>
+							</button>
+							<button
+								type="button"
+								className="start-menu-item"
+								onClick={() => handleOpenFolder("downloads", "shell:Downloads")}
+							>
+								<Download size={15} />
+								<span>Downloads</span>
+							</button>
+							<button
+								type="button"
+								className="start-menu-item"
+								onClick={() => handleOpenFolder("documents", "shell:Personal")}
+							>
+								<FileText size={15} />
+								<span>Documents</span>
+							</button>
+							<button
+								type="button"
+								className="start-menu-item"
+								onClick={() => handleOpenFolder("music", "shell:My Music")}
+							>
+								<Music size={15} />
+								<span>Music</span>
+							</button>
+							<button
+								type="button"
+								className="start-menu-item"
+								onClick={() => handleOpenFolder("videos", "shell:My Video")}
+							>
+								<Film size={15} />
+								<span>Videos</span>
+							</button>
 
-						<div className="start-menu-divider" />
+							<div className="start-menu-divider" />
 
-						<div className="start-menu-section-label">Power</div>
-						<button
-							type="button"
-							className="start-menu-item"
-							onClick={() => handlePowerAction("sleep")}
-						>
-							<Moon size={15} />
-							<span>Sleep</span>
-						</button>
-						<button
-							type="button"
-							className="start-menu-item"
-							onClick={() => handlePowerAction("restart")}
-						>
-							<RotateCw size={15} />
-							<span>Restart</span>
-						</button>
-						<button
-							type="button"
-							className="start-menu-item power-off"
-							onClick={() => handlePowerAction("poweroff")}
-						>
-							<Power size={15} />
-							<span>Power Off</span>
-						</button>
+							<div className="start-menu-section-label">Power</div>
+							<button
+								type="button"
+								className="start-menu-item"
+								onClick={() => handlePowerAction("sleep")}
+							>
+								<Moon size={15} />
+								<span>Sleep</span>
+							</button>
+							<button
+								type="button"
+								className="start-menu-item"
+								onClick={() => handlePowerAction("restart")}
+							>
+								<RotateCw size={15} />
+								<span>Restart</span>
+							</button>
+							<button
+								type="button"
+								className="start-menu-item power-off"
+								onClick={() => handlePowerAction("poweroff")}
+							>
+								<Power size={15} />
+								<span>Power Off</span>
+							</button>
+						</motion.div>
 					</motion.div>
 				)}
 			</AnimatePresence>
@@ -2532,8 +2588,8 @@ const Dock = memo(function Dock() {
 																		<span
 																			className="thumb-accent-dot"
 																			style={{
-																				backgroundColor: idx % 2 === 0 ? "#38bdf8" : "#e2869b",
-																				boxShadow: `0 0 6px ${idx % 2 === 0 ? "#38bdf8" : "#e2869b"}`
+																				backgroundColor: "var(--c-accent)",
+																				boxShadow: "0 0 6px var(--c-accent)"
 																			}}
 																		/>
 																		<span className="thumb-title-text" title={displayTitle}>

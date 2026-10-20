@@ -28,8 +28,8 @@
 	border-left: 0;
 	border-radius: 0 22px 22px 0;
 	box-shadow:
-		0 20px 50px -10px rgba(0, 0, 0, 0.55),
-		0 8px 20px -6px rgba(0, 0, 0, 0.35);
+		18px 14px 36px -8px rgba(0, 0, 0, 0.55),
+		10px 6px 16px -4px rgba(0, 0, 0, 0.35);
 
 	opacity: 0;
 	pointer-events: none;
@@ -38,7 +38,7 @@
 		min-height var(--morph),
 		grid-template-rows var(--morph),
 		--ear var(--morph),
-		opacity 0.15s ease 0.3s; /* closing: fade late after morphing */
+		opacity 0.22s cubic-bezier(0.32, 0.72, 0, 1) 0.05s;
 }
 
 .app-pop[data-open="true"] {
@@ -72,7 +72,7 @@
 
 .app-pop[data-open="true"] .app-pop__inner {
 	opacity: 1;
-	transition: opacity 0.25s ease 0.12s;
+	transition: opacity 0.22s ease 0.28s; /* ~60% of 0.5s morph */
 }
 
 /* Ears: attach popover smoothly to sidebar */
@@ -82,11 +82,23 @@
 	width: var(--ear);
 	height: var(--ear);
 	pointer-events: none;
+	opacity: 0;
 	transition:
 		width var(--morph),
 		height var(--morph),
 		top var(--morph),
-		bottom var(--morph);
+		bottom var(--morph),
+		opacity 0.15s ease;
+}
+
+.app-pop[data-open="true"] .app-pop__ear {
+	opacity: 1;
+	transition:
+		width var(--morph),
+		height var(--morph),
+		top var(--morph),
+		bottom var(--morph),
+		opacity 0.2s ease 0.08s;
 }
 
 .app-pop__ear--top {

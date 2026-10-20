@@ -100,6 +100,16 @@ export function checkAppFocused(app: AppInfo, activeAppName: string): boolean {
 	// 1. Direct name match
 	if (name === fg) return true;
 
+	// File Explorer aliases
+	if (
+		(fg === "file explorer" || fg === "windows explorer") &&
+		(name === "file explorer" ||
+			name === "windows explorer" ||
+			app.path.toLowerCase().includes("explorer.exe"))
+	) {
+		return true;
+	}
+
 	// 2. Window title match in all_hwnds
 	if (app.all_hwnds && app.all_hwnds.length > 0) {
 		for (const [_, title] of app.all_hwnds) {

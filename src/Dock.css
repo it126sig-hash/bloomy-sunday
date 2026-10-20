@@ -354,6 +354,10 @@ body {
 }
 
 .fallback-icon {
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	text-align: center;
 	font-size: 16px;
 	font-weight: 600;
 	color: rgba(255, 255, 255, 0.7);
@@ -794,7 +798,7 @@ body {
 
 /* ==================== CAELESTIA SHELL SIDEBAR ==================== */
 :root {
-	--c-sidebar-w: 40px;
+	--c-sidebar-w: 48px;
 	--c-frame-bg: #1a1920;
 	--c-card-bg: rgba(34, 34, 43, 0.75);
 	--c-card-hover: rgba(38, 38, 49, 0.9);
@@ -825,7 +829,7 @@ body {
 	align-items: center;
 	justify-content: space-between;
 	padding: 14px 0;
-	z-index: 50;
+	z-index: 70;
 	position: fixed;
 	left: 0;
 	top: 0;
@@ -886,11 +890,12 @@ body {
 	flex-direction: column;
 	align-items: center;
 	background: var(--c-card-bg);
-	padding: 6px 2px;
+	padding: 10px 3px;
 	border-radius: 22px;
-	width: 36px;
+	width: 40px;
+	margin: 0 auto;
 	box-sizing: border-box;
-	border: 1px solid var(--c-border);
+	border: none;
 	transition: background 0.3s ease;
 }
 
@@ -903,7 +908,7 @@ body {
 	overflow-y: auto;
 	overflow-x: hidden;
 	width: 100%;
-	padding: 2px 2px;
+	padding: 2px 0;
 	box-sizing: border-box;
 	scrollbar-width: none;
 	-ms-overflow-style: none;
@@ -932,7 +937,7 @@ body {
 }
 .sidebar-scroll-arrow:hover {
 	color: var(--c-accent, #e2869b);
-	background: rgba(226, 134, 155, 0.15);
+	background: var(--c-accent-soft, rgba(226, 134, 155, 0.15));
 }
 
 .sidebar-reorder-group {
@@ -943,43 +948,55 @@ body {
 	width: 100%;
 }
 
-/* Mini App Icon Item */
-.sidebar-mini-app-wrap {
-	position: relative;
-	width: 28px !important;
-	height: 28px !important;
+.sidebar-reorder-item {
 	display: flex;
 	align-items: center;
 	justify-content: center;
-	margin: 1.5px 0 !important;
+	width: 100%;
+}
+
+/* Mini App Icon Item */
+.sidebar-mini-app-wrap {
+	position: relative;
+	width: 34px !important;
+	height: 30px !important;
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	margin: 0 !important;
 }
 
 .sidebar-app-focused-bg {
 	position: absolute;
-	inset: 0;
-	border-radius: 9px;
+	left: 4px;
+	right: 4px;
+	top: 2px;
+	bottom: 2px;
+	border-radius: 8px;
 	background: var(--c-card-hover, rgba(255, 255, 255, 0.09));
-	border: 1px solid rgba(255, 255, 255, 0.08);
+	border: 1px solid var(--c-accent-soft, rgba(255, 255, 255, 0.08));
 	box-shadow: 0 2px 8px rgba(0, 0, 0, 0.2);
 	pointer-events: none;
 	z-index: 0;
 }
 .light-mode .sidebar-app-focused-bg {
 	background: rgba(0, 0, 0, 0.06);
-	border-color: rgba(0, 0, 0, 0.06);
+	border-color: var(--c-accent-soft, rgba(0, 0, 0, 0.06));
 	box-shadow: 0 2px 6px rgba(0, 0, 0, 0.05);
 }
 
 .sidebar-mini-icon {
-	width: 24px !important;
-	height: 24px !important;
+	width: 26px !important;
+	height: 26px !important;
 	border-radius: 8px !important;
 	display: flex;
 	align-items: center;
 	justify-content: center;
 	cursor: pointer;
 	padding: 1px;
+	box-sizing: border-box;
 	position: relative;
+	margin: 0 !important;
 	z-index: 1;
 }
 .sidebar-mini-icon img {
@@ -998,18 +1015,19 @@ body {
 /* Focused & Unfocused App Indicators */
 .sidebar-app-indicator {
 	position: absolute;
-	left: -2px;
-	top: 50%;
-	transform: translateY(-50%);
+	left: -0.5px;
+	top: 0;
+	bottom: 0;
+	margin: auto 0;
 	pointer-events: none;
 	z-index: 2;
 }
 
 .sidebar-app-indicator.focused,
 .sidebar-app-active-dot {
-	width: 3.5px;
-	height: 14px;
-	border-radius: 3px;
+	width: 2.5px;
+	height: 12px;
+	border-radius: 2px;
 	background: var(--c-accent);
 	box-shadow: 0 0 8px var(--c-accent);
 }
@@ -1019,14 +1037,15 @@ body {
 	flex-direction: column;
 	align-items: center;
 	gap: 2.5px;
+	height: fit-content;
 }
 
 .sidebar-app-indicator.unfocused::before,
 .sidebar-app-indicator-subdot {
 	content: "";
 	display: block;
-	width: 4px;
-	height: 4px;
+	width: 3px;
+	height: 3px;
 	border-radius: 50%;
 	background: var(--c-accent);
 	box-shadow: 0 0 6px var(--c-accent-soft);
@@ -1090,9 +1109,10 @@ body {
 	flex-direction: column;
 	align-items: center;
 	gap: 8px;
-	width: 36px;
+	width: 38px;
+	margin: 0 auto;
 	box-sizing: border-box;
-	border: 1px solid var(--c-border);
+	border: none;
 	transition: background 0.3s ease;
 }
 
@@ -1141,14 +1161,14 @@ body {
 
 .sys-btn.sys-status-connected,
 .sys-btn.sys-status-active {
-	color: #34c759 !important;
+	color: var(--c-accent) !important;
 }
 
 .sys-btn.active,
 .sys-btn.active:hover {
-	color: #34c759 !important;
-	background: rgba(52, 199, 89, 0.18) !important;
-	box-shadow: 0 0 10px rgba(52, 199, 89, 0.28) !important;
+	color: var(--c-accent) !important;
+	background: var(--c-accent-soft) !important;
+	box-shadow: 0 0 10px var(--c-accent-soft) !important;
 	transform: scale(1.1);
 }
 
@@ -1162,9 +1182,9 @@ body {
 
 .systray-toggle-btn.active,
 .systray-toggle-btn.active:hover {
-	color: #34c759 !important;
-	background: rgba(52, 199, 89, 0.18) !important;
-	box-shadow: 0 0 10px rgba(52, 199, 89, 0.28) !important;
+	color: var(--c-accent) !important;
+	background: var(--c-accent-soft) !important;
+	box-shadow: 0 0 10px var(--c-accent-soft) !important;
 }
 
 .sidebar-bell-btn {
@@ -1193,18 +1213,18 @@ body {
 }
 .sidebar-clock:hover,
 .sidebar-clock.active {
-	color: #34c759;
-	background: rgba(52, 199, 89, 0.16);
+	color: var(--c-accent);
+	background: var(--c-accent-soft);
 }
 .clock-dots {
-	color: #34c759 !important;
+	color: var(--c-accent) !important;
 	font-size: 9px;
 	font-weight: 700;
 	letter-spacing: 1.5px;
 	line-height: 1;
 	opacity: 1;
 	margin: 1px 0;
-	text-shadow: 0 0 6px rgba(52, 199, 89, 0.45);
+	text-shadow: 0 0 6px var(--c-accent-soft);
 }
 
 /* ==================== CAMELLIA RICE NOTCH POPOVERS ==================== */
@@ -1243,7 +1263,8 @@ body {
 		width 0.45s cubic-bezier(0.32, 0.72, 0, 1),
 		height 0.45s cubic-bezier(0.32, 0.72, 0, 1),
 		top 0.45s cubic-bezier(0.32, 0.72, 0, 1),
-		bottom 0.45s cubic-bezier(0.32, 0.72, 0, 1);
+		bottom 0.45s cubic-bezier(0.32, 0.72, 0, 1),
+		opacity 0.2s ease;
 }
 
 .dock-morph-ear--top,
@@ -1278,12 +1299,19 @@ body {
 	border: 1px solid var(--c-border);
 	border-left: none;
 	box-shadow:
-		0 20px 50px -10px rgba(0, 0, 0, 0.55),
-		0 8px 20px -6px rgba(0, 0, 0, 0.35);
+		18px 14px 36px -8px rgba(0, 0, 0, 0.55),
+		10px 6px 16px -4px rgba(0, 0, 0, 0.35);
 	z-index: 60;
 	pointer-events: auto;
 	transform-origin: left center;
 	overflow: visible;
+}
+
+.popover-morph-content {
+	width: 100%;
+	display: flex;
+	flex-direction: column;
+	min-height: 0;
 }
 
 /* 1. Bottom-Left Tray Notch Popover */
@@ -1389,8 +1417,8 @@ body {
 }
 
 .popover-subtab-btn.active {
-	color: #e2869b;
-	background: rgba(226, 134, 155, 0.16);
+	color: var(--c-accent);
+	background: var(--c-accent-soft);
 }
 
 .popover-close-btn {
@@ -1407,7 +1435,7 @@ body {
 }
 
 .popover-close-btn:hover {
-	color: #e2869b;
+	color: var(--c-accent);
 }
 
 .tray-popover-content {
@@ -1467,8 +1495,8 @@ body {
 	width: 8px;
 	height: 8px;
 	border-radius: 50%;
-	background: #e2869b;
-	box-shadow: 0 0 8px #e2869b;
+	background: var(--c-accent);
+	box-shadow: 0 0 8px var(--c-accent);
 	flex-shrink: 0;
 }
 
@@ -1508,7 +1536,7 @@ body {
 }
 
 .app-hover-new-btn:hover {
-	color: #e2869b;
+	color: var(--c-accent);
 	background: rgba(255, 255, 255, 0.1);
 }
 
@@ -1736,7 +1764,7 @@ body {
 }
 
 .thumb-tile-vertical:hover .thumb-switch-overlay {
-	background: rgba(226, 134, 155, 0.08);
+	background: var(--c-accent-soft);
 }
 
 .thumb-switch-badge {
@@ -1746,10 +1774,10 @@ body {
 	font-size: 8.5px;
 	font-weight: 600;
 	background: rgba(26, 25, 32, 0.92);
-	color: #e2869b;
+	color: var(--c-accent);
 	padding: 3px 8px;
 	border-radius: 20px;
-	border: 1px solid rgba(226, 134, 155, 0.4);
+	border: 1px solid var(--c-accent);
 	box-shadow: 0 2px 8px rgba(0, 0, 0, 0.4);
 }
 
@@ -1790,16 +1818,16 @@ body {
 
 .clock-date-text {
 	font-size: 10px;
-	color: #e2869b;
+	color: var(--c-accent);
 	margin-top: 4px;
 }
 
 .clock-sync-pill {
 	padding: 4px 10px;
 	border-radius: 10px;
-	background: rgba(226, 134, 155, 0.15);
-	border: 1px solid rgba(226, 134, 155, 0.4);
-	color: #e2869b;
+	background: var(--c-accent-soft);
+	border: 1px solid var(--c-accent);
+	color: var(--c-accent);
 	font-size: 10px;
 	font-weight: 600;
 	cursor: pointer;
@@ -1807,7 +1835,8 @@ body {
 }
 
 .clock-sync-pill:hover {
-	background: rgba(226, 134, 155, 0.25);
+	background: var(--c-accent-soft);
+	filter: brightness(1.2);
 }
 
 .dnd-card {
@@ -1823,7 +1852,7 @@ body {
 }
 
 .dnd-card:hover {
-	border-color: rgba(226, 134, 155, 0.35);
+	border-color: var(--c-accent);
 }
 
 .dnd-left {
@@ -1841,7 +1870,7 @@ body {
 }
 
 .dnd-status-tag.active {
-	color: #e2869b;
+	color: var(--c-accent);
 }
 
 .thumb-placeholder {

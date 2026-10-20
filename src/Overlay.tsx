@@ -11,6 +11,7 @@ import { getCurrentWebviewWindow } from "@tauri-apps/api/webviewWindow";
 import { MixerIcon, SpeakerIcon } from "./icons";
 import "./Overlay.css";
 import { EdgeSurface } from "./components/EdgeSurface";
+import { AltTab } from "./components/AltTab";
 import { initTheme } from "./theme";
 
 // ─── App Volume Mixer ───────────────────────────────────────────────────────
@@ -198,7 +199,10 @@ function ControlsNotch({
 	brightness,
 	onBrightnessChange,
 	volumeEnabled = true,
-	brightnessEnabled = true
+	brightnessEnabled = true,
+	shadowEnabled = true,
+	shadowIntensity = 0.5,
+	shadowSpread = 0
 }: {
 	volume: number;
 	isMuted: boolean;
@@ -209,6 +213,9 @@ function ControlsNotch({
 	onBrightnessChange: (val: number) => void;
 	volumeEnabled?: boolean;
 	brightnessEnabled?: boolean;
+	shadowEnabled?: boolean;
+	shadowIntensity?: number;
+	shadowSpread?: number;
 }) {
 	const percentage = Math.round(volume * 100);
 	const volumeBarRef = useRef<HTMLDivElement>(null);
@@ -432,6 +439,11 @@ function ControlsNotch({
 			<motion.div
 				ref={shellRef}
 				className="controls-notch"
+				style={{
+					boxShadow: shadowEnabled
+						? `-14px 0 35px ${shadowSpread}px rgba(0, 0, 0, ${(shadowIntensity * 0.7).toFixed(3)})`
+						: "none"
+				}}
 				animate={{ width: mixerExpanded ? baseWidth + mixerPanelWidth : baseWidth }}
 				transition={{ duration: 0.45, ease: [0.32, 0.72, 0, 1] }}
 				onAnimationComplete={reportPanelBounds}
@@ -580,6 +592,17 @@ function OverlayApp() {
 	const [brightnessEdgeEnabled, setBrightnessEdgeEnabled] = useState(
 		() => localStorage.getItem("bloom-brightness-edge-enabled") !== "false"
 	);
+	const [overlayShadowEnabled, setOverlayShadowEnabled] = useState(
+		() => localStorage.getItem("bloom-overlay-shadow-enabled") !== "false"
+	);
+	const [overlayShadowIntensity, setOverlayShadowIntensity] = useState(() => {
+		const val = localStorage.getItem("bloom-overlay-shadow-intensity");
+		return val !== null ? parseFloat(val) : 0.5;
+	});
+	const [overlayShadowSpread, setOverlayShadowSpread] = useState(() => {
+		const val = localStorage.getItem("bloom-overlay-shadow-spread");
+		return val !== null ? parseInt(val, 10) : 0;
+	});
 
 	// Screen Corners state (Camellia Desktop Rice style)
 	const [cornersEnabled, setCornersEnabled] = useState(
@@ -633,6 +656,15 @@ function OverlayApp() {
 				}
 				if (settings && settings["bloom-dock-enabled"] !== undefined) {
 					setDockEnabled(settings["bloom-dock-enabled"] !== "false");
+				}
+				if (settings && settings["bloom-overlay-shadow-enabled"] !== undefined) {
+					setOverlayShadowEnabled(settings["bloom-overlay-shadow-enabled"] !== "false");
+				}
+				if (settings && settings["bloom-overlay-shadow-intensity"] !== undefined) {
+					setOverlayShadowIntensity(parseFloat(String(settings["bloom-overlay-shadow-intensity"])) || 0.5);
+				}
+				if (settings && settings["bloom-overlay-shadow-spread"] !== undefined) {
+					setOverlayShadowSpread(parseInt(String(settings["bloom-overlay-shadow-spread"]), 10) || 0);
 				}
 			})
 			.catch(console.error);
@@ -794,6 +826,9 @@ function OverlayApp() {
 		"bloom-corners-enabled": (val: any) => setCornersEnabled(val !== "false" && val !== false),
 		"bloom-corner-size": (val: any) => setCornerSize(parseInt(String(val), 10) || 26),
 		"bloom-dock-enabled": (val: any) => setDockEnabled(val !== "false" && val !== false),
+		"bloom-overlay-shadow-enabled": (val: any) => setOverlayShadowEnabled(val !== "false" && val !== false),
+		"bloom-overlay-shadow-intensity": (val: any) => setOverlayShadowIntensity(parseFloat(String(val)) || 0.5),
+		"bloom-overlay-shadow-spread": (val: any) => setOverlayShadowSpread(parseInt(String(val), 10) || 0),
 		"bloom-scale": setScale
 	});
 
@@ -992,10 +1027,20 @@ function OverlayApp() {
 								onBrightnessChange={handleBrightnessChange}
 								volumeEnabled={volumeOverlayEnabled}
 								brightnessEnabled={brightnessOverlayEnabled}
+								shadowEnabled={overlayShadowEnabled}
+								shadowIntensity={overlayShadowIntensity}
+								shadowSpread={overlayShadowSpread}
 								key="controls-island"
 							/>
 						)}
 					</AnimatePresence>
+				</div>
+			)}
+
+			{/* Alt+Tab Task Switcher */}
+			{mode !== "splash" && mode !== "updating" && (
+				<div style={{ zoom: scale }}>
+					<AltTab />
 				</div>
 			)}
 

@@ -61,6 +61,8 @@ interface DockTabProps {
 	toggleDockAdaptive: () => void;
 	dockWinNumberEnabled: boolean;
 	toggleDockWinNumber: () => void;
+	alttabEnabled: boolean;
+	toggleAlttab: () => void;
 	dockExtrasPosition: string;
 	handleDockExtrasPositionChange: (position: string) => void;
 	dockExtrasDrives: boolean;
@@ -93,6 +95,8 @@ export function DockTab({
 	toggleDockAdaptive,
 	dockWinNumberEnabled,
 	toggleDockWinNumber,
+	alttabEnabled,
+	toggleAlttab,
 	dockExtrasPosition,
 	handleDockExtrasPositionChange,
 	dockExtrasDrives,
@@ -202,13 +206,29 @@ export function DockTab({
 							icon={Keyboard}
 							label="Win+Number Shortcuts"
 							desc="Open pinned apps with Win+1 through Win+9"
-							divider={dockMode === "fixed"}
+							divider={true}
 						>
 							<label className="toggle-switch">
 								<input
 									type="checkbox"
 									checked={dockWinNumberEnabled}
 									onChange={toggleDockWinNumber}
+								/>
+								<span className="slider"></span>
+							</label>
+						</SettingRow>
+
+						<SettingRow
+							icon={Keyboard}
+							label="Alt+Tab Task Switcher"
+							desc="Replace native Alt+Tab with Bloom's sleek vertical drawer"
+							divider={dockMode === "fixed"}
+						>
+							<label className="toggle-switch">
+								<input
+									type="checkbox"
+									checked={alttabEnabled}
+									onChange={toggleAlttab}
 								/>
 								<span className="slider"></span>
 							</label>

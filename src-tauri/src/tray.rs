@@ -361,8 +361,11 @@ impl TrayExposure {
                 self.overflow = Some(hwnd);
                 let _ = ShowWindow(hwnd, SW_SHOWNOACTIVATE);
             }
-            if has_icons(hwnd) {
-                return Ok(());
+            for _ in 0..6 {
+                if has_icons(hwnd) {
+                    return Ok(());
+                }
+                std::thread::sleep(std::time::Duration::from_millis(25));
             }
         }
         // Windows 11's tray controls live in a child XAML bridge, not in the
@@ -393,16 +396,26 @@ impl TrayExposure {
             if element
                 .CurrentAutomationId()
                 .is_ok_and(|s| s == "SystemTrayIcon")
-                && element
-                    .CurrentName()
-                    .is_ok_and(|s| s.to_string().starts_with("Show Hidden Icons"))
+                && (element.CurrentName().is_ok_and(|s| {
+                    let lower = s.to_string().to_lowercase();
+                    lower.starts_with("show hidden")
+                        || lower.contains("hidden")
+                        || lower.contains("tersembunyi")
+                        || lower.contains("ausgeblendet")
+                        || lower.contains("masqu")
+                        || lower.contains("oculto")
+                        || lower.contains("chevron")
+                }) || element.CurrentControlType().ok() == Some(UIA_ButtonControlTypeId))
             {
                 let pattern = element
                     .GetCurrentPatternAs::<IUIAutomationInvokePattern>(UIA_InvokePatternId)
                     .map_err(|e| e.to_string())?;
                 if element
                     .CurrentName()
-                    .is_ok_and(|name| name.to_string().ends_with("Hide"))
+                    .is_ok_and(|name| {
+                        let lower = name.to_string().to_lowercase();
+                        lower.ends_with("hide") || lower.contains("sembunyikan")
+                    })
                 {
                     // Explorer remembers an open chevron even after Bloom hides
                     // its host; close that stale state before reopening it.
@@ -510,16 +523,6 @@ unsafe fn find_overflow_icon(
     icons: &[Icon],
     target: &Icon,
 ) -> Result<IUIAutomationElement3, String> {
-    let order = tray_order()?;
-    let mut hidden: Vec<_> = icons.iter().filter(|icon| !icon.promoted).collect();
-    hidden.sort_by_key(|icon| order.get(&icon.key).copied().unwrap_or(usize::MAX));
-    if hidden.iter().any(|icon| !order.contains_key(&icon.key)) {
-        return Err("Windows tray order changed. Please try again.".into());
-    }
-    let position = hidden
-        .iter()
-        .position(|icon| icon.key == target.key)
-        .ok_or("This app's tray icon is not in the overflow.")?;
     let hwnd = FindWindowW(w!("TopLevelWindowForOverflowXamlIsland"), PCWSTR::null())
         .or_else(|_| FindWindowW(w!("NotifyIconOverflowWindow"), PCWSTR::null()))
         .map_err(|_| "Windows tray overflow is unavailable.")?;
@@ -553,47 +556,35 @@ unsafe fn find_overflow_icon(
             buttons.push(element);
         }
     }
-    if buttons.len() != hidden.len() {
-        // Some overflow icons can't be attributed to a process Bloom can read,
-        // so positions don't line up. Fall back to the button whose label
-        // names the target app, but only when exactly one does and it names
-        // no other known icon; otherwise opening a menu could hit another app.
-        let labelled: Vec<_> = buttons
-            .iter()
-            .filter(|button| {
-                let label = button.CurrentName().unwrap_or_default().to_string();
-                matches_icon_label(&label, target)
-                    && !hidden
-                        .iter()
-                        .any(|icon| icon.key != target.key && matches_icon_label(&label, icon))
-            })
-            .collect();
-        if let [button] = labelled[..] {
-            return button.cast().map_err(|e| e.to_string());
-        }
-        return Err("Windows tray icons changed while opening the menu. Please try again.".into());
+
+    // 1. Prioritize direct unique label matching. This is the most reliable way
+    // because tooltips are live and unique for almost all apps.
+    let labelled: Vec<_> = buttons
+        .iter()
+        .filter(|button| {
+            let label = button.CurrentName().unwrap_or_default().to_string();
+            matches_icon_label(&label, target)
+                && !icons
+                    .iter()
+                    .any(|icon| icon.key != target.key && matches_icon_label(&label, icon))
+        })
+        .collect();
+    if let [button] = labelled[..] {
+        return button.cast().map_err(|e| e.to_string());
     }
-    // Name matches provide cross-checks of Explorer's ordered UI tree, but
-    // cannot be required for every icon because tooltip text is app-defined.
-    // An icon without a name (an app with no tooltip, or one that just
-    // re-registered after Explorer restarted) simply can't be cross-checked;
-    // it must not block the icon the user clicked.
-    for (button_index, button) in buttons.iter().enumerate() {
-        let label = button.CurrentName().unwrap_or_default().to_string();
-        if label.trim().is_empty() {
-            continue;
-        }
-        let matches: Vec<_> = hidden
-            .iter()
-            .enumerate()
-            .filter(|(_, icon)| matches_icon_label(&label, icon))
-            .map(|(index, _)| index)
-            .collect();
-        if matches.len() == 1 && matches[0] != button_index {
-            return Err("Windows tray icon order changed. Please try again.".into());
+
+    // 2. Fall back to UIOrderList index matching when label matching didn't yield a unique button.
+    if let Ok(order) = tray_order() {
+        let mut hidden: Vec<_> = icons.iter().filter(|icon| !icon.promoted).collect();
+        hidden.sort_by_key(|icon| order.get(&icon.key).copied().unwrap_or(usize::MAX));
+        if let Some(position) = hidden.iter().position(|icon| icon.key == target.key) {
+            if position < buttons.len() {
+                return buttons.remove(position).cast().map_err(|e| e.to_string());
+            }
         }
     }
-    buttons.remove(position).cast().map_err(|e| e.to_string())
+
+    Err("Windows could not identify this app's tray icon.".into())
 }
 
 unsafe fn find_promoted_icon(
@@ -650,12 +641,23 @@ unsafe fn find_promoted_icon(
             matches.push(element);
         }
     }
-    // The icon's position already identifies exactly one button, so it's
-    // used even when its app set no tooltip for it.
-    if matches.len() != 1 {
-        return Err("Windows could not identify this app's tray icon.".into());
+    if matches.len() == 1 {
+        return matches.remove(0).cast().map_err(|e| e.to_string());
     }
-    matches.remove(0).cast().map_err(|e| e.to_string())
+
+    // Fall back to unique label matching if coordinate hit test was ambiguous or missed
+    let labelled: Vec<_> = (0..elements.Length().unwrap_or(0))
+        .filter_map(|i| elements.GetElement(i).ok())
+        .filter(|el| {
+            el.CurrentAutomationId().is_ok_and(|id| id == "SystemTrayIcon")
+                && el.CurrentName().is_ok_and(|name| matches_icon_label(&name.to_string(), target))
+        })
+        .collect();
+    if labelled.len() == 1 {
+        return labelled.into_iter().next().unwrap().cast().map_err(|e| e.to_string());
+    }
+
+    Err("Windows could not identify this app's tray icon.".into())
 }
 
 /// Visible top-level windows.
@@ -719,16 +721,22 @@ unsafe fn move_new_menu_to(app_path: &str, before: &[HWND], anchor: POINT) -> Op
         let x = anchor
             .x
             .clamp(area.left, (area.right - width).max(area.left));
-        let y = (anchor.y - height).clamp(area.top, (area.bottom - height).max(area.top));
+        let y = if anchor.y - height >= area.top {
+            anchor.y - height
+        } else {
+            (anchor.y + 12).min(area.bottom - height)
+        };
+        let y = y.clamp(area.top, (area.bottom - height).max(area.top));
         let _ = SetWindowPos(
             menu,
-            None,
+            Some(HWND_TOPMOST),
             x,
             y,
             0,
             0,
-            SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE,
+            SWP_NOSIZE | SWP_SHOWWINDOW,
         );
+        let _ = SetForegroundWindow(menu);
         return Some(menu);
     }
     None
@@ -764,10 +772,16 @@ pub fn interact(key: &str, context_menu: bool) -> Result<(), String> {
         }
         let mut exposure = TrayExposure::new()?;
         let element = if icon.promoted {
-            find_promoted_icon(&automation, icon)?
+            find_promoted_icon(&automation, icon)
+                .or_else(|_| {
+                    exposure.expose_overflow(&automation)?;
+                    find_overflow_icon(&automation, &icons, icon)
+                })?
         } else {
-            exposure.expose_overflow(&automation)?;
-            find_overflow_icon(&automation, &icons, icon)?
+            exposure
+                .expose_overflow(&automation)
+                .and_then(|_| find_overflow_icon(&automation, &icons, icon))
+                .or_else(|_| find_promoted_icon(&automation, icon))?
         };
         Shell_NotifyIconGetRect(&icon.identifier)
             .map_err(|_| "This tray icon is no longer running.")?;
@@ -780,19 +794,32 @@ pub fn interact(key: &str, context_menu: bool) -> Result<(), String> {
                 .ShowContextMenu()
                 .map_err(|_| "Windows could not open this app's native tray menu.".to_string())?;
             let menu = move_new_menu_to(&icon.path, &before, cursor);
-            drop(exposure);
             if let Some(menu) = menu {
                 wait_for_menu_close(menu);
+            } else {
+                std::thread::sleep(std::time::Duration::from_millis(200));
             }
+            drop(exposure);
             Ok(())
         } else {
             let element: IUIAutomationElement = element.cast().map_err(|e| e.to_string())?;
-            let pattern = element
-                .GetCurrentPatternAs::<IUIAutomationInvokePattern>(UIA_InvokePatternId)
-                .map_err(|e| e.to_string())?;
-            pattern
-                .Invoke()
-                .map_err(|_| "Windows could not activate this tray icon.".to_string())
+            if let Ok(pattern) =
+                element.GetCurrentPatternAs::<IUIAutomationInvokePattern>(UIA_InvokePatternId)
+            {
+                if pattern.Invoke().is_ok() {
+                    return Ok(());
+                }
+            }
+            if let Ok(legacy) = element
+                .GetCurrentPatternAs::<IUIAutomationLegacyIAccessiblePattern>(
+                    UIA_LegacyIAccessiblePatternId,
+                )
+            {
+                if legacy.DoDefaultAction().is_ok() {
+                    return Ok(());
+                }
+            }
+            Err("Windows could not activate this tray icon.".to_string())
         }
     }
 }

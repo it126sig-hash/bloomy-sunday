@@ -1,0 +1,312 @@
+/* ─── Alt+Tab Task Switcher Notch (Right Edge) ────────────────────────── */
+
+.alttab-backdrop {
+	position: fixed;
+	inset: 0;
+	background: transparent;
+	z-index: 998;
+	pointer-events: auto;
+}
+
+.alttab-wrapper {
+	--ear: 22px;
+	--surface-bg: var(--c-frame-bg, var(--bloom-bg, rgba(22, 20, 26, 0.94)));
+	position: fixed;
+	right: 0;
+	top: 50%;
+	z-index: 999;
+	isolation: isolate;
+	pointer-events: auto;
+	overflow: visible;
+	font-family:
+		"Inter",
+		-apple-system,
+		BlinkMacSystemFont,
+		"Segoe UI",
+		Roboto,
+		Helvetica,
+		Arial,
+		sans-serif;
+	-webkit-font-smoothing: antialiased;
+	-moz-osx-font-smoothing: grayscale;
+}
+
+/* Liquid Notch Ears (Right Edge attaching to screen border) */
+.alttab-ear {
+	position: absolute;
+	right: 0;
+	width: var(--ear, 22px);
+	height: calc(var(--ear, 22px) + 1px);
+	pointer-events: none;
+	z-index: 10;
+}
+
+.alttab-ear--top {
+	top: calc(-1 * var(--ear, 22px));
+	background: radial-gradient(
+		circle at 0% 0%,
+		transparent var(--ear, 22px),
+		var(--surface-bg) calc(var(--ear, 22px) + 0.5px)
+	);
+}
+
+.alttab-ear--bottom {
+	bottom: calc(-1 * var(--ear, 22px));
+	background: radial-gradient(
+		circle at 0% 100%,
+		transparent var(--ear, 22px),
+		var(--surface-bg) calc(var(--ear, 22px) + 0.5px)
+	);
+}
+
+.alttab-drawer {
+	position: relative;
+	width: 350px;
+	height: min(720px, 86vh);
+	max-height: 86vh;
+	display: flex;
+	flex-direction: column;
+	border-radius: 22px 0 0 22px;
+	background: var(--surface-bg);
+	backdrop-filter: blur(28px) saturate(180%);
+	-webkit-backdrop-filter: blur(28px) saturate(180%);
+	border: 1px solid var(--bloom-border, rgba(255, 255, 255, 0.08));
+	border-right: none;
+	box-shadow: var(--alttab-shadow, -14px 0 40px rgba(0, 0, 0, 0.5));
+	color: var(--bloom-text, #ffffff);
+	overflow: hidden;
+	user-select: none;
+}
+
+.alttab-search-box {
+	margin: 14px 14px 10px 14px;
+	height: 38px;
+	background: var(--bloom-group-bg, rgba(255, 255, 255, 0.06));
+	border: 1px solid var(--bloom-border, rgba(255, 255, 255, 0.12));
+	border-radius: 20px;
+	display: flex;
+	align-items: center;
+	padding: 0 12px;
+	gap: 8px;
+	transition: border-color 0.2s ease, background 0.2s ease;
+}
+
+.alttab-search-box:focus-within {
+	background: var(--bloom-group-bg, rgba(255, 255, 255, 0.09));
+	border-color: color-mix(in srgb, var(--bloom-accent, #007aff) 50%, transparent);
+}
+
+.alttab-search-icon {
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	color: var(--bloom-text-muted, rgba(255, 255, 255, 0.4));
+}
+
+.alttab-search-input {
+	flex: 1;
+	background: transparent;
+	border: none;
+	outline: none;
+	color: var(--bloom-text, #ffffff);
+	font-size: 13px;
+	font-family: inherit;
+}
+
+.alttab-search-input::placeholder {
+	color: var(--bloom-text-muted, rgba(255, 255, 255, 0.35));
+}
+
+.alttab-list {
+	flex: 1;
+	overflow-y: auto;
+	overflow-x: hidden;
+	padding: 2px 10px 14px 10px;
+	display: flex;
+	flex-direction: column;
+	gap: 4px;
+}
+
+/* Custom slim scrollbar */
+.alttab-list::-webkit-scrollbar {
+	width: 5px;
+}
+
+.alttab-list::-webkit-scrollbar-thumb {
+	background: var(--bloom-scrollbar-thumb, rgba(255, 255, 255, 0.16));
+	border-radius: 4px;
+}
+
+.alttab-list::-webkit-scrollbar-track {
+	background: transparent;
+}
+
+.alttab-item {
+	display: flex;
+	align-items: center;
+	padding: 8px 12px;
+	border-radius: 15px;
+	cursor: pointer;
+	position: relative;
+	transition: background 0.15s ease, border-color 0.15s ease, transform 0.15s ease;
+	border: 1px solid transparent;
+}
+
+.alttab-item:hover {
+	background: color-mix(in srgb, var(--bloom-text, #ffffff) 6%, transparent);
+}
+
+/* Selected item styling - follows accent with thin opacity */
+.alttab-item.selected {
+	background: var(--bloom-accent-soft, color-mix(in srgb, var(--bloom-accent, #007aff) 18%, transparent));
+	border: 1px solid color-mix(in srgb, var(--bloom-accent, #007aff) 45%, transparent);
+	box-shadow: 0 4px 16px color-mix(in srgb, var(--bloom-accent, #007aff) 15%, transparent);
+}
+
+.alttab-icon-box {
+	width: 36px;
+	height: 36px;
+	border-radius: 10px;
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	flex-shrink: 0;
+	background: var(--bloom-group-bg, rgba(255, 255, 255, 0.05));
+}
+
+.alttab-icon-img {
+	width: 24px;
+	height: 24px;
+	object-fit: contain;
+}
+
+.alttab-icon-fallback {
+	font-size: 14px;
+	font-weight: 600;
+	color: var(--bloom-text, rgba(255, 255, 255, 0.8));
+}
+
+.alttab-info {
+	margin-left: 11px;
+	flex: 1;
+	min-width: 0;
+	display: flex;
+	flex-direction: column;
+}
+
+.alttab-app-name {
+	font-size: 13.5px;
+	font-weight: 600;
+	color: var(--bloom-text, #ffffff);
+	line-height: 1.25;
+	white-space: nowrap;
+	overflow: hidden;
+	text-overflow: ellipsis;
+}
+
+.alttab-window-title {
+	font-size: 11.5px;
+	color: var(--bloom-text-muted, rgba(255, 255, 255, 0.45));
+	margin-top: 2px;
+	white-space: nowrap;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	line-height: 1.2;
+}
+
+.alttab-item.selected .alttab-window-title {
+	color: var(--bloom-text, rgba(255, 255, 255, 0.75));
+}
+
+.alttab-badge {
+	min-width: 22px;
+	height: 20px;
+	padding: 0 6px;
+	border-radius: 10px;
+	background: var(--bloom-accent-soft, color-mix(in srgb, var(--bloom-accent, #007aff) 18%, transparent));
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	font-size: 11px;
+	font-weight: 600;
+	color: var(--bloom-accent, #007aff);
+	flex-shrink: 0;
+	margin-left: 8px;
+}
+
+.alttab-empty {
+	padding: 30px 10px;
+	text-align: center;
+	color: var(--bloom-text-muted, rgba(255, 255, 255, 0.4));
+	font-size: 13px;
+}
+
+/* ─── Context Menu ──────────────────────────────────────────────────────── */
+
+.alttab-context-menu {
+	position: absolute;
+	z-index: 50;
+	min-width: 175px;
+	background: var(--surface-bg);
+	backdrop-filter: blur(28px) saturate(180%);
+	-webkit-backdrop-filter: blur(28px) saturate(180%);
+	border: 1px solid var(--bloom-border, rgba(255, 255, 255, 0.12));
+	border-radius: 12px;
+	padding: 5px;
+	box-shadow: 0 10px 28px rgba(0, 0, 0, 0.45);
+	display: flex;
+	flex-direction: column;
+	gap: 2px;
+	user-select: none;
+	font-family: inherit;
+	animation: alttab-menu-pop 0.12s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+@keyframes alttab-menu-pop {
+	from {
+		opacity: 0;
+		transform: scale(0.96);
+	}
+	to {
+		opacity: 1;
+		transform: scale(1);
+	}
+}
+
+.alttab-context-item {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	padding: 7px 10px;
+	border-radius: 8px;
+	font-size: 12.5px;
+	font-weight: 500;
+	color: var(--bloom-text, #ffffff);
+	cursor: pointer;
+	transition: background 0.12s ease, color 0.12s ease;
+}
+
+.alttab-context-item:hover {
+	background: var(--bloom-accent, #007aff);
+	color: #ffffff;
+}
+
+.alttab-context-item.quit:hover {
+	background: #ef4444;
+	color: #ffffff;
+}
+
+.alttab-context-item svg {
+	flex-shrink: 0;
+	opacity: 0.85;
+}
+
+.alttab-context-item:hover svg {
+	opacity: 1;
+}
+
+.alttab-context-divider {
+	height: 1px;
+	background: var(--bloom-border, rgba(255, 255, 255, 0.1));
+	margin: 3px 6px;
+}

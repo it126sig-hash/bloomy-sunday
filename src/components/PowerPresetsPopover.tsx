@@ -109,7 +109,7 @@ export function PowerPresetsPopover({
 			<div className="power-battery-card">
 				<div className="power-battery-icon-wrap">
 					{isCharging ? (
-						<BatteryCharging size={20} style={{ color: "#34C759" }} />
+						<BatteryCharging size={20} style={{ color: "var(--c-accent)" }} />
 					) : (
 						<Battery size={20} />
 					)}

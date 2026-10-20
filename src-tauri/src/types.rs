@@ -82,6 +82,16 @@ pub struct AppInfo {
     pub all_hwnds: Option<Vec<(isize, String)>>, // (hwnd, title)
 }
 
+#[derive(Serialize, Deserialize, Clone, Debug)]
+pub struct AltTabWindowInfo {
+    pub hwnd: isize,
+    pub title: String,
+    pub app_name: String,
+    pub path: String,
+    pub count: usize,
+    pub icon: Option<String>,
+}
+
 #[derive(Clone, Serialize)]
 pub struct BrightnessChangeEvent {
     pub brightness: u32,

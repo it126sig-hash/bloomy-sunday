@@ -113,6 +113,9 @@ export function useSettings() {
 	const [dockWinNumberEnabled, setDockWinNumberEnabled] = useState(
 		() => localStorage.getItem("bloom-dock-win-number-enabled") !== "false"
 	);
+	const [alttabEnabled, setAlttabEnabled] = useState(
+		() => localStorage.getItem("bloom-alttab-enabled") !== "false"
+	);
 	const [dockExtrasPosition, setDockExtrasPosition] = useState(
 		() => localStorage.getItem("bloom-dock-extras-position") || "off"
 	);
@@ -164,6 +167,9 @@ export function useSettings() {
 	const [themeTextColor, setThemeTextColor] = useState(
 		() => localStorage.getItem("bloom-theme-text-color") || "#ffffff"
 	);
+	const [themeAccentColor, setThemeAccentColor] = useState(
+		() => localStorage.getItem("bloom-theme-accent-color") || "#e2869b"
+	);
 	const [themeOpacity, setThemeOpacity] = useState(() => {
 		const val = localStorage.getItem("bloom-theme-opacity");
 		return val !== null ? parseFloat(val) : 0.8;
@@ -175,6 +181,50 @@ export function useSettings() {
 	const [themeBrightness, setThemeBrightness] = useState(() => {
 		const val = localStorage.getItem("bloom-theme-brightness");
 		return val !== null ? parseFloat(val) : 0.15;
+	});
+	const [dockShadowEnabled, setDockShadowEnabled] = useState(
+		() => localStorage.getItem("bloom-dock-shadow-enabled") !== "false"
+	);
+	const [dockShadowIntensity, setDockShadowIntensity] = useState(() => {
+		const val = localStorage.getItem("bloom-dock-shadow-intensity");
+		return val !== null ? parseFloat(val) : 0.5;
+	});
+	const [dockShadowSpread, setDockShadowSpread] = useState(() => {
+		const val = localStorage.getItem("bloom-dock-shadow-spread");
+		return val !== null ? parseInt(val, 10) : 0;
+	});
+	const [notchShadowEnabled, setNotchShadowEnabled] = useState(
+		() => localStorage.getItem("bloom-notch-shadow-enabled") !== "false"
+	);
+	const [notchShadowIntensity, setNotchShadowIntensity] = useState(() => {
+		const val = localStorage.getItem("bloom-notch-shadow-intensity");
+		return val !== null ? parseFloat(val) : 0.5;
+	});
+	const [notchShadowSpread, setNotchShadowSpread] = useState(() => {
+		const val = localStorage.getItem("bloom-notch-shadow-spread");
+		return val !== null ? parseInt(val, 10) : 0;
+	});
+	const [overlayShadowEnabled, setOverlayShadowEnabled] = useState(
+		() => localStorage.getItem("bloom-overlay-shadow-enabled") !== "false"
+	);
+	const [overlayShadowIntensity, setOverlayShadowIntensity] = useState(() => {
+		const val = localStorage.getItem("bloom-overlay-shadow-intensity");
+		return val !== null ? parseFloat(val) : 0.5;
+	});
+	const [overlayShadowSpread, setOverlayShadowSpread] = useState(() => {
+		const val = localStorage.getItem("bloom-overlay-shadow-spread");
+		return val !== null ? parseInt(val, 10) : 0;
+	});
+	const [alttabShadowEnabled, setAlttabShadowEnabled] = useState(
+		() => localStorage.getItem("bloom-alttab-shadow-enabled") !== "false"
+	);
+	const [alttabShadowIntensity, setAlttabShadowIntensity] = useState(() => {
+		const val = localStorage.getItem("bloom-alttab-shadow-intensity");
+		return val !== null ? parseFloat(val) : 0.5;
+	});
+	const [alttabShadowSpread, setAlttabShadowSpread] = useState(() => {
+		const val = localStorage.getItem("bloom-alttab-shadow-spread");
+		return val !== null ? parseInt(val, 10) : 0;
 	});
 	const [exportStatus, setExportStatus] = useState<"idle" | "exporting" | "success" | "error">(
 		"idle"
@@ -235,11 +285,24 @@ export function useSettings() {
 			apply(getVal("bloom-start-icon"), setStartIcon, (v) => v);
 			apply(getVal("bloom-dock-adaptive"), setDockAdaptive, readBool);
 			apply(getVal("bloom-dock-win-number-enabled"), setDockWinNumberEnabled, readBool);
+			apply(getVal("bloom-alttab-enabled"), setAlttabEnabled, readBool);
 			apply(getVal("bloom-dock-extras-position"), setDockExtrasPosition, (v) => v);
 			apply(getVal("bloom-dock-extras-drives"), setDockExtrasDrives, readBool);
 			apply(getVal("bloom-dock-extras-recycle-bin"), setDockExtrasRecycleBin, readBool);
 			apply(getVal("bloom-dock-extras-folders"), setDockExtrasFolders, (v) => v);
 			apply(getVal("bloom-dock-extras-custom-folders"), setDockExtrasCustomFolders, (v) => v);
+			apply(getVal("bloom-dock-shadow-enabled"), setDockShadowEnabled, readBool);
+			apply(getVal("bloom-dock-shadow-intensity"), setDockShadowIntensity, parseFloat);
+			apply(getVal("bloom-dock-shadow-spread"), setDockShadowSpread, (v) => parseInt(v, 10) || 0);
+			apply(getVal("bloom-notch-shadow-enabled"), setNotchShadowEnabled, readBool);
+			apply(getVal("bloom-notch-shadow-intensity"), setNotchShadowIntensity, parseFloat);
+			apply(getVal("bloom-notch-shadow-spread"), setNotchShadowSpread, (v) => parseInt(v, 10) || 0);
+			apply(getVal("bloom-overlay-shadow-enabled"), setOverlayShadowEnabled, readBool);
+			apply(getVal("bloom-overlay-shadow-intensity"), setOverlayShadowIntensity, parseFloat);
+			apply(getVal("bloom-overlay-shadow-spread"), setOverlayShadowSpread, (v) => parseInt(v, 10) || 0);
+			apply(getVal("bloom-alttab-shadow-enabled"), setAlttabShadowEnabled, readBool);
+			apply(getVal("bloom-alttab-shadow-intensity"), setAlttabShadowIntensity, parseFloat);
+			apply(getVal("bloom-alttab-shadow-spread"), setAlttabShadowSpread, (v) => parseInt(v, 10) || 0);
 
 			apply(getVal("bloom-temp-unit"), setTempUnitFahrenheit, (v) => v === "fahrenheit");
 			apply(getVal("bloom-scale"), setScale, parseFloat);
@@ -256,6 +319,7 @@ export function useSettings() {
 			apply(getVal("bloom-theme-mode"), setThemeMode, (v) => v);
 			apply(getVal("bloom-theme-color"), setThemeColor, (v) => v);
 			apply(getVal("bloom-theme-text-color"), setThemeTextColor, (v) => v);
+			apply(getVal("bloom-theme-accent-color"), setThemeAccentColor, (v) => v);
 			apply(getVal("bloom-theme-opacity"), setThemeOpacity, parseFloat);
 			apply(getVal("bloom-theme-saturation"), setThemeSaturation, parseFloat);
 			apply(getVal("bloom-theme-brightness"), setThemeBrightness, parseFloat);
@@ -367,6 +431,7 @@ export function useSettings() {
 		"bloom-dock-preview-enabled": setDockPreviewEnabled,
 		"bloom-dock-adaptive": setDockAdaptive,
 		"bloom-dock-win-number-enabled": setDockWinNumberEnabled,
+		"bloom-alttab-enabled": setAlttabEnabled,
 		"bloom-dock-extras-position": setDockExtrasPosition,
 		"bloom-dock-extras-drives": setDockExtrasDrives,
 		"bloom-dock-extras-recycle-bin": setDockExtrasRecycleBin,
@@ -403,9 +468,22 @@ export function useSettings() {
 		"bloom-theme-mode": setThemeMode,
 		"bloom-theme-color": setThemeColor,
 		"bloom-theme-text-color": setThemeTextColor,
+		"bloom-theme-accent-color": setThemeAccentColor,
 		"bloom-theme-opacity": setThemeOpacity,
 		"bloom-theme-saturation": setThemeSaturation,
 		"bloom-theme-brightness": setThemeBrightness,
+		"bloom-dock-shadow-enabled": setDockShadowEnabled,
+		"bloom-dock-shadow-intensity": setDockShadowIntensity,
+		"bloom-dock-shadow-spread": (v) => setDockShadowSpread(parseInt(String(v), 10) || 0),
+		"bloom-notch-shadow-enabled": setNotchShadowEnabled,
+		"bloom-notch-shadow-intensity": setNotchShadowIntensity,
+		"bloom-notch-shadow-spread": (v) => setNotchShadowSpread(parseInt(String(v), 10) || 0),
+		"bloom-overlay-shadow-enabled": setOverlayShadowEnabled,
+		"bloom-overlay-shadow-intensity": setOverlayShadowIntensity,
+		"bloom-overlay-shadow-spread": (v) => setOverlayShadowSpread(parseInt(String(v), 10) || 0),
+		"bloom-alttab-shadow-enabled": setAlttabShadowEnabled,
+		"bloom-alttab-shadow-intensity": setAlttabShadowIntensity,
+		"bloom-alttab-shadow-spread": (v) => setAlttabShadowSpread(parseInt(String(v), 10) || 0),
 		"bloom-weather-city": (v) => setCityName(v || "")
 	});
 
@@ -715,6 +793,12 @@ export function useSettings() {
 		saveSetting("bloom-dock-win-number-enabled", String(next));
 	};
 
+	const toggleAlttab = () => {
+		const next = !alttabEnabled;
+		setAlttabEnabled(next);
+		saveSetting("bloom-alttab-enabled", String(next));
+	};
+
 	const handleDockExtrasPositionChange = (position: string) => {
 		setDockExtrasPosition(position);
 		saveSetting("bloom-dock-extras-position", position);
@@ -843,6 +927,11 @@ export function useSettings() {
 		saveSetting("bloom-theme-text-color", color);
 	};
 
+	const handleThemeAccentColorChange = (color: string) => {
+		setThemeAccentColor(color);
+		saveSetting("bloom-theme-accent-color", color);
+	};
+
 	const handleOpacityChange = (value: number) => {
 		setThemeOpacity(value);
 		saveSetting("bloom-theme-opacity", String(value));
@@ -856,6 +945,63 @@ export function useSettings() {
 	const handleBrightnessChange = (value: number) => {
 		setThemeBrightness(value);
 		saveSetting("bloom-theme-brightness", String(value));
+	};
+
+	// ── Shadow handlers ──
+	const toggleDockShadow = () => {
+		const next = !dockShadowEnabled;
+		setDockShadowEnabled(next);
+		saveSetting("bloom-dock-shadow-enabled", String(next));
+	};
+	const handleDockShadowIntensityChange = (val: number) => {
+		setDockShadowIntensity(val);
+		saveSetting("bloom-dock-shadow-intensity", String(val));
+	};
+	const handleDockShadowSpreadChange = (val: number) => {
+		setDockShadowSpread(val);
+		saveSetting("bloom-dock-shadow-spread", String(val));
+	};
+
+	const toggleNotchShadow = () => {
+		const next = !notchShadowEnabled;
+		setNotchShadowEnabled(next);
+		saveSetting("bloom-notch-shadow-enabled", String(next));
+	};
+	const handleNotchShadowIntensityChange = (val: number) => {
+		setNotchShadowIntensity(val);
+		saveSetting("bloom-notch-shadow-intensity", String(val));
+	};
+	const handleNotchShadowSpreadChange = (val: number) => {
+		setNotchShadowSpread(val);
+		saveSetting("bloom-notch-shadow-spread", String(val));
+	};
+
+	const toggleOverlayShadow = () => {
+		const next = !overlayShadowEnabled;
+		setOverlayShadowEnabled(next);
+		saveSetting("bloom-overlay-shadow-enabled", String(next));
+	};
+	const handleOverlayShadowIntensityChange = (val: number) => {
+		setOverlayShadowIntensity(val);
+		saveSetting("bloom-overlay-shadow-intensity", String(val));
+	};
+	const handleOverlayShadowSpreadChange = (val: number) => {
+		setOverlayShadowSpread(val);
+		saveSetting("bloom-overlay-shadow-spread", String(val));
+	};
+
+	const toggleAlttabShadow = () => {
+		const next = !alttabShadowEnabled;
+		setAlttabShadowEnabled(next);
+		saveSetting("bloom-alttab-shadow-enabled", String(next));
+	};
+	const handleAlttabShadowIntensityChange = (val: number) => {
+		setAlttabShadowIntensity(val);
+		saveSetting("bloom-alttab-shadow-intensity", String(val));
+	};
+	const handleAlttabShadowSpreadChange = (val: number) => {
+		setAlttabShadowSpread(val);
+		saveSetting("bloom-alttab-shadow-spread", String(val));
 	};
 
 	// ── City search ──
@@ -995,12 +1141,40 @@ export function useSettings() {
 		handleThemeColorChange,
 		themeTextColor,
 		handleThemeTextColorChange,
+		themeAccentColor,
+		handleThemeAccentColorChange,
 		themeOpacity,
 		handleOpacityChange,
 		themeSaturation,
 		handleSaturationChange,
 		themeBrightness,
 		handleBrightnessChange,
+
+		// Shadows
+		dockShadowEnabled,
+		dockShadowIntensity,
+		dockShadowSpread,
+		toggleDockShadow,
+		handleDockShadowIntensityChange,
+		handleDockShadowSpreadChange,
+		notchShadowEnabled,
+		notchShadowIntensity,
+		notchShadowSpread,
+		toggleNotchShadow,
+		handleNotchShadowIntensityChange,
+		handleNotchShadowSpreadChange,
+		overlayShadowEnabled,
+		overlayShadowIntensity,
+		overlayShadowSpread,
+		toggleOverlayShadow,
+		handleOverlayShadowIntensityChange,
+		handleOverlayShadowSpreadChange,
+		alttabShadowEnabled,
+		alttabShadowIntensity,
+		alttabShadowSpread,
+		toggleAlttabShadow,
+		handleAlttabShadowIntensityChange,
+		handleAlttabShadowSpreadChange,
 
 		// Notch
 		notchMode,
@@ -1064,6 +1238,8 @@ export function useSettings() {
 		toggleDockAdaptive,
 		dockWinNumberEnabled,
 		toggleDockWinNumber,
+		alttabEnabled,
+		toggleAlttab,
 		dockExtrasPosition,
 		handleDockExtrasPositionChange,
 		dockExtrasDrives,

@@ -55,7 +55,7 @@
 	--morph: 0.6s cubic-bezier(0.32, 0.72, 0, 1);
 	--surface: var(--c-panel-bg, #1e1e26);
 	--full-w: min(92vw, 720px);
-	--notch-w: 220px;
+	--notch-w: 200px;
 	--notch-h: 30px;
 	--ear: 24px;
 
@@ -71,7 +71,7 @@
 	border: 1px solid var(--c-border, rgba(255, 255, 255, 0.08));
 	border-top: none;
 	border-radius: 0 0 28px 28px;
-	box-shadow: 0 20px 50px -10px rgba(0, 0, 0, 0.55), 0 8px 20px -6px rgba(0, 0, 0, 0.35);
+	box-shadow: var(--caelestia-notch-shadow, 0 20px 50px -10px rgba(0, 0, 0, 0.55), 0 8px 20px -6px rgba(0, 0, 0, 0.35));
 	overflow: visible; /* WAJIB: telinga ada di luar kotak */
 	pointer-events: auto;
 	transition:
@@ -87,7 +87,7 @@
 	--ear: 16px;
 	width: var(--notch-w);
 	border-radius: 0 0 16px 16px;
-	box-shadow: 0 4px 16px rgba(0, 0, 0, 0.45);
+	box-shadow: var(--caelestia-notch-collapsed-shadow, 0 4px 16px rgba(0, 0, 0, 0.45));
 }
 
 .caelestia-notch[data-hidden="true"] {
@@ -333,6 +333,7 @@
 
 .notch-media-disc {
 	flex-shrink: 0;
+	color: var(--c-accent);
 }
 
 .notch-media-disc.spinning {
@@ -348,8 +349,8 @@
 
 .notch-eq-bar {
 	width: 2.5px;
-	background: #34d399;
-	box-shadow: 0 0 6px rgba(52, 211, 153, 0.7);
+	background: var(--c-accent);
+	box-shadow: 0 0 6px var(--c-accent-soft);
 	border-radius: 1px;
 	animation: notch-eq-pulse 0.8s ease-in-out infinite alternate;
 }
@@ -655,7 +656,7 @@
 }
 
 .caelestia-handle-chevron {
-	color: var(--c-text-muted, var(--bloom-text-muted, rgba(255, 255, 255, 0.6)));
+	color: var(--c-accent);
 	transition: transform 0.25s ease;
 	flex-shrink: 0;
 }
@@ -828,8 +829,8 @@
 }
 
 .caelestia-tab-btn.active svg {
-	color: #ffffff !important;
-	filter: drop-shadow(0 0 6px var(--c-accent, #ff79a5));
+	color: var(--c-accent) !important;
+	filter: drop-shadow(0 0 6px var(--c-accent-soft));
 }
 
 .caelestia-tab-underline {
@@ -838,8 +839,8 @@
 	left: 0;
 	width: 25%;
 	height: 2.5px;
-	background: linear-gradient(90deg, #ff79a5, #ff9bb5);
-	box-shadow: 0 0 10px rgba(255, 121, 165, 0.85);
+	background: var(--c-accent);
+	box-shadow: 0 0 10px var(--c-accent-soft);
 	border-radius: 4px;
 	transition: transform 0.5s var(--c-fluid-ease);
 }

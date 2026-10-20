@@ -1,4 +1,4 @@
-import { useState, useMemo, useEffect } from "react";
+import { useState, useMemo, useEffect, useRef, useLayoutEffect } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import { invoke } from "@tauri-apps/api/core";
 import { openUrl } from "@tauri-apps/plugin-opener";
@@ -106,6 +106,9 @@ export interface CaelestiaTopPanelProps {
 	activeNotification?: SystemNotification | null;
 	onDismissActiveNotification?: () => void;
 	isHidden?: boolean;
+	shadowEnabled?: boolean;
+	shadowIntensity?: number;
+	shadowSpread?: number;
 }
 
 export interface WorkspaceItem {
@@ -144,7 +147,10 @@ export function CaelestiaTopPanel({
 	isDragHovering = false,
 	activeNotification = null,
 	onDismissActiveNotification,
-	isHidden = false
+	isHidden = false,
+	shadowEnabled = true,
+	shadowIntensity = 0.5,
+	shadowSpread = 0
 }: CaelestiaTopPanelProps) {
 	const [workspaces, setWorkspaces] = useState<WorkspaceItem[]>([
 		{ id: 0, name: "Workspace 1", is_active: true }
@@ -319,12 +325,37 @@ export function CaelestiaTopPanel({
 		return <Sun className="caelestia-weather-icon sun" size={32} />;
 	};
 
+	const contentRef = useRef<HTMLSpanElement>(null);
+	const [measuredContentWidth, setMeasuredContentWidth] = useState<number>(0);
+
+	useLayoutEffect(() => {
+		const el = contentRef.current;
+		if (!el) return;
+		const update = () => {
+			const w = el.getBoundingClientRect().width;
+			if (w > 0) {
+				setMeasuredContentWidth(Math.ceil(w));
+			}
+		};
+		update();
+		const ro = new ResizeObserver(update);
+		ro.observe(el);
+		return () => ro.disconnect();
+	}, [dateStr, time, isAudioActive, shelfItems?.length, activeNotification]);
+
 	const notchCollapsedWidth = useMemo(() => {
-		if (activeNotification) return 440;
-		if (isAudioActive) return shelfItems && shelfItems.length > 0 ? 350 : 310;
-		if (shelfItems && shelfItems.length > 0) return 260;
-		return 220;
-	}, [activeNotification, isAudioActive, shelfItems]);
+		if (activeNotification) {
+			return measuredContentWidth > 0
+				? Math.max(260, Math.min(measuredContentWidth + 34, 440))
+				: 380;
+		}
+		if (measuredContentWidth > 0) {
+			return Math.max(150, measuredContentWidth + 32);
+		}
+		if (isAudioActive) return shelfItems && shelfItems.length > 0 ? 250 : 210;
+		if (shelfItems && shelfItems.length > 0) return 200;
+		return 170;
+	}, [activeNotification, isAudioActive, shelfItems, measuredContentWidth]);
 
 	return (
 		<div
@@ -348,7 +379,13 @@ export function CaelestiaTopPanel({
 				data-collapsed={!isOpen}
 				data-hidden={isHidden}
 				style={{
-					"--notch-w": `${notchCollapsedWidth}px`
+					"--notch-w": `${notchCollapsedWidth}px`,
+					"--caelestia-notch-shadow": shadowEnabled
+						? `0 20px 50px ${shadowSpread - 10}px rgba(0, 0, 0, ${(shadowIntensity * 0.75).toFixed(3)}), 0 8px 20px ${Math.round(shadowSpread / 2) - 6}px rgba(0, 0, 0, ${(shadowIntensity * 0.5).toFixed(3)})`
+						: "none",
+					"--caelestia-notch-collapsed-shadow": shadowEnabled
+						? `0 4px 16px ${shadowSpread}px rgba(0, 0, 0, ${(shadowIntensity * 0.65).toFixed(3)})`
+						: "none"
 				} as React.CSSProperties}
 				onMouseEnter={() => {
 					setIsHandleHovered(true);
@@ -374,7 +411,7 @@ export function CaelestiaTopPanel({
 						aria-expanded={isOpen}
 						title={activeNotification ? `${activeNotification.title}: ${activeNotification.message}` : "Click to expand Caelestia Notch"}
 					>
-						<span className="caelestia-handle-content">
+						<span ref={contentRef} className="caelestia-handle-content">
 							<AnimatePresence mode="wait" initial={false}>
 								{activeNotification ? (
 									<motion.span

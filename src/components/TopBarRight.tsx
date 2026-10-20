@@ -68,7 +68,7 @@ export function TopBarRight({
 		onActivePopupChange?.(activePopover !== null);
 	}, [activePopover, onActivePopupChange]);
 
-	// Close popovers on click outside
+	// Close popovers on click outside or blur
 	useEffect(() => {
 		if (!activePopover) return;
 
@@ -77,10 +77,13 @@ export function TopBarRight({
 				setActivePopover(null);
 			}
 		};
+		const handleBlur = () => setActivePopover(null);
 
 		document.addEventListener("pointerdown", handlePointerDown);
+		window.addEventListener("blur", handleBlur);
 		return () => {
 			document.removeEventListener("pointerdown", handlePointerDown);
+			window.removeEventListener("blur", handleBlur);
 		};
 	}, [activePopover]);
 
@@ -187,7 +190,7 @@ export function TopBarRight({
 					title={`Battery: ${batteryLevel}% ${isCharging ? "(Charging)" : ""}\nClick for Power Presets`}
 				>
 					{isCharging ? (
-						<BatteryCharging size={15} style={{ color: "#34C759" }} />
+						<BatteryCharging size={15} style={{ color: "var(--c-accent)" }} />
 					) : (
 						<Battery size={15} />
 					)}

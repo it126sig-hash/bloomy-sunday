@@ -1033,23 +1033,42 @@ pub async fn focus_app_windows(hwnds: Vec<isize>) {
     .unwrap_or_default();
 }
 
+static PEEK_REQUEST_SEQ: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
 #[tauri::command]
 pub async fn peek_window(app: AppHandle, hwnd: isize) {
+    let seq = PEEK_REQUEST_SEQ.fetch_add(1, Ordering::SeqCst) + 1;
     let dock_isize = app
         .get_webview_window("dock")
         .and_then(|window| window.hwnd().ok())
         .map(|h| h.0 as isize)
         .unwrap_or(0);
+    let main_isize = app
+        .get_webview_window("main")
+        .and_then(|window| window.hwnd().ok())
+        .map(|h| h.0 as isize)
+        .unwrap_or(0);
 
     tauri::async_runtime::spawn_blocking(move || unsafe {
+        if PEEK_REQUEST_SEQ.load(Ordering::SeqCst) != seq {
+            return;
+        }
         use windows::Win32::Foundation::HWND;
         use windows::Win32::System::LibraryLoader::{GetProcAddress, LoadLibraryW};
         use windows::core::{w, PCSTR, BOOL, HRESULT};
 
         let dock_hwnd = HWND(dock_isize as *mut _);
+        let main_hwnd = HWND(main_isize as *mut _);
         let target_hwnd = HWND(hwnd as *mut _);
         if !windows::Win32::UI::WindowsAndMessaging::IsWindow(Some(target_hwnd)).as_bool() {
             return;
+        }
+
+        if !dock_hwnd.0.is_null() {
+            crate::utils::re_assert_topmost(dock_hwnd);
+        }
+        if !main_hwnd.0.is_null() {
+            crate::utils::re_assert_topmost(main_hwnd);
         }
 
         let Ok(hmod) = LoadLibraryW(w!("dwmapi.dll")) else {
@@ -1066,7 +1085,7 @@ pub async fn peek_window(app: AppHandle, hwnd: isize) {
 
         if let Some(proc) = GetProcAddress(hmod, PCSTR(113 as *const u8)) {
             let func: FnDwmpActivateLivePreview = std::mem::transmute(proc);
-            let _ = func(BOOL::from(true), target_hwnd, dock_hwnd, 1, 0);
+            let _ = func(BOOL::from(true), target_hwnd, dock_hwnd, 3, 0);
         }
     })
     .await
@@ -1074,8 +1093,19 @@ pub async fn peek_window(app: AppHandle, hwnd: isize) {
 }
 
 #[tauri::command]
-pub async fn unpeek_window() {
+pub async fn unpeek_window(app: AppHandle) {
+    let seq = PEEK_REQUEST_SEQ.fetch_add(1, Ordering::SeqCst) + 1;
+    let dock_isize = app
+        .get_webview_window("dock")
+        .and_then(|window| window.hwnd().ok())
+        .map(|h| h.0 as isize)
+        .unwrap_or(0);
+
     tauri::async_runtime::spawn_blocking(move || unsafe {
+        std::thread::sleep(std::time::Duration::from_millis(16));
+        if PEEK_REQUEST_SEQ.load(Ordering::SeqCst) != seq {
+            return;
+        }
         use windows::Win32::Foundation::HWND;
         use windows::Win32::System::LibraryLoader::{GetProcAddress, LoadLibraryW};
         use windows::core::{w, PCSTR, BOOL, HRESULT};
@@ -1092,9 +1122,10 @@ pub async fn unpeek_window() {
             extra_param: usize,
         ) -> HRESULT;
 
+        let dock_hwnd = HWND(dock_isize as *mut _);
         if let Some(proc) = GetProcAddress(hmod, PCSTR(113 as *const u8)) {
             let func: FnDwmpActivateLivePreview = std::mem::transmute(proc);
-            let _ = func(BOOL::from(false), HWND(std::ptr::null_mut()), HWND(std::ptr::null_mut()), 1, 0);
+            let _ = func(BOOL::from(false), HWND(std::ptr::null_mut()), dock_hwnd, 3, 0);
         }
     })
     .await
@@ -4537,39 +4568,153 @@ pub async fn set_power_preset(guid: String) -> Result<(), String> {
     .map_err(|e| e.to_string())?
 }
 
+static LAST_NON_BLOOM_APP: std::sync::Mutex<Option<String>> = std::sync::Mutex::new(None);
+
 #[tauri::command]
 pub async fn get_foreground_app_name() -> Result<String, String> {
     tauri::async_runtime::spawn_blocking(|| unsafe {
         use windows::Win32::UI::WindowsAndMessaging::{
-            GetForegroundWindow, GetWindowTextW, GetWindowThreadProcessId,
+            GetAncestor, GetClassNameA, GetForegroundWindow, GetWindowTextW,
+            GetWindowThreadProcessId, GA_ROOTOWNER,
         };
+        use windows::Win32::System::Threading::{
+            OpenProcess, QueryFullProcessImageNameW, PROCESS_NAME_WIN32,
+            PROCESS_QUERY_LIMITED_INFORMATION,
+        };
+        use windows::Win32::Foundation::CloseHandle;
+
         let hwnd = GetForegroundWindow();
         if hwnd.0.is_null() {
+            if let Ok(guard) = LAST_NON_BLOOM_APP.lock() {
+                if let Some(ref last) = *guard {
+                    return Ok(last.clone());
+                }
+            }
+            return Ok("Desktop".into());
+        }
+
+        let mut pid = 0u32;
+        GetWindowThreadProcessId(hwnd, Some(&mut pid));
+        if pid == std::process::id() {
+            // User is interacting with Bloom (dock, popovers, settings).
+            // Retain the active app so focus indicators do not clear.
+            if let Ok(guard) = LAST_NON_BLOOM_APP.lock() {
+                if let Some(ref last) = *guard {
+                    return Ok(last.clone());
+                }
+            }
+            return Ok("Desktop".into());
+        }
+
+        let root_hwnd = GetAncestor(hwnd, GA_ROOTOWNER);
+        let target_hwnd = if !root_hwnd.0.is_null() { root_hwnd } else { hwnd };
+
+        let mut class_name = [0u8; 256];
+        let class_len = GetClassNameA(target_hwnd, &mut class_name);
+        let class_str = std::str::from_utf8(&class_name[..class_len as usize]).unwrap_or("");
+
+        // Check if desktop shell
+        if class_str == "Progman" || class_str == "WorkerW" || class_str == "Shell_TrayWnd" {
+            if let Ok(mut guard) = LAST_NON_BLOOM_APP.lock() {
+                *guard = Some("Desktop".into());
+            }
             return Ok("Desktop".into());
         }
 
         let mut text = [0u16; 512];
-        let len = GetWindowTextW(hwnd, &mut text);
+        let len = GetWindowTextW(target_hwnd, &mut text);
         let title = if len > 0 {
             String::from_utf16_lossy(&text[..len as usize])
         } else {
             String::new()
         };
 
-        let mut pid = 0u32;
-        GetWindowThreadProcessId(hwnd, Some(&mut pid));
-        if let Some(path) = crate::commands::process_image_path(pid) {
-            let app_name = crate::commands::app_display_name(&path, None);
-            if !app_name.is_empty() {
-                return Ok(app_name);
+        let mut app_name = String::new();
+
+        if let Ok(process_handle) = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid) {
+            let mut path_buf = [0u16; 1024];
+            let mut path_len = path_buf.len() as u32;
+            if QueryFullProcessImageNameW(
+                process_handle,
+                PROCESS_NAME_WIN32,
+                windows::core::PWSTR(path_buf.as_mut_ptr()),
+                &mut path_len,
+            )
+            .is_ok()
+            {
+                let path = String::from_utf16_lossy(&path_buf[..path_len as usize]);
+                let lowercase_path = path.to_lowercase();
+
+                let is_explorer_window = class_str == "CabinetWClass"
+                    || class_str == "ExploreWClass"
+                    || (class_str == "#32770"
+                        && crate::services::dialog_has_tab_control(target_hwnd));
+
+                if lowercase_path.ends_with("explorer.exe") {
+                    if is_explorer_window {
+                        app_name = "File Explorer".to_string();
+                    } else {
+                        app_name = "Desktop".to_string();
+                    }
+                } else {
+                    let is_uwp_frame = class_str == "ApplicationFrameWindow";
+                    let is_browser_host = lowercase_path.contains("msedge.exe")
+                        || lowercase_path.contains("chrome.exe")
+                        || lowercase_path.contains("brave.exe");
+
+                    let window_aumid = if is_uwp_frame
+                        || lowercase_path.contains("\\windowsapps\\")
+                        || is_browser_host
+                    {
+                        crate::utils::get_window_app_user_model_id(target_hwnd)
+                    } else {
+                        None
+                    };
+
+                    let is_browser_pwa = is_browser_host
+                        && window_aumid
+                            .as_deref()
+                            .is_some_and(crate::commands::is_browser_pwa_aumid);
+
+                    if ((is_browser_host && (is_browser_pwa || window_aumid.is_none()))
+                        || class_str == "ApplicationFrameWindow")
+                        && !title.is_empty()
+                    {
+                        app_name = title
+                            .split(" - ")
+                            .next()
+                            .map(|s| s.trim())
+                            .unwrap_or(&title)
+                            .to_string();
+                    }
+
+                    if app_name.is_empty() {
+                        let candidate = crate::commands::app_display_name(
+                            &path,
+                            window_aumid.as_deref(),
+                        );
+                        if !candidate.is_empty() && candidate != "Application Frame Host" {
+                            app_name = candidate;
+                        }
+                    }
+                }
+            }
+            let _ = CloseHandle(process_handle);
+        }
+
+        if app_name.is_empty() {
+            if !title.is_empty() {
+                app_name = title;
+            } else {
+                app_name = "Desktop".to_string();
             }
         }
 
-        if !title.is_empty() {
-            Ok(title)
-        } else {
-            Ok("Desktop".into())
+        if let Ok(mut guard) = LAST_NON_BLOOM_APP.lock() {
+            *guard = Some(app_name.clone());
         }
+
+        Ok(app_name)
     })
     .await
     .map_err(|e| e.to_string())?
@@ -4679,4 +4824,267 @@ pub async fn get_virtual_desktops() -> Result<Vec<VirtualDesktopInfo>, String> {
     })
     .await
     .map_err(|e| e.to_string())?
+}
+
+struct RawAltTabWindow {
+    hwnd: isize,
+    title: String,
+    app_name: String,
+    path: String,
+}
+
+unsafe extern "system" fn enum_alttab_windows_proc(hwnd: HWND, lparam: LPARAM) -> windows::core::BOOL {
+    use std::path::Path;
+    use windows::Win32::Foundation::CloseHandle;
+    use windows::Win32::System::Threading::{
+        OpenProcess, QueryFullProcessImageNameW, PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION,
+    };
+    use windows::Win32::UI::WindowsAndMessaging::{
+        GetWindowLongW, GetWindowTextW, GetWindowThreadProcessId, IsWindowVisible, GWL_EXSTYLE,
+        WS_EX_APPWINDOW, WS_EX_TOOLWINDOW,
+    };
+
+    let list = &mut *(lparam.0 as *mut Vec<RawAltTabWindow>);
+
+    if !IsWindowVisible(hwnd).as_bool() {
+        return true.into();
+    }
+
+    // DWM cloaked check (filters out other virtual desktops and suspended UWP apps)
+    {
+        let mut cloaked = 0u32;
+        let size = std::mem::size_of::<u32>() as u32;
+        if windows::Win32::Graphics::Dwm::DwmGetWindowAttribute(
+            hwnd,
+            windows::Win32::Graphics::Dwm::DWMWA_CLOAKED,
+            &mut cloaked as *mut _ as *mut _,
+            size,
+        )
+        .is_ok()
+            && cloaked != 0
+        {
+            return true.into();
+        }
+    }
+
+    let mut text = [0u16; 512];
+    let len = GetWindowTextW(hwnd, &mut text);
+    if len == 0 {
+        return true.into();
+    }
+    let title = String::from_utf16_lossy(&text[..len as usize]);
+
+    let ex_style = GetWindowLongW(hwnd, GWL_EXSTYLE) as u32;
+    if (ex_style & WS_EX_TOOLWINDOW.0) != 0 && (ex_style & WS_EX_APPWINDOW.0) == 0 {
+        return true.into();
+    }
+
+    if (ex_style & WS_EX_APPWINDOW.0) == 0 && crate::services::has_visible_owner(hwnd) {
+        return true.into();
+    }
+
+    if title == "Program Manager" || title == "Bloom" || title == "Bloom Dock" || title == "Overlay" {
+        return true.into();
+    }
+
+    let mut process_id = 0u32;
+    GetWindowThreadProcessId(hwnd, Some(&mut process_id));
+    if process_id == std::process::id() {
+        return true.into();
+    }
+
+    if let Ok(process_handle) = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, process_id) {
+        let mut path_buf = [0u16; 1024];
+        let mut path_len = path_buf.len() as u32;
+        if QueryFullProcessImageNameW(
+            process_handle,
+            PROCESS_NAME_WIN32,
+            windows::core::PWSTR(path_buf.as_mut_ptr()),
+            &mut path_len,
+        )
+        .is_ok()
+        {
+            let path = String::from_utf16_lossy(&path_buf[..path_len as usize]);
+            let lowercase_path = path.to_lowercase();
+
+            let mut class_name = [0u8; 256];
+            let class_len = windows::Win32::UI::WindowsAndMessaging::GetClassNameA(hwnd, &mut class_name);
+            let window_class = std::str::from_utf8(&class_name[..class_len as usize]).unwrap_or("");
+
+            let is_explorer_window = window_class == "CabinetWClass"
+                || window_class == "ExploreWClass"
+                || (window_class == "#32770" && crate::services::dialog_has_tab_control(hwnd));
+
+            if (lowercase_path.contains("bloom.exe") && title != "Settings")
+                || lowercase_path.contains("conhost.exe")
+                || (lowercase_path.contains("explorer.exe") && !is_explorer_window)
+                || lowercase_path.contains("shellexperiencehost.exe")
+                || lowercase_path.contains("searchhost.exe")
+                || lowercase_path.contains("startmenuexperiencehost.exe")
+                || lowercase_path.contains("textinputhost.exe")
+                || (lowercase_path.contains("applicationframehost.exe") && window_class != "ApplicationFrameWindow")
+            {
+                let _ = CloseHandle(process_handle);
+                return true.into();
+            }
+
+            let name = Path::new(&path)
+                .file_name()
+                .and_then(|n| n.to_str())
+                .unwrap_or(&title)
+                .replace(".exe", "");
+
+            let is_uwp_core_window = window_class == "Windows.UI.Core.CoreWindow";
+            let is_uwp_frame = window_class == "ApplicationFrameWindow";
+            let is_browser_host = lowercase_path.contains("msedge.exe")
+                || lowercase_path.contains("chrome.exe")
+                || lowercase_path.contains("brave.exe");
+
+            let window_aumid = if is_uwp_frame || lowercase_path.contains("\\windowsapps\\") || is_browser_host {
+                crate::utils::get_window_app_user_model_id(hwnd)
+            } else {
+                None
+            };
+            let is_browser_pwa = is_browser_host
+                && window_aumid.as_deref().is_some_and(crate::commands::is_browser_pwa_aumid);
+
+            let app_name = if ((is_browser_host && (is_browser_pwa || window_aumid.is_none()))
+                || name == "ApplicationFrameHost"
+                || name == "SystemSettings")
+                && !title.is_empty()
+            {
+                title
+                    .split(" - ")
+                    .next()
+                    .map(|s| s.trim())
+                    .unwrap_or(&title)
+                    .to_string()
+            } else if name == "explorer" && title.is_empty() {
+                "File Explorer".to_string()
+            } else {
+                crate::commands::app_display_name(&path, window_aumid.as_deref())
+            };
+
+            let path_for_icon = if is_uwp_frame || lowercase_path.contains("\\windowsapps\\") || is_browser_host {
+                match window_aumid {
+                    Some(aumid) if aumid.contains('!') => aumid,
+                    _ => path,
+                }
+            } else {
+                path
+            };
+
+            if !is_uwp_core_window {
+                list.push(RawAltTabWindow {
+                    hwnd: hwnd.0 as isize,
+                    title,
+                    app_name,
+                    path: path_for_icon,
+                });
+            }
+        }
+        let _ = CloseHandle(process_handle);
+    }
+
+    true.into()
+}
+
+#[tauri::command]
+pub async fn get_alttab_windows(_app: AppHandle) -> Vec<crate::types::AltTabWindowInfo> {
+    tauri::async_runtime::spawn_blocking(move || {
+        use windows::Win32::System::Com::{CoInitializeEx, CoUninitialize, COINIT_MULTITHREADED};
+        let com_initialized = unsafe { CoInitializeEx(None, COINIT_MULTITHREADED).is_ok() };
+
+        let mut raw_windows: Vec<RawAltTabWindow> = Vec::new();
+        unsafe {
+            let _ = EnumWindows(
+                Some(enum_alttab_windows_proc),
+                LPARAM(&mut raw_windows as *mut Vec<RawAltTabWindow> as isize),
+            );
+        }
+
+        if com_initialized {
+            unsafe {
+                CoUninitialize();
+            }
+        }
+
+        // Count instances per app
+        let mut app_counts: HashMap<String, usize> = HashMap::new();
+        for w in &raw_windows {
+            *app_counts.entry(w.app_name.clone()).or_insert(0) += 1;
+        }
+
+        raw_windows
+            .into_iter()
+            .map(|w| {
+                let count = app_counts.get(&w.app_name).copied().unwrap_or(1);
+                crate::types::AltTabWindowInfo {
+                    hwnd: w.hwnd,
+                    title: w.title,
+                    app_name: w.app_name,
+                    path: w.path,
+                    count,
+                    icon: None,
+                }
+            })
+            .collect()
+    })
+    .await
+    .unwrap_or_default()
+}
+
+#[tauri::command]
+pub async fn switch_to_window(hwnd: isize) -> bool {
+    tauri::async_runtime::spawn_blocking(move || unsafe {
+        use windows::Win32::UI::WindowsAndMessaging::{
+            BringWindowToTop, GetForegroundWindow, IsIconic, IsWindow, IsWindowVisible,
+            SetForegroundWindow, ShowWindow, SW_RESTORE, SW_SHOW,
+        };
+        let hwnd = HWND(hwnd as *mut _);
+        if !IsWindow(Some(hwnd)).as_bool() {
+            return false;
+        }
+
+        if !IsWindowVisible(hwnd).as_bool() {
+            let _ = ShowWindow(hwnd, SW_SHOW);
+        }
+        if IsIconic(hwnd).as_bool() {
+            let _ = ShowWindow(hwnd, SW_RESTORE);
+        }
+
+        let _ = BringWindowToTop(hwnd);
+        let _ = SetForegroundWindow(hwnd);
+
+        GetForegroundWindow() == hwnd
+    })
+    .await
+    .unwrap_or(false)
+}
+
+#[tauri::command]
+pub fn set_alttab_active(app: AppHandle, active: bool, pinned: bool) {
+    crate::state::ALT_TAB_ACTIVE.store(active, Ordering::Relaxed);
+    crate::state::ALT_TAB_PINNED.store(pinned, Ordering::Relaxed);
+    if let Some(ov_win) = app.get_webview_window("overlay") {
+        let _ = ov_win.set_ignore_cursor_events(!active);
+        if let Ok(ov_hwnd) = ov_win.hwnd() {
+            unsafe {
+                use windows::Win32::UI::WindowsAndMessaging::{GetForegroundWindow, SetForegroundWindow};
+                let fg = GetForegroundWindow();
+                if active && pinned && fg != ov_hwnd {
+                    if ALT_TAB_PREV_FOREGROUND.load(Ordering::Relaxed) == 0 {
+                        ALT_TAB_PREV_FOREGROUND.store(fg.0 as isize, Ordering::Relaxed);
+                    }
+                    let _ = SetForegroundWindow(ov_hwnd);
+                } else if !active {
+                    let prev = ALT_TAB_PREV_FOREGROUND.swap(0, Ordering::Relaxed);
+                    if fg == ov_hwnd && prev != 0 {
+                        let _ = SetForegroundWindow(HWND(prev as *mut _));
+                    }
+                    crate::utils::re_assert_topmost(ov_hwnd);
+                }
+            }
+        }
+    }
 }

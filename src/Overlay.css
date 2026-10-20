@@ -13,6 +13,17 @@ body,
 	height: 100%;
 	overflow: hidden;
 	background: transparent;
+	font-family:
+		"Inter",
+		-apple-system,
+		BlinkMacSystemFont,
+		"Segoe UI",
+		Roboto,
+		Helvetica,
+		Arial,
+		sans-serif;
+	-webkit-font-smoothing: antialiased;
+	-moz-osx-font-smoothing: grayscale;
 }
 
 /* ─── Container ─────────────────────────────────────────────────────────── */
@@ -30,7 +41,7 @@ body,
 /* ─── Screen Corner Curves (Camellia Desktop Rice Style) ─────────────── */
 :root {
 	--c-frame-bg: #1a1920;
-	--c-sidebar-w: 40px;
+	--c-sidebar-w: 48px;
 	--corner-size: 26px;
 }
 
@@ -88,7 +99,7 @@ body,
 
 .corner-inner-tl {
 	top: 0;
-	left: var(--c-sidebar-w, 40px);
+	left: var(--c-sidebar-w, 48px);
 	background: radial-gradient(
 		circle at 100% 100%,
 		transparent var(--corner-size, 26px),
@@ -98,7 +109,7 @@ body,
 
 .corner-inner-bl {
 	bottom: 0;
-	left: var(--c-sidebar-w, 40px);
+	left: var(--c-sidebar-w, 48px);
 	background: radial-gradient(
 		circle at 100% 0%,
 		transparent var(--corner-size, 26px),
@@ -168,7 +179,7 @@ body,
 
 .update-progress-fill {
 	height: 100%;
-	background: var(--bloom-text, rgba(255, 255, 255, 0.9));
+	background: var(--bloom-accent, #007aff);
 	border-radius: 2px;
 	transition: width 0.3s ease;
 }
@@ -243,7 +254,7 @@ body,
 	bottom: 0;
 	left: 0;
 	width: 100%;
-	background: var(--bloom-text, white);
+	background: var(--bloom-accent, #007aff);
 	border-radius: 20px;
 }
 
@@ -395,7 +406,7 @@ body,
 	bottom: 0;
 	left: 0;
 	width: 100%;
-	background: var(--bloom-text, white);
+	background: var(--bloom-accent, #007aff);
 	border-radius: 20px;
 	pointer-events: none;
 }
