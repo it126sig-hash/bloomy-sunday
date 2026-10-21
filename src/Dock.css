@@ -840,20 +840,34 @@ body {
 	transition: background-color 0.4s var(--c-ease);
 }
 
-.caelestia-sidebar::after {
-	content: "";
+.dock-border-segment {
 	position: absolute;
-	top: var(--c-corner-size, 0px);
-	bottom: var(--c-sidebar-border-bottom, var(--c-corner-size, 0px));
 	right: 0;
 	width: 1px;
 	background: var(--c-border);
 	pointer-events: none;
-	transition: top 0.2s ease, bottom 0.2s cubic-bezier(0.32, 0.72, 0, 1);
+	transition: top 0.2s ease, bottom 0.2s cubic-bezier(0.32, 0.72, 0, 1), opacity 0.2s ease;
+	z-index: 2;
 }
 
-.caelestia-sidebar.has-tray-popout::after {
-	transition: top 0.2s ease, bottom 0.45s cubic-bezier(0.32, 0.72, 0, 1);
+.caelestia-sidebar.has-tray-popout .dock-border-segment,
+.caelestia-sidebar.has-app-popout .dock-border-segment {
+	transition: top 0.45s cubic-bezier(0.32, 0.72, 0, 1), bottom 0.45s cubic-bezier(0.32, 0.72, 0, 1), opacity 0.2s ease;
+}
+
+.dock-border-top {
+	top: var(--c-corner-size, 0px);
+	bottom: var(--c-sidebar-border-top-end, var(--c-sidebar-border-bottom, var(--c-corner-size, 0px)));
+}
+
+.dock-border-bottom {
+	top: var(--c-sidebar-border-bottom-start, 100%);
+	bottom: var(--c-sidebar-border-bottom, var(--c-corner-size, 0px));
+	opacity: 0;
+}
+
+.caelestia-sidebar.has-app-popout .dock-border-bottom {
+	opacity: 1;
 }
 
 .sidebar-group {
@@ -1480,11 +1494,13 @@ body {
 
 /* 2. Top-Left App Window Thumbnail Hover Popover (Vertical Stack) */
 .app-hover-notch-popover {
-	padding: 12px;
-	border-radius: 0 20px 20px 0;
 	width: 260px;
 	max-width: calc(100vw - 60px);
-	box-shadow: 0 16px 36px -8px rgba(0, 0, 0, 0.65), 0 0 0 1px rgba(255, 255, 255, 0.08);
+}
+
+.app-hover-notch-popover .popover-morph-content {
+	padding: 12px;
+	box-sizing: border-box;
 }
 
 .app-hover-header {

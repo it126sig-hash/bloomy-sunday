@@ -945,6 +945,8 @@
 .caelestia-views-wrapper {
 	position: relative;
 	overflow: hidden;
+	width: 100%;
+	max-width: 100%;
 	min-height: 240px;
 }
 
@@ -1401,13 +1403,15 @@
 .caelestia-media-sources-bar {
 	display: flex;
 	align-items: center;
-	justify-content: center;
+	justify-content: safe center;
 	gap: 6px;
-	margin-bottom: 6px;
+	margin-bottom: 8px;
 	max-width: 100%;
 	overflow-x: auto;
 	scrollbar-width: none;
-	padding: 2px 4px;
+	padding: 3px 6px;
+	scroll-behavior: smooth;
+	user-select: none;
 }
 
 .caelestia-media-sources-bar::-webkit-scrollbar {
@@ -1430,6 +1434,7 @@
 	white-space: nowrap;
 	transition: all 0.2s ease;
 	outline: none;
+	flex-shrink: 0;
 }
 
 .caelestia-source-chip:hover {

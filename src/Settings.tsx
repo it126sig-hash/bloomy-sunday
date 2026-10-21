@@ -207,26 +207,16 @@ function SettingsApp() {
 							setNotchModeValue={settings.setNotchModeValue}
 							notchEdgeDelay={settings.notchEdgeDelay}
 							handleNotchEdgeDelayChange={settings.handleNotchEdgeDelayChange}
-							calendarEnabled={settings.calendarEnabled}
-							toggleCalendar={settings.toggleCalendar}
-							notchRememberPanel={settings.notchRememberPanel}
-							toggleNotchRememberPanel={settings.toggleNotchRememberPanel}
-							notchDefaultPanel={settings.notchDefaultPanel}
-							changeNotchDefaultPanel={settings.changeNotchDefaultPanel}
-							timerSoundEnabled={settings.timerSoundEnabled}
-							toggleTimerSound={settings.toggleTimerSound}
+							notchHoverExpand={settings.notchHoverExpand}
+							toggleNotchHoverExpand={settings.toggleNotchHoverExpand}
+							notchRememberTab={settings.notchRememberTab}
+							toggleNotchRememberTab={settings.toggleNotchRememberTab}
+							notchDefaultTab={settings.notchDefaultTab}
+							changeNotchDefaultTab={settings.changeNotchDefaultTab}
 							musicModeEnabled={settings.musicModeEnabled}
 							toggleMusicMode={settings.toggleMusicMode}
-							musicCompactNotch={settings.musicCompactNotch}
-							toggleMusicCompactNotch={settings.toggleMusicCompactNotch}
 							shelfPersist={settings.shelfPersist}
 							toggleShelfPersist={settings.toggleShelfPersist}
-							mediaLayout={settings.mediaLayout}
-							toggleMediaLayout={settings.toggleMediaLayout}
-							mediaAmbienceEnabled={settings.mediaAmbienceEnabled}
-							toggleAmbience={settings.toggleAmbience}
-							mediaCompactGlowEnabled={settings.mediaCompactGlowEnabled}
-							toggleCompactGlow={settings.toggleCompactGlow}
 							weatherEnabled={settings.weatherEnabled}
 							toggleWeather={settings.toggleWeather}
 							tempUnitFahrenheit={settings.tempUnitFahrenheit}
@@ -238,8 +228,6 @@ function SettingsApp() {
 							setShowCityDropdown={settings.setShowCityDropdown}
 							selectCity={settings.selectCity}
 							handleCityClear={settings.handleCityClear}
-							statusWidgets={settings.statusWidgets}
-							handleWidgetsChange={settings.handleWidgetsChange}
 						/>
 					)}
 					{activeTab === "dock" && (
@@ -252,12 +240,8 @@ function SettingsApp() {
 							handleDockEdgeDelayChange={settings.handleDockEdgeDelayChange}
 							dockPreviewEnabled={settings.dockPreviewEnabled}
 							toggleDockPreview={settings.toggleDockPreview}
-							dockIconOnly={settings.dockIconOnly}
-							toggleDockIconOnly={settings.toggleDockIconOnly}
 							dockSeparatorEnabled={settings.dockSeparatorEnabled}
 							toggleDockSeparator={settings.toggleDockSeparator}
-							dockAdaptive={settings.dockAdaptive}
-							toggleDockAdaptive={settings.toggleDockAdaptive}
 							dockWinNumberEnabled={settings.dockWinNumberEnabled}
 							toggleDockWinNumber={settings.toggleDockWinNumber}
 							alttabEnabled={settings.alttabEnabled}

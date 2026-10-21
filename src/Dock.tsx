@@ -41,8 +41,6 @@ import { WifiPanel } from "./components/WifiPanel";
 import { PowerPresetsPopover } from "./components/PowerPresetsPopover";
 import { ControlCenterPopover } from "./components/ControlCenterPopover";
 import { DockSystrayView } from "./components/DockSystrayView";
-import { AppHoverPopover } from "./components/morph/AppHoverPopover";
-import { useHoverMorph } from "./components/morph/useHoverMorph";
 
 // Host processes (Edge/Chrome/Brave/ApplicationFrameHost) run every PWA/UWP
 // window, so their window title must be part of their identity — otherwise two
@@ -236,14 +234,8 @@ const Dock = memo(function Dock() {
 	const [dockPreviewEnabled, setDockPreviewEnabled] = useState(
 		() => localStorage.getItem("bloom-dock-preview-enabled") !== "false"
 	);
-	const [_dockIconOnly, setDockIconOnly] = useState(
-		() => localStorage.getItem("bloom-dock-icon-only") === "true"
-	);
 	const [dockSeparatorEnabled, setDockSeparatorEnabled] = useState(
 		() => localStorage.getItem("bloom-dock-separator-enabled") !== "false"
-	);
-	const [_dockAdaptive, setDockAdaptive] = useState(
-		() => localStorage.getItem("bloom-dock-adaptive") === "true"
 	);
 	const [startIcon, setStartIcon] = useState(
 		() => localStorage.getItem("bloom-start-icon") || "default"
@@ -349,9 +341,17 @@ const Dock = memo(function Dock() {
 	const appsScrollRef = useRef<HTMLDivElement>(null);
 	const [canScrollUp, setCanScrollUp] = useState(false);
 	const [canScrollDown, setCanScrollDown] = useState(false);
-	const appHoverMorph = useHoverMorph<AppInfo>();
-	const setHoveredAppPopover = (_val: null) => appHoverMorph.setOpen(false);
+	const [hoveredAppPopover, setHoveredAppPopover] = useState<{
+		app: AppInfo;
+		key: string;
+		top: number;
+		originY: number;
+	} | null>(null);
 	const appHoverTimerRef = useRef<any>(null);
+	const appPopoverRef = useRef<HTMLDivElement>(null);
+	const appContentRef = useRef<HTMLDivElement>(null);
+	const appPopoverAnimRef = useRef<Animation | null>(null);
+	const prevAppHeightRef = useRef<number | null>(null);
 	const sidebarContainerRef = useRef<HTMLDivElement>(null);
 	const [startMenuOpen, setStartMenuOpen] = useState(false);
 	const startMenuRef = useRef<HTMLDivElement>(null);
@@ -552,6 +552,67 @@ const Dock = memo(function Dock() {
 		};
 	}, [activePopout]);
 
+	// Smooth morph animation for app hover popover when content or size changes, and dock border gap sync
+	useLayoutEffect(() => {
+		if (!hoveredAppPopover) {
+			appPopoverAnimRef.current?.cancel();
+			appPopoverAnimRef.current = null;
+			prevAppHeightRef.current = null;
+			dockRef.current?.style.removeProperty("--c-sidebar-border-top-end");
+			dockRef.current?.style.removeProperty("--c-sidebar-border-bottom-start");
+			return;
+		}
+
+		const popover = appPopoverRef.current;
+		const content = appContentRef.current;
+		if (!popover || !content) return;
+
+		const updateAppPopoverDimensions = () => {
+			const borders = popover.offsetHeight - popover.clientHeight;
+			const natural = content.offsetHeight + borders;
+			if (natural <= 0) return;
+
+			const earSize = 20;
+			const popTop = hoveredAppPopover.top;
+			const gapTop = Math.max(0, popTop - earSize);
+			const gapBottom = popTop + natural + earSize;
+
+			dockRef.current?.style.setProperty("--c-sidebar-border-top-end", `calc(100% - ${gapTop}px)`);
+			dockRef.current?.style.setProperty("--c-sidebar-border-bottom-start", `${gapBottom}px`);
+
+			const prev = prevAppHeightRef.current;
+			if (prev !== null && Math.abs(natural - prev) > 2) {
+				appPopoverAnimRef.current?.cancel();
+				const currentH = popover.getBoundingClientRect().height || prev;
+				popover.style.height = `${natural}px`;
+				appPopoverAnimRef.current = popover.animate(
+					[{ height: `${currentH}px` }, { height: `${natural}px` }],
+					{
+						duration: 400,
+						easing: "cubic-bezier(0.32, 0.72, 0, 1)"
+					}
+				);
+				appPopoverAnimRef.current.onfinish = () => {
+					appPopoverAnimRef.current = null;
+				};
+			} else if (prev === null) {
+				popover.style.height = `${natural}px`;
+			}
+			prevAppHeightRef.current = natural;
+		};
+
+		updateAppPopoverDimensions();
+
+		const ro = new ResizeObserver(() => {
+			updateAppPopoverDimensions();
+		});
+		ro.observe(content);
+
+		return () => {
+			ro.disconnect();
+		};
+	}, [hoveredAppPopover?.key, hoveredAppPopover?.top]);
+
 	// Close start menu when clicking outside, window blur, or Escape
 	useEffect(() => {
 		if (!startMenuOpen) return;
@@ -609,34 +670,50 @@ const Dock = memo(function Dock() {
 			app.path.toLowerCase().includes("startmenuexperiencehost") ||
 			app.executable?.toLowerCase().includes("startmenuexperiencehost")
 		) {
-			appHoverMorph.setOpen(false);
+			setHoveredAppPopover(null);
 			return;
 		}
 		const targetEl = e.currentTarget;
-		const delay = appHoverMorph.open ? 80 : 250;
+		const delay = hoveredAppPopover ? 80 : 250;
 		appHoverTimerRef.current = setTimeout(() => {
-			appHoverMorph.show(itemKey(app), app, targetEl);
+			const rect = targetEl.getBoundingClientRect();
+			const iconCenterY = rect.top + rect.height / 2;
+			const rawHwndsCount = app.all_hwnds?.length || (app.hwnd ? 1 : 0);
+			const estimatedHeight = rawHwndsCount === 0 ? 120 : 60 + rawHwndsCount * 96;
+			const popHeight = prevAppHeightRef.current || estimatedHeight;
+			const minTop = 16;
+			const maxTop = Math.max(minTop, window.innerHeight - popHeight - 16);
+			const targetTop = Math.max(minTop, Math.min(maxTop, iconCenterY - popHeight / 2));
+			const originY = Math.max(0, Math.min(1, (iconCenterY - targetTop) / Math.max(1, popHeight)));
+			setHoveredAppPopover({
+				app,
+				key: itemKey(app),
+				top: targetTop,
+				originY
+			});
 		}, delay);
 	};
 
 	const scheduleHideAppPopover = () => {
 		if (appHoverTimerRef.current) clearTimeout(appHoverTimerRef.current);
-		appHoverMorph.scheduleHide();
-		invoke("unpeek_window", { source: "dock" }).catch(() => {});
-		if (!isPreviewHoveredRef.current && !appHoverMorph.open) {
-			setHoveredApp(null);
-			setPressedApp(null);
-		}
+		appHoverTimerRef.current = setTimeout(() => {
+			if (!isPreviewHoveredRef.current) {
+				setHoveredAppPopover(null);
+				setHoveredApp(null);
+				setPressedApp(null);
+				invoke("unpeek_window", { source: "dock" }).catch(() => {});
+			}
+		}, 180);
 	};
 
 	useEffect(() => {
-		if (!appHoverMorph.open) {
+		if (!hoveredAppPopover) {
 			invoke("unpeek_window", { source: "dock" }).catch(() => {});
 			if (!hoveredAppRef.current && !isPreviewHoveredRef.current) {
 				setPreviewData(null);
 			}
 		}
-	}, [appHoverMorph.open]);
+	}, [hoveredAppPopover]);
 
 	useEffect(() => {
 		const onResize = () => {
@@ -653,7 +730,7 @@ const Dock = memo(function Dock() {
 		!!contextMenu ||
 		showAddPopup ||
 		nativeMenuOpen ||
-		appHoverMorph.open ||
+		!!hoveredAppPopover ||
 		!!activePopout ||
 		!!previewData;
 
@@ -723,7 +800,7 @@ const Dock = memo(function Dock() {
 			if (dockRef.current) {
 				const rect = dockRef.current.getBoundingClientRect();
 				const hasPreview = !!previewData;
-				const hasPopout = !!activePopout || appHoverMorph.open || !!startMenuOpen;
+				const hasPopout = !!activePopout || !!hoveredAppPopover || !!startMenuOpen;
 				const hasMenu = !!contextMenu || showAddPopup;
 
 				let extraWidth = 0;
@@ -759,7 +836,7 @@ const Dock = memo(function Dock() {
 		isHidden,
 		previewData,
 		activePopout,
-		appHoverMorph.open,
+		hoveredAppPopover,
 		startMenuOpen,
 		contextMenu,
 		showAddPopup,
@@ -787,14 +864,8 @@ const Dock = memo(function Dock() {
 			const preview = getVal("bloom-dock-preview-enabled", "true");
 			setDockPreviewEnabled(preview === "true");
 
-			const iconOnly = getVal("bloom-dock-icon-only", "false");
-			setDockIconOnly(iconOnly === "true");
-
 			const separator = getVal("bloom-dock-separator-enabled", "true");
 			setDockSeparatorEnabled(separator === "true");
-
-			const adaptive = getVal("bloom-dock-adaptive", "false");
-			setDockAdaptive(adaptive === "true");
 
 			const startIconVal = getVal("bloom-start-icon", "default") || "default";
 			setStartIcon(startIconVal);
@@ -880,9 +951,7 @@ const Dock = memo(function Dock() {
 	useSettingsSync({
 		"bloom-dock-mode": setDockMode,
 		"bloom-dock-preview-enabled": setDockPreviewEnabled,
-		"bloom-dock-icon-only": setDockIconOnly,
 		"bloom-dock-separator-enabled": setDockSeparatorEnabled,
-		"bloom-dock-adaptive": setDockAdaptive,
 		"bloom-start-icon": setStartIcon,
 		"bloom-scale": setScale,
 		"bloom-dock-extras-position": setDockExtrasPosition,
@@ -1556,9 +1625,9 @@ const Dock = memo(function Dock() {
 		hoveredAppRef.current = hoveredApp;
 
 		if (!hoveredApp) {
-			if (!appHoverMorph.open && !isPreviewHoveredRef.current) {
+			if (!hoveredAppPopover && !isPreviewHoveredRef.current) {
 				const timer = setTimeout(() => {
-					if (!hoveredAppRef.current && !appHoverMorph.open && !isPreviewHoveredRef.current) {
+					if (!hoveredAppRef.current && !hoveredAppPopover && !isPreviewHoveredRef.current) {
 						setPreviewData(null);
 					}
 				}, 150);
@@ -1683,7 +1752,7 @@ const Dock = memo(function Dock() {
 		>
 			<motion.aside
 				ref={dockRef}
-				className={`caelestia-sidebar ${activePopout ? "has-tray-popout" : ""}`}
+				className={`caelestia-sidebar ${activePopout ? "has-tray-popout" : ""} ${hoveredAppPopover ? "has-app-popout" : ""}`}
 				style={{
 					"--c-corner-size": `${cornersEnabled ? cornerSize : 0}px`,
 					boxShadow: dockShadowEnabled
@@ -1707,6 +1776,10 @@ const Dock = memo(function Dock() {
 					opacity: { duration: 0.2 }
 				}}
 			>
+				{/* Dock Right Border Segments (reacts smoothly to systray & app hover popovers) */}
+				<div className="dock-border-segment dock-border-top" aria-hidden="true" />
+				<div className="dock-border-segment dock-border-bottom" aria-hidden="true" />
+
 				{/* 1. TOP GROUP: Start Launcher & Active Apps Dock */}
 				<div className="sidebar-group sidebar-top">
 					{/* Start Launcher button */}
@@ -1809,7 +1882,7 @@ const Dock = memo(function Dock() {
 											onMouseEnter={(e) => handleAppMouseEnter(app, e)}
 											onMouseLeave={() => {
 												scheduleHideAppPopover();
-												if (!isPreviewHoveredRef.current && !appHoverMorph.open) {
+												if (!isPreviewHoveredRef.current && !hoveredAppPopover) {
 													setHoveredApp(null);
 													setPressedApp(null);
 												}
@@ -2000,7 +2073,7 @@ const Dock = memo(function Dock() {
 									onMouseEnter={(e) => handleAppMouseEnter(app, e)}
 									onMouseLeave={() => {
 										scheduleHideAppPopover();
-										if (!isPreviewHoveredRef.current && !appHoverMorph.open) {
+										if (!isPreviewHoveredRef.current && !hoveredAppPopover) {
 											setHoveredApp(null);
 											setPressedApp(null);
 										}
@@ -2632,192 +2705,235 @@ const Dock = memo(function Dock() {
 				)}
 			</AnimatePresence>
 
-			{/* App Window Thumbnail Popover (Hover Active App) via Pola B Morph */}
-			{appHoverMorph.shown && (() => {
-				const liveApp =
-					dockItems.find((a) => itemKey(a) === appHoverMorph.shown!.key) ??
-					appHoverMorph.shown!.data;
+			{/* App Window Thumbnail Popover (Hover Active App) */}
+			<AnimatePresence>
+				{hoveredAppPopover && (() => {
+					const liveApp =
+						dockItems.find((a) => itemKey(a) === hoveredAppPopover.key) ??
+						hoveredAppPopover.app;
 
-				const rawHwnds: [number, string][] =
-					liveApp.all_hwnds && liveApp.all_hwnds.length > 0
-						? liveApp.all_hwnds
-						: liveApp.hwnd
-							? [[liveApp.hwnd, liveApp.name]]
-							: [];
+					const rawHwnds: [number, string][] =
+						liveApp.all_hwnds && liveApp.all_hwnds.length > 0
+							? liveApp.all_hwnds
+							: liveApp.hwnd
+								? [[liveApp.hwnd, liveApp.name]]
+								: [];
 
-				const seenHwnds = new Set<number>();
-				const hwndsList: [number, string][] = [];
-				for (const [h, t] of rawHwnds) {
-					if (h && !seenHwnds.has(h)) {
-						seenHwnds.add(h);
-						hwndsList.push([h, t]);
+					const seenHwnds = new Set<number>();
+					const hwndsList: [number, string][] = [];
+					for (const [h, t] of rawHwnds) {
+						if (h && !seenHwnds.has(h)) {
+							seenHwnds.add(h);
+							hwndsList.push([h, t]);
+						}
 					}
-				}
 
-				const count = hwndsList.length;
+					const count = hwndsList.length;
 
-				const previewMap = new Map(
-					(previewData && previewData.id === itemKey(liveApp)
-						? previewData.previews
-						: []
-					).map((p) => [p.hwnd, p])
-				);
+					const previewMap = new Map(
+						(previewData && previewData.id === itemKey(liveApp)
+							? previewData.previews
+							: []
+						).map((p) => [p.hwnd, p])
+					);
 
-				const popoverHeader = (
-					<div className="app-hover-header">
-						<div className="app-hover-info">
-							<span className="app-hover-dot" />
-							<span className="app-hover-name" title={liveApp.name}>{liveApp.name}</span>
-							<span className="app-hover-count">{count}</span>
+					const popoverHeader = (
+						<div className="app-hover-header">
+							<div className="app-hover-info">
+								<span className="app-hover-dot" />
+								<span className="app-hover-name" title={liveApp.name}>{liveApp.name}</span>
+								<span className="app-hover-count">{count}</span>
+							</div>
+							<button
+								type="button"
+								className="app-hover-new-btn"
+								onClick={() => {
+									handleNewInstance(liveApp);
+									setHoveredAppPopover(null);
+								}}
+								title="New Window"
+							>
+								<Plus size={12} />
+								<span>New</span>
+							</button>
 						</div>
-						<button
-							type="button"
-							className="app-hover-new-btn"
-							onClick={() => {
-								handleNewInstance(liveApp);
-								appHoverMorph.setOpen(false);
-							}}
-							title="New Window"
-						>
-							<Plus size={12} />
-							<span>New</span>
-						</button>
-					</div>
-				);
+					);
 
-				return (
-					<AppHoverPopover
-						morph={appHoverMorph}
-						header={popoverHeader}
-						onMouseEnter={() => {
-							isPreviewHoveredRef.current = true;
-						}}
-						onMouseLeave={() => {
-							isPreviewHoveredRef.current = false;
-						}}
-					>
-						<div className="app-hover-tiles-col">
-												{count === 0 ? (
+					return (
+						<motion.div
+							ref={appPopoverRef}
+							key="app-hover-popover"
+							className="unified-notch-popover app-hover-notch-popover"
+							initial={{
+								opacity: 0,
+								scaleX: 0.1,
+								scaleY: 0.15,
+								top: hoveredAppPopover.top
+							}}
+							animate={{
+								opacity: 1,
+								scaleX: 1,
+								scaleY: 1,
+								top: hoveredAppPopover.top
+							}}
+							exit={{
+								opacity: 0,
+								scaleX: 0.1,
+								scaleY: 0.15,
+								top: hoveredAppPopover.top,
+								transition: POPOVER_MORPH_EXIT
+							}}
+							style={{ originX: 0, originY: hoveredAppPopover.originY }}
+							transition={POPOVER_MORPH_TRANSITION}
+							onMouseEnter={() => {
+								isPreviewHoveredRef.current = true;
+								if (appHoverTimerRef.current) clearTimeout(appHoverTimerRef.current);
+							}}
+							onMouseLeave={() => {
+								isPreviewHoveredRef.current = false;
+								scheduleHideAppPopover();
+							}}
+							onClick={(e) => e.stopPropagation()}
+						>
+							{/* Liquid Notch Ears (curving into the left sidebar) */}
+							<DockEarTop />
+							<DockEarBottom />
+
+							<div className="popover-morph-clip">
+								<motion.div
+									ref={appContentRef}
+									className="popover-morph-content"
+									initial={{ opacity: 0 }}
+									animate={{ opacity: 1 }}
+									exit={{ opacity: 0, transition: { duration: 0.08 } }}
+									transition={{ duration: 0.18, delay: 0.26 }}
+								>
+									{popoverHeader}
+									<div className="app-hover-tiles-col">
+										{count === 0 ? (
+											<div
+												className="thumb-placeholder-empty"
+												style={{ height: 60, borderRadius: 8 }}
+											>
+												No active windows
+											</div>
+										) : (
+											hwndsList.map(([h, t], idx) => {
+												const prev = previewMap.get(h);
+												const displayTitle = prev?.title || t || liveApp.name;
+												const image = prev?.image || "";
+												return (
 													<div
-														className="thumb-placeholder-empty"
-														style={{ height: 60, borderRadius: 8 }}
+														key={h}
+														className="thumb-tile-vertical"
+														onClick={async () => {
+															await invoke("unpeek_window", { source: "dock" }).catch(() => {});
+															await invoke("focus_window", { hwnd: h });
+															setActiveAppName(displayTitle || liveApp.name);
+															setHoveredAppPopover(null);
+														}}
+														onMouseEnter={async () => {
+															await invoke("peek_window", { hwnd: h, source: "dock" }).catch(() => {});
+														}}
+														onMouseLeave={async () => {
+															await invoke("unpeek_window", { source: "dock" }).catch(() => {});
+														}}
 													>
-														No active windows
-													</div>
-												) : (
-													hwndsList.map(([h, t], idx) => {
-														const prev = previewMap.get(h);
-														const displayTitle = prev?.title || t || liveApp.name;
-														const image = prev?.image || "";
-														return (
-															<div
-																key={h}
-																className="thumb-tile-vertical"
-																onClick={async () => {
+														{/* Window Mini Titlebar */}
+														<div className="thumb-titlebar">
+															<div className="thumb-title-left">
+																<span
+																	className="thumb-accent-dot"
+																	style={{
+																		backgroundColor: "var(--c-accent)",
+																		boxShadow: "0 0 6px var(--c-accent)"
+																	}}
+																/>
+																<span className="thumb-title-text" title={displayTitle}>
+																	{displayTitle}
+																</span>
+															</div>
+															<button
+																type="button"
+																className="thumb-close-btn"
+																onClick={async (e) => {
+																	e.stopPropagation();
 																	await invoke("unpeek_window", { source: "dock" }).catch(() => {});
-																	await invoke("focus_window", { hwnd: h });
-																	setActiveAppName(displayTitle || liveApp.name);
-																	appHoverMorph.setOpen(false);
+																	handleClosePreview(e, h);
 																}}
-																onMouseEnter={async () => {
-																	await invoke("peek_window", { hwnd: h, source: "dock" }).catch(() => {});
-																}}
-																onMouseLeave={async () => {
-																	await invoke("unpeek_window", { source: "dock" }).catch(() => {});
-																}}
+																title="Close Window"
 															>
-																{/* Window Mini Titlebar */}
-																<div className="thumb-titlebar">
-																	<div className="thumb-title-left">
-																		<span
-																			className="thumb-accent-dot"
-																			style={{
-																				backgroundColor: "var(--c-accent)",
-																				boxShadow: "0 0 6px var(--c-accent)"
-																			}}
-																		/>
-																		<span className="thumb-title-text" title={displayTitle}>
-																			{displayTitle}
+																<X size={11} />
+															</button>
+														</div>
+
+														{/* Live Window Thumbnail Preview Canvas */}
+														<div className="thumb-preview-canvas">
+															{image ? (
+																<img src={image} alt={displayTitle || `Window ${idx + 1}`} />
+															) : (
+																<div className="thumb-mock-editor">
+																	<div className="thumb-mock-topbar">
+																		<div className="thumb-mock-lights">
+																			<span className="light-red" />
+																			<span className="light-yellow" />
+																			<span className="light-green" />
+																		</div>
+																		<span className="thumb-mock-file">
+																			{displayTitle.includes("—")
+																				? displayTitle.split("—").pop()?.trim()
+																				: displayTitle.includes("-")
+																					? displayTitle.split("-").pop()?.trim()
+																					: "window"}
 																		</span>
 																	</div>
-																	<button
-																		type="button"
-																		className="thumb-close-btn"
-																		onClick={async (e) => {
-																			e.stopPropagation();
-																			await invoke("unpeek_window", { source: "dock" }).catch(() => {});
-																			handleClosePreview(e, h);
-																		}}
-																		title="Close Window"
-																	>
-																		<X size={11} />
-																	</button>
-																</div>
-
-																{/* Live Window Thumbnail Preview Canvas */}
-																<div className="thumb-preview-canvas">
-																	{image ? (
-																		<img src={image} alt={displayTitle || `Window ${idx + 1}`} />
-																	) : (
-																		<div className="thumb-mock-editor">
-																			<div className="thumb-mock-topbar">
-																				<div className="thumb-mock-lights">
-																					<span className="light-red" />
-																					<span className="light-yellow" />
-																					<span className="light-green" />
-																				</div>
-																				<span className="thumb-mock-file">
-																					{displayTitle.includes("—")
-																						? displayTitle.split("—").pop()?.trim()
-																						: displayTitle.includes("-")
-																							? displayTitle.split("-").pop()?.trim()
-																							: "window"}
-																				</span>
-																			</div>
-																			<div className="thumb-mock-code">
-																				<div className="code-line line-1">
-																					<span className="code-token token-pink" style={{ width: "24px" }} />
-																					<span className="code-token token-cyan" style={{ width: "65px" }} />
-																				</div>
-																				<div className="code-line line-2">
-																					<span className="code-token token-green" style={{ width: "50px" }} />
-																					<span className="code-token token-purple" style={{ width: "32px" }} />
-																				</div>
-																				<div className="code-line line-3">
-																					<span className="code-token token-cyan" style={{ width: "70px" }} />
-																					<span className="code-token token-pink" style={{ width: "28px" }} />
-																				</div>
-																			</div>
-																			<div className="thumb-mock-bottom-bar" />
+																	<div className="thumb-mock-code">
+																		<div className="code-line line-1">
+																			<span className="code-token token-pink" style={{ width: "24px" }} />
+																			<span className="code-token token-cyan" style={{ width: "65px" }} />
 																		</div>
-																	)}
-																	<div className="thumb-switch-overlay">
-																		<span className="thumb-switch-badge">Switch</span>
+																		<div className="code-line line-2">
+																			<span className="code-token token-green" style={{ width: "50px" }} />
+																			<span className="code-token token-purple" style={{ width: "32px" }} />
+																		</div>
+																		<div className="code-line line-3">
+																			<span className="code-token token-cyan" style={{ width: "70px" }} />
+																			<span className="code-token token-pink" style={{ width: "28px" }} />
+																		</div>
 																	</div>
+																	<div className="thumb-mock-bottom-bar" />
 																</div>
-
-																{/* Window Footer Info */}
-																<div className="thumb-footer-info">
-																	{(() => {
-																		if (displayTitle.includes("—")) {
-																			const parts = displayTitle.split("—");
-																			return parts[0].trim() || `HWND #${h}`;
-																		}
-																		if (displayTitle.includes("-")) {
-																			const parts = displayTitle.split("-");
-																			return parts[0].trim() || `HWND #${h}`;
-																		}
-																		return `HWND #${h} • ${liveApp.name}`;
-																	})()}
-																</div>
+															)}
+															<div className="thumb-switch-overlay">
+																<span className="thumb-switch-badge">Switch</span>
 															</div>
-														);
-													})
-												)}
-											</div>
-					</AppHoverPopover>
-				);
-			})()}
+														</div>
+
+														{/* Window Footer Info */}
+														<div className="thumb-footer-info">
+															{(() => {
+																if (displayTitle.includes("—")) {
+																	const parts = displayTitle.split("—");
+																	return parts[0].trim() || `HWND #${h}`;
+																}
+																if (displayTitle.includes("-")) {
+																	const parts = displayTitle.split("-");
+																	return parts[0].trim() || `HWND #${h}`;
+																}
+																return `HWND #${h} • ${liveApp.name}`;
+															})()}
+														</div>
+													</div>
+												);
+											})
+										)}
+									</div>
+								</motion.div>
+							</div>
+						</motion.div>
+					);
+				})()}
+			</AnimatePresence>
 
 			{contextMenu && (
 				<div

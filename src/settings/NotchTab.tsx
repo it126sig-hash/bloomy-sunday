@@ -1,46 +1,30 @@
 import {
 	PanelTop,
-	Calendar,
-	BellRing,
+	Eye,
+	LayoutGrid,
 	Music,
-	Minimize2,
-	LayoutList,
-	Sparkles,
-	Circle,
 	CloudSun,
 	Timer,
 	Archive,
 	X
 } from "lucide-react";
 import { SettingRow } from "./SettingRow";
-import { StatusWidgetConfig } from "../components/StatusWidgetConfig";
-import type { WidgetConfig } from "./types";
 
 interface NotchTabProps {
 	notchMode: string;
 	setNotchModeValue: (mode: string) => void;
 	notchEdgeDelay: number;
 	handleNotchEdgeDelayChange: (val: number) => void;
-	calendarEnabled: boolean;
-	toggleCalendar: () => void;
-	notchRememberPanel: boolean;
-	toggleNotchRememberPanel: () => void;
-	notchDefaultPanel: "calendar" | "command-center";
-	changeNotchDefaultPanel: (panel: "calendar" | "command-center") => void;
-	timerSoundEnabled: boolean;
-	toggleTimerSound: () => void;
+	notchHoverExpand: boolean;
+	toggleNotchHoverExpand: () => void;
+	notchRememberTab: boolean;
+	toggleNotchRememberTab: () => void;
+	notchDefaultTab: number;
+	changeNotchDefaultTab: (tab: number) => void;
 	musicModeEnabled: boolean;
 	toggleMusicMode: () => void;
-	musicCompactNotch: boolean;
-	toggleMusicCompactNotch: () => void;
 	shelfPersist: boolean;
 	toggleShelfPersist: () => void;
-	mediaLayout: "classic" | "compact";
-	toggleMediaLayout: (layout: "classic" | "compact") => void;
-	mediaAmbienceEnabled: boolean;
-	toggleAmbience: () => void;
-	mediaCompactGlowEnabled: boolean;
-	toggleCompactGlow: () => void;
 	weatherEnabled: boolean;
 	toggleWeather: () => void;
 	tempUnitFahrenheit: boolean;
@@ -57,8 +41,6 @@ interface NotchTabProps {
 		longitude: number;
 	}) => void;
 	handleCityClear: () => void;
-	statusWidgets: WidgetConfig;
-	handleWidgetsChange: (config: WidgetConfig) => void;
 }
 
 export function NotchTab({
@@ -66,26 +48,16 @@ export function NotchTab({
 	setNotchModeValue,
 	notchEdgeDelay,
 	handleNotchEdgeDelayChange,
-	calendarEnabled,
-	toggleCalendar,
-	notchRememberPanel,
-	toggleNotchRememberPanel,
-	notchDefaultPanel,
-	changeNotchDefaultPanel,
-	timerSoundEnabled,
-	toggleTimerSound,
+	notchHoverExpand,
+	toggleNotchHoverExpand,
+	notchRememberTab,
+	toggleNotchRememberTab,
+	notchDefaultTab,
+	changeNotchDefaultTab,
 	musicModeEnabled,
 	toggleMusicMode,
-	musicCompactNotch,
-	toggleMusicCompactNotch,
 	shelfPersist,
 	toggleShelfPersist,
-	mediaLayout,
-	toggleMediaLayout,
-	mediaAmbienceEnabled,
-	toggleAmbience,
-	mediaCompactGlowEnabled,
-	toggleCompactGlow,
 	weatherEnabled,
 	toggleWeather,
 	tempUnitFahrenheit,
@@ -96,9 +68,7 @@ export function NotchTab({
 	showCityDropdown,
 	setShowCityDropdown,
 	selectCity,
-	handleCityClear,
-	statusWidgets,
-	handleWidgetsChange
+	handleCityClear
 }: NotchTabProps) {
 	return (
 		<>
@@ -139,120 +109,53 @@ export function NotchTab({
 				)}
 
 				<SettingRow
-					icon={PanelTop}
-					label="Remember Last Panel"
-					desc="Reopen the panel you last used; turn off to choose a fixed default"
+					icon={Eye}
+					label="Hover Expand Preview"
+					desc="Expand quick dashboard & player card when hovering the collapsed notch"
 				>
 					<label className="toggle-switch">
-						<input type="checkbox" checked={notchRememberPanel} onChange={toggleNotchRememberPanel} />
+						<input type="checkbox" checked={notchHoverExpand} onChange={toggleNotchHoverExpand} />
 						<span className="slider"></span>
 					</label>
 				</SettingRow>
 
-				{!notchRememberPanel && (
-					<SettingRow icon={PanelTop} label="Default Panel" desc="Open this panel when you click the notch">
+				<SettingRow
+					icon={LayoutGrid}
+					label="Remember Active Tab"
+					desc="Reopen the tab you last viewed; turn off to choose a default tab"
+				>
+					<label className="toggle-switch">
+						<input type="checkbox" checked={notchRememberTab} onChange={toggleNotchRememberTab} />
+						<span className="slider"></span>
+					</label>
+				</SettingRow>
+
+				{!notchRememberTab && (
+					<SettingRow icon={LayoutGrid} label="Default Open Tab" desc="Select which tab opens upon clicking the notch">
 						<select
 							className="settings-select"
-							value={calendarEnabled ? notchDefaultPanel : "command-center"}
-							onChange={(e) =>
-								changeNotchDefaultPanel(e.target.value as "calendar" | "command-center")
-							}
+							value={notchDefaultTab}
+							onChange={(e) => changeNotchDefaultTab(parseInt(e.target.value, 10))}
 						>
-							<option value="calendar" disabled={!calendarEnabled}>Calendar</option>
-							<option value="command-center">Command Center</option>
+							<option value={0}>Dashboard</option>
+							<option value={1}>Media</option>
+							<option value={2}>Workspaces</option>
+							<option value={3}>Shelf</option>
 						</select>
 					</SettingRow>
 				)}
 
-				<SettingRow icon={Calendar} label="Calendar & Timer" desc="Enable productivity split-view">
-					<label className="toggle-switch">
-						<input type="checkbox" checked={calendarEnabled} onChange={toggleCalendar} />
-						<span className="slider"></span>
-					</label>
-				</SettingRow>
-
-				{calendarEnabled && (
-					<SettingRow
-						icon={BellRing}
-						label="Timer Sound"
-						desc="Play a chime when the timer finishes"
-					>
-						<label className="toggle-switch">
-							<input type="checkbox" checked={timerSoundEnabled} onChange={toggleTimerSound} />
-							<span className="slider"></span>
-						</label>
-					</SettingRow>
-				)}
-
-				<SettingRow icon={Music} label="Music Mode" desc="Interactive live music widget">
+				<SettingRow
+					icon={Music}
+					label="Music Mode"
+					desc="Show active audio wave indicator and interactive media controls"
+					divider={false}
+				>
 					<label className="toggle-switch">
 						<input type="checkbox" checked={musicModeEnabled} onChange={toggleMusicMode} />
 						<span className="slider"></span>
 					</label>
 				</SettingRow>
-
-				{musicModeEnabled && (
-					<>
-						<SettingRow
-							icon={Minimize2}
-							label="Compact Mode"
-							desc="Show visualizer & artwork when collapsed"
-						>
-							<label className="toggle-switch">
-								<input
-									type="checkbox"
-									checked={musicCompactNotch}
-									onChange={toggleMusicCompactNotch}
-								/>
-								<span className="slider"></span>
-							</label>
-						</SettingRow>
-
-						<SettingRow icon={LayoutList} label="Media Layout" desc="Choose expanded player style">
-							<div className="unit-toggle-minimal wide">
-								<span
-									className={mediaLayout === "classic" ? "active" : ""}
-									onClick={() => toggleMediaLayout("classic")}
-								>
-									Classic
-								</span>
-								<span
-									className={mediaLayout === "compact" ? "active" : ""}
-									onClick={() => toggleMediaLayout("compact")}
-								>
-									Compact
-								</span>
-							</div>
-						</SettingRow>
-
-						<SettingRow
-							icon={Sparkles}
-							label="Ambient Glow"
-							desc="Colored glow behind expanded album art"
-						>
-							<label className="toggle-switch">
-								<input type="checkbox" checked={mediaAmbienceEnabled} onChange={toggleAmbience} />
-								<span className="slider"></span>
-							</label>
-						</SettingRow>
-
-						<SettingRow
-							icon={Circle}
-							label="Compact Glow"
-							desc="Glow around collapsed thumbnail"
-							divider={false}
-						>
-							<label className="toggle-switch">
-								<input
-									type="checkbox"
-									checked={mediaCompactGlowEnabled}
-									onChange={toggleCompactGlow}
-								/>
-								<span className="slider"></span>
-							</label>
-						</SettingRow>
-					</>
-				)}
 			</div>
 
 			<div className="setting-group-label">Shelf</div>
@@ -341,11 +244,6 @@ export function NotchTab({
 						)}
 					</div>
 				)}
-			</div>
-
-			<div className="setting-group-label">Widgets</div>
-			<div className="setting-group">
-				<StatusWidgetConfig value={statusWidgets} onChange={handleWidgetsChange} />
 			</div>
 		</>
 	);

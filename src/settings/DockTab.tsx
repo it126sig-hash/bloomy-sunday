@@ -3,9 +3,7 @@ import {
 	Monitor,
 	Eye,
 	EyeOff,
-	Circle,
 	Columns2,
-	Maximize2,
 	Keyboard,
 	Sparkles,
 	RotateCcw,
@@ -55,12 +53,8 @@ interface DockTabProps {
 	handleDockEdgeDelayChange: (val: number) => void;
 	dockPreviewEnabled: boolean;
 	toggleDockPreview: () => void;
-	dockIconOnly: boolean;
-	toggleDockIconOnly: () => void;
 	dockSeparatorEnabled: boolean;
 	toggleDockSeparator: () => void;
-	dockAdaptive: boolean;
-	toggleDockAdaptive: () => void;
 	dockWinNumberEnabled: boolean;
 	toggleDockWinNumber: () => void;
 	alttabEnabled: boolean;
@@ -93,12 +87,8 @@ export function DockTab({
 	handleDockEdgeDelayChange,
 	dockPreviewEnabled,
 	toggleDockPreview,
-	dockIconOnly,
-	toggleDockIconOnly,
 	dockSeparatorEnabled,
 	toggleDockSeparator,
-	dockAdaptive,
-	toggleDockAdaptive,
 	dockWinNumberEnabled,
 	toggleDockWinNumber,
 	alttabEnabled,
@@ -190,13 +180,6 @@ export function DockTab({
 							</label>
 						</SettingRow>
 
-						<SettingRow icon={Circle} label="Icon Only" desc="Remove icon background and padding">
-							<label className="toggle-switch">
-								<input type="checkbox" checked={dockIconOnly} onChange={toggleDockIconOnly} />
-								<span className="slider"></span>
-							</label>
-						</SettingRow>
-
 						<SettingRow
 							icon={Columns2}
 							label="App Separator"
@@ -232,7 +215,7 @@ export function DockTab({
 							icon={Keyboard}
 							label="Alt+Tab Task Switcher"
 							desc="Replace native Alt+Tab with Bloom's sleek vertical drawer"
-							divider={alttabEnabled || dockMode === "fixed"}
+							divider={true}
 						>
 							<label className="toggle-switch">
 								<input
@@ -266,7 +249,7 @@ export function DockTab({
 									icon={Zap}
 									label="Switch on Alt Release"
 									desc="Switch to selected app immediately when releasing Alt"
-									divider={dockMode === "fixed"}
+									divider={true}
 								>
 									<label className="toggle-switch">
 										<input
@@ -278,20 +261,6 @@ export function DockTab({
 									</label>
 								</SettingRow>
 							</>
-						)}
-
-						{dockMode === "fixed" && (
-							<SettingRow
-								icon={Maximize2}
-								label="Adaptive Mode"
-								desc="Stretch to full width when a window is maximized"
-								divider={false}
-							>
-								<label className="toggle-switch">
-									<input type="checkbox" checked={dockAdaptive} onChange={toggleDockAdaptive} />
-									<span className="slider"></span>
-								</label>
-							</SettingRow>
 						)}
 
 						<SettingRow

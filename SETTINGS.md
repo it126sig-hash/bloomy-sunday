@@ -25,10 +25,8 @@ Edit `settings.json` with any text editor while Bloom is running. Changes are ap
 | `bloom-dock-mode`                  | `"fixed"` / `"smart"` / `"peek"` | `"smart"`     | Dock visibility behavior. **fixed** = always visible as AppBar. **smart** = auto-hide when overlapped by fullscreen apps. **peek** = hidden until cursor approaches bottom edge. |
 | `bloom-dock-edge-delay`            | milliseconds `"0"`–`"2000"`      | `"200"`       | In smart/peek mode, how long the cursor must rest against the bottom screen edge before the dock appears. `"0"` reveals instantly.                                               |
 | `bloom-dock-preview-enabled`       | `"true"` / `"false"`             | `"true"`      | Show window thumbnail previews when hovering dock icons.                                                                                                                         |
-| `bloom-dock-icon-only`             | `"true"` / `"false"`             | `"false"`     | Minimal icon-only style (no background/padding around icons).                                                                                                                    |
 | `bloom-dock-separator-enabled`     | `"true"` / `"false"`             | `"true"`      | Show a divider between pinned and unpinned dock apps when unpinned apps are present. Unpinned apps remain on the right when disabled.                                            |
 | `bloom-start-icon`                 | icon key / `custom:<data URI>`   | `"default"`   | Start button icon: `default`, `bloom-colorful`, `bloom-golden`, `bloom-biscuit`, `windows`, or `custom:` followed by an uploaded image's data URI.                               |
-| `bloom-dock-adaptive`              | `"true"` / `"false"`             | `"false"`     | Fixed dock only. Stretch the dock to full width like a traditional taskbar while a window is maximized, and contract back when it's restored.                                    |
 | `bloom-dock-win-number-enabled`    | `"true"` / `"false"`             | `"true"`      | When the taskbar is replaced, Win+1 through Win+9 activate the matching pinned dock app (focus/minimize if running, launch otherwise) instead of the native taskbar slots.       |
 | `bloom-alttab-enabled`             | `"true"` / `"false"`             | `"true"`      | Replace Windows native Alt+Tab with Bloom's sleek vertical task switcher drawer attached to the right edge of the screen.                                                        |
 | `bloom-alttab-edge-trigger`        | `"true"` / `"false"`             | `"false"`     | Reveal the Alt+Tab task switcher drawer when the cursor touches and dwells at the right edge of the screen.                                                                      |
@@ -38,13 +36,18 @@ Edit `settings.json` with any text editor while Bloom is running. Changes are ap
 | `bloom-dock-extras-recycle-bin`    | `"true"` / `"false"`             | `"true"`      | Show the Recycle Bin in the dock extras. The icon reflects whether the bin holds anything.                                                                                       |
 | `bloom-dock-extras-folders`        | comma-separated ids              | `"downloads"` | Known folders in the dock extras: any of `desktop`, `downloads`, `documents`, `pictures`, `music`, `videos`, or `"none"` for no folders.                                         |
 | `bloom-dock-extras-custom-folders` | JSON array                       | `"[]"`        | User-added folders, e.g. `[{"name":"Projects","path":"D:\\Projects"}]`. Folders that no longer exist are skipped until they return.                                              |
+| `bloom-dock-icon-only`             | `"true"` / `"false"`             | (deprecated)  | Legacy horizontal dock icon-only mode.                                                                                                                                           |
+| `bloom-dock-adaptive`              | `"true"` / `"false"`             | (deprecated)  | Legacy horizontal dock adaptive width mode.                                                                                                                                      |
 
 ### Notch
 
-| Key                      | Type                             | Default   | Description                                                                                                                    |
-| ------------------------ | -------------------------------- | --------- | ------------------------------------------------------------------------------------------------------------------------------ |
-| `bloom-notch-mode`       | `"fixed"` / `"smart"` / `"peek"` | `"fixed"` | Notch (top bar) visibility behavior. Same modes as dock. **peek** shows the notch briefly on media events and notifications.   |
-| `bloom-notch-edge-delay` | milliseconds `"0"`–`"2000"`      | `"200"`   | In smart/peek mode, how long the cursor must rest against the top screen edge before the notch peeks. `"0"` reveals instantly. |
+| Key                          | Type                             | Default   | Description                                                                                                                    |
+| ---------------------------- | -------------------------------- | --------- | ------------------------------------------------------------------------------------------------------------------------------ |
+| `bloom-notch-mode`           | `"fixed"` / `"smart"` / `"peek"` | `"fixed"` | Notch (top bar) visibility behavior. Same modes as dock. **peek** shows the notch briefly on media events and notifications.   |
+| `bloom-notch-edge-delay`     | milliseconds `"0"`–`"2000"`      | `"200"`   | In smart/peek mode, how long the cursor must rest against the top screen edge before the notch peeks. `"0"` reveals instantly. |
+| `bloom-notch-hover-expand`   | `"true"` / `"false"`             | `"true"`  | Expand mini handle preview on hover before clicking to open full panel.                                                        |
+| `bloom-notch-remember-tab`   | `"true"` / `"false"`             | `"true"`  | Remember the active Caelestia tab across opens.                                                                                |
+| `bloom-notch-default-tab`    | integer `"0"`–`"3"`              | `"0"`     | Default tab opened when tab memory is disabled (0 = Dashboard, 1 = Media, 2 = Workspaces, 3 = Shelf).                          |
 
 ### Weather
 
@@ -62,13 +65,12 @@ Edit `settings.json` with any text editor while Bloom is running. Changes are ap
 
 | Key                         | Type                              | Default  | Description                                                                                              |
 | --------------------------- | --------------------------------- | -------- | -------------------------------------------------------------------------------------------------------- |
-| `bloom-calendar-enabled`    | `"true"` / `"false"`              | `"true"` | Enable calendar/timer mode in the notch.                                                                 |
 | `bloom-music-mode-enabled`  | `"true"` / `"false"`              | `"true"` | Enable interactive music media widget.                                                                   |
 | `bloom-music-compact-notch` | `"true"` / `"false"`              | `"true"` | Show compact music display (visualizer + artwork) in collapsed notch.                                    |
-| `bloom-notch-remember-panel` | `"true"` / `"false"` | `"true"` | Click opens the last-used panel when on; when off, click opens `bloom-notch-default-panel`. |
-| `bloom-notch-default-panel` | `"calendar"` / `"command-center"` | `"calendar"` | Fixed panel opened on click when panel memory is off. If calendar is disabled, Command Center opens instead. |
-| `bloom-notch-last-panel`    | `"calendar"` / `"command-center"` | (unset)  | Last panel the notch was left on, saved by Bloom while panel memory is on. |
-| `bloom-notch-click-to-open` | `"true"` / `"false"` | (legacy) | Old setting read only when `bloom-notch-remember-panel` is absent; `"false"` now selects fixed-panel behavior. |
+| `bloom-calendar-enabled`    | `"true"` / `"false"`              | (deprecated) | Legacy notch calendar mode toggle.                                                                    |
+| `bloom-notch-remember-panel` | `"true"` / `"false"`             | (deprecated) | Superseded by `bloom-notch-remember-tab`.                                                               |
+| `bloom-notch-default-panel` | string                            | (deprecated) | Superseded by `bloom-notch-default-tab`.                                                                |
+| `bloom-notch-last-panel`    | string                            | (deprecated) | Superseded by `bloom-notch-last-tab`.                                                                   |
 
 ### Shelf
 
@@ -76,15 +78,14 @@ Edit `settings.json` with any text editor while Bloom is running. Changes are ap
 | --------------------- | -------------------- | --------- | -------------------------------------------------------------------------------------------------------------- |
 | `bloom-shelf-persist` | `"true"` / `"false"` | `"false"` | Keep notch shelf items across restarts. Off = items are cleared when Bloom closes. Max 10 items, newest first. |
 
-### Music Appearance
+### Music & Status (Legacy / Deprecated)
 
 | Key                                | Type                      | Default     | Description                                                                                     |
 | ---------------------------------- | ------------------------- | ----------- | ----------------------------------------------------------------------------------------------- |
-| `bloom-media-layout`               | `"classic"` / `"compact"` | `"classic"` | Expanded player style. **classic** = large album art. **compact** = small thumbnail + controls. |
-| `bloom-media-ambience-enabled`     | `"true"` / `"false"`      | `"true"`    | Colored ambient glow behind expanded album art.                                                 |
-| `bloom-media-compact-glow-enabled` | `"true"` / `"false"`      | `"true"`    | Glow effect around the collapsed compact thumbnail.                                             |
-| `bloom-media-visualizer-enabled`   | `"true"` / `"false"`      | `"true"`    | Audio visualizer bars in music mode. Also accepts `bloom-visualizer-enabled` (legacy alias).    |
-| `bloom-media-album-art-enabled`    | `"true"` / `"false"`      | `"true"`    | Show album artwork in the notch music display.                                                  |
+| `bloom-media-layout`               | `"classic"` / `"compact"` | (deprecated) | Classic vs compact layout toggle in legacy notch.                                               |
+| `bloom-media-ambience-enabled`     | `"true"` / `"false"`      | (deprecated) | Colored ambient glow behind album art in legacy notch.                                          |
+| `bloom-media-compact-glow-enabled` | `"true"` / `"false"`      | (deprecated) | Glow effect around collapsed thumbnail in legacy notch.                                         |
+| `bloom-status-widgets`             | JSON string               | (deprecated) | Customizable widget slots in legacy notch. Replaced by integrated Caelestia status dashboard.    |
 
 ### Overlays
 
@@ -120,20 +121,6 @@ Edit `settings.json` with any text editor while Bloom is running. Changes are ap
 | `bloom-alttab-shadow-enabled` | `"true"` / `"false"`                         | `"true"`    | Enable drop shadow on the Alt+Tab task switcher drawer.                                                                                                     |
 | `bloom-alttab-shadow-intensity` | float string `"0.1"`–`"1.0"`               | `"0.50"`    | Drop shadow intensity for the Alt+Tab task switcher drawer.                                                                                                 |
 | `bloom-alttab-shadow-spread`    | integer string `"-10"`–`"25"`                | `"0"`       | Drop shadow spread radius (in pixels) for the Alt+Tab task switcher drawer.                                                                                |
-
-### Status Widgets
-
-| Key                    | Type        | Default                                    | Description                                                                                                 |
-| ---------------------- | ----------- | ------------------------------------------ | ----------------------------------------------------------------------------------------------------------- |
-| `bloom-status-widgets` | JSON string | `{"left":["weather"],"right":["battery"]}` | Widget layout in collapsed notch. Available: `"weather"`, `"battery"`, `"cpu"`, `"ram"`, `"disk"`, `"net"`. |
-
-Example:
-
-```json
-{
-	"bloom-status-widgets": "{\"left\":[\"cpu\",\"ram\"],\"right\":[\"battery\",\"net\"]}"
-}
-```
 
 ### System
 

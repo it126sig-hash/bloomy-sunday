@@ -22,6 +22,7 @@ use wmi::{COMLibrary, WMIConnection};
 
 static MOUSE_HOOK_APP_HANDLE: OnceLock<AppHandle> = OnceLock::new();
 static KEYBOARD_HOOK_APP_HANDLE: OnceLock<AppHandle> = OnceLock::new();
+static ALT_TAB_ENABLED: AtomicBool = AtomicBool::new(true);
 /// Physical Win key state, tracked so Win+1-9 can be claimed while the Win key
 /// itself keeps flowing to the shell (a lone Win tap must still open Start).
 static WIN_KEY_DOWN: AtomicBool = AtomicBool::new(false);
@@ -43,19 +44,45 @@ static KEYBOARD_HOOK: AtomicIsize = AtomicIsize::new(0);
 /// Bloom doesn't see the keyboard at all.
 pub fn setup_keyboard_hook(app_handle: AppHandle) {
     let _ = KEYBOARD_HOOK_APP_HANDLE.set(app_handle.clone());
-    std::thread::spawn(move || {
-        // Exiting removes the hook with the process; never touch it mid-shutdown.
-        while !SHUTTING_DOWN.load(Ordering::Relaxed) {
-            let wanted = (NATIVE_TASKBAR_HIDDEN.load(Ordering::Relaxed) && dock_win_number_enabled())
-                || alttab_enabled();
-            if wanted != (KEYBOARD_HOOK.load(Ordering::Relaxed) != 0) {
-                // A low-level hook runs on the thread that installed it, which
-                // needs a message loop, so install and remove it on the main thread.
-                let _ = app_handle.run_on_main_thread(move || set_keyboard_hook(wanted));
+    std::thread::Builder::new()
+        .name("bloom-keyboard-hook".into())
+        .spawn(move || {
+            use windows::Win32::UI::WindowsAndMessaging::{
+                DispatchMessageW, GetMessageW, KillTimer, PeekMessageW, SetTimer,
+                TranslateMessage, MSG, PM_NOREMOVE, WM_TIMER,
+            };
+            unsafe {
+                let mut message = MSG::default();
+                let _ = PeekMessageW(&mut message, None, 0, 0, PM_NOREMOVE);
+                // The low-level hook is installed here so UI work on Tauri's
+                // main thread cannot stall keyboard events.
+                let timer = SetTimer(None, 1, 250, None);
+                if timer == 0 {
+                    return;
+                }
+                while GetMessageW(&mut message, None, 0, 0).0 > 0 {
+                    if message.message == WM_TIMER && message.wParam.0 == timer {
+                        if SHUTTING_DOWN.load(Ordering::Relaxed) {
+                            break;
+                        }
+                        let alt_tab = alttab_enabled();
+                        ALT_TAB_ENABLED.store(alt_tab, Ordering::Relaxed);
+                        let wanted = (NATIVE_TASKBAR_HIDDEN.load(Ordering::Relaxed)
+                            && dock_win_number_enabled())
+                            || alt_tab;
+                        if wanted != (KEYBOARD_HOOK.load(Ordering::Relaxed) != 0) {
+                            set_keyboard_hook(wanted);
+                        }
+                    } else {
+                        let _ = TranslateMessage(&message);
+                        DispatchMessageW(&message);
+                    }
+                }
+                let _ = KillTimer(None, timer);
+                set_keyboard_hook(false);
             }
-            std::thread::sleep(Duration::from_millis(500));
-        }
-    });
+        })
+        .expect("Failed to start keyboard hook thread");
 }
 
 fn set_keyboard_hook(enabled: bool) {
@@ -193,13 +220,14 @@ unsafe extern "system" fn keyboard_hook_proc(
         // Only physical presses drive the Win+Number replacement; injected
         // events (our own Start taps and mask key) must not re-enter it.
         if (kb.flags.0 & LLKHF_INJECTED.0) == 0 {
-            if alttab_enabled() {
+            if ALT_TAB_ENABLED.load(Ordering::Relaxed) {
                 use windows::Win32::UI::Input::KeyboardAndMouse::{
                     GetAsyncKeyState, VK_DOWN, VK_ESCAPE, VK_LEFT, VK_LMENU, VK_MENU, VK_OEM_3, VK_RETURN,
                     VK_RIGHT, VK_RMENU, VK_SHIFT, VK_TAB, VK_UP,
                 };
-                let is_alt_down = (kb.flags.0 & 0x20) != 0
-                    || (unsafe { GetAsyncKeyState(VK_MENU.0 as i32) } as u16 & 0x8000) != 0;
+                // LowLevelKeyboardProc runs before the async key state is
+                // updated, so use LLKHF_ALTDOWN (0x20) from this event.
+                let is_alt_down = (kb.flags.0 & 0x20) != 0;
 
                 let is_switch_key = vk_code == VK_TAB || vk_code == VK_OEM_3;
 

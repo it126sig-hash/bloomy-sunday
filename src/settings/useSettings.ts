@@ -12,7 +12,6 @@ import {
 	toggleEnabledFolder,
 	DEFAULT_ENABLED_FOLDERS
 } from "../dockExtras";
-import type { WidgetConfig } from "./types";
 
 function readBool(val: string | null): boolean {
 	return val === "true";
@@ -26,20 +25,18 @@ export function useSettings() {
 	const saveFailed = useRef(false);
 	const [autostart, setAutostart] = useState(false);
 	const [weatherEnabled, setWeatherEnabled] = useState(true);
-	const [calendarEnabled, setCalendarEnabled] = useState(true);
-	const [timerSoundEnabled, setTimerSoundEnabled] = useState(
-		() => localStorage.getItem("bloom-timer-sound-enabled") !== "false"
-	);
 	const [musicModeEnabled, setMusicModeEnabled] = useState(true);
-	const [notchRememberPanel, setNotchRememberPanel] = useState(
-		() => (localStorage.getItem("bloom-notch-remember-panel") ??
-			localStorage.getItem("bloom-notch-click-to-open")) !== "false"
+	const [notchHoverExpand, setNotchHoverExpand] = useState(
+		() => localStorage.getItem("bloom-notch-hover-expand") !== "false"
 	);
-	const [notchDefaultPanel, setNotchDefaultPanel] = useState<"calendar" | "command-center">(
-		() => localStorage.getItem("bloom-notch-default-panel") === "command-center"
-			? "command-center" : "calendar"
+	const [notchRememberTab, setNotchRememberTab] = useState(
+		() => localStorage.getItem("bloom-notch-remember-tab") !== "false"
 	);
-	const [musicCompactNotch, setMusicCompactNotch] = useState(true);
+	const [notchDefaultTab, setNotchDefaultTab] = useState<number>(() => {
+		const val = localStorage.getItem("bloom-notch-default-tab");
+		const parsed = val ? parseInt(val, 10) : 0;
+		return isNaN(parsed) ? 0 : parsed;
+	});
 	const [shelfPersist, setShelfPersist] = useState(
 		() => localStorage.getItem("bloom-shelf-persist") === "true"
 	);
@@ -52,11 +49,6 @@ export function useSettings() {
 	);
 	const [brightnessEdgeEnabled, setBrightnessEdgeEnabled] = useState(
 		() => localStorage.getItem("bloom-brightness-edge-enabled") === "true"
-	);
-	const [mediaAmbienceEnabled, setMediaAmbienceEnabled] = useState(true);
-	const [mediaCompactGlowEnabled, setMediaCompactGlowEnabled] = useState(true);
-	const [mediaLayout, setMediaLayout] = useState<"classic" | "compact">(
-		() => (localStorage.getItem("bloom-media-layout") as "classic" | "compact") || "classic"
 	);
 	const [cornersEnabled, setCornersEnabled] = useState(
 		() => localStorage.getItem("bloom-corners-enabled") === "true"
@@ -91,23 +83,13 @@ export function useSettings() {
 		Array<{ name: string; country: string; latitude: number; longitude: number }>
 	>([]);
 	const [showCityDropdown, setShowCityDropdown] = useState(false);
-	const [statusWidgets, setStatusWidgets] = useState<WidgetConfig>({
-		left: ["weather"],
-		right: ["battery"]
-	});
 	const [dockEnabled, setDockEnabled] = useState(true);
 	const [dockPreviewEnabled, setDockPreviewEnabled] = useState(true);
-	const [dockIconOnly, setDockIconOnly] = useState(
-		() => localStorage.getItem("bloom-dock-icon-only") === "true"
-	);
 	const [dockSeparatorEnabled, setDockSeparatorEnabled] = useState(
 		() => localStorage.getItem("bloom-dock-separator-enabled") !== "false"
 	);
 	const [startIcon, setStartIcon] = useState(
 		() => localStorage.getItem("bloom-start-icon") || "default"
-	);
-	const [dockAdaptive, setDockAdaptive] = useState(
-		() => localStorage.getItem("bloom-dock-adaptive") === "true"
 	);
 	const [dockWinNumberEnabled, setDockWinNumberEnabled] = useState(
 		() => localStorage.getItem("bloom-dock-win-number-enabled") !== "false"
@@ -258,19 +240,13 @@ export function useSettings() {
 			};
 
 			apply(getVal("bloom-weather-enabled"), setWeatherEnabled, readBool);
-			apply(getVal("bloom-calendar-enabled"), setCalendarEnabled, readBool);
-			apply(getVal("bloom-timer-sound-enabled"), setTimerSoundEnabled, readBool);
 			apply(getVal("bloom-music-mode-enabled"), setMusicModeEnabled, readBool);
-			apply(getVal("bloom-notch-remember-panel") ?? getVal("bloom-notch-click-to-open"),
-				setNotchRememberPanel, readBool);
-			apply(getVal("bloom-notch-default-panel"), setNotchDefaultPanel,
-				(v) => v === "command-center" ? "command-center" : "calendar");
-			apply(getVal("bloom-music-compact-notch"), setMusicCompactNotch, readBool);
+			apply(getVal("bloom-notch-hover-expand"), setNotchHoverExpand, readBool);
+			apply(getVal("bloom-notch-remember-tab"), setNotchRememberTab, readBool);
+			apply(getVal("bloom-notch-default-tab"), setNotchDefaultTab, (v) => parseInt(v, 10) || 0);
 			apply(getVal("bloom-shelf-persist"), setShelfPersist, readBool);
 			apply(getVal("bloom-volume-overlay-enabled"), setVolumeOverlayEnabled, readBool);
 			apply(getVal("bloom-brightness-overlay-enabled"), setBrightnessOverlayEnabled, readBool);
-			apply(getVal("bloom-media-ambience-enabled"), setMediaAmbienceEnabled, readBool);
-			apply(getVal("bloom-media-compact-glow-enabled"), setMediaCompactGlowEnabled, readBool);
 			apply(getVal("bloom-corners-enabled"), setCornersEnabled, readBool);
 			apply(getVal("bloom-corner-size"), setCornerSize, (v) => parseInt(v, 10) || 26);
 			apply(getVal("bloom-screen-border-enabled"), setScreenBorderEnabled, readBool);
@@ -285,10 +261,8 @@ export function useSettings() {
 			apply(getVal("bloom-brightness-edge-enabled"), setBrightnessEdgeEnabled, readBool);
 			apply(getVal("bloom-dock-enabled"), setDockEnabled, readBool);
 			apply(getVal("bloom-dock-preview-enabled"), setDockPreviewEnabled, readBool);
-			apply(getVal("bloom-dock-icon-only"), setDockIconOnly, readBool);
 			apply(getVal("bloom-dock-separator-enabled"), setDockSeparatorEnabled, readBool);
 			apply(getVal("bloom-start-icon"), setStartIcon, (v) => v);
-			apply(getVal("bloom-dock-adaptive"), setDockAdaptive, readBool);
 			apply(getVal("bloom-dock-win-number-enabled"), setDockWinNumberEnabled, readBool);
 			apply(getVal("bloom-alttab-enabled"), setAlttabEnabled, readBool);
 			apply(getVal("bloom-alttab-confirm-on-release"), setAlttabConfirmOnRelease, readBool);
@@ -330,16 +304,6 @@ export function useSettings() {
 			apply(getVal("bloom-theme-opacity"), setThemeOpacity, parseFloat);
 			apply(getVal("bloom-theme-saturation"), setThemeSaturation, parseFloat);
 			apply(getVal("bloom-theme-brightness"), setThemeBrightness, parseFloat);
-
-			const widgetsVal = getVal("bloom-status-widgets");
-			if (widgetsVal) {
-				try {
-					const parsed = JSON.parse(widgetsVal);
-					if (parsed && Array.isArray(parsed.left) && Array.isArray(parsed.right)) {
-						setStatusWidgets(parsed);
-					}
-				} catch {}
-			}
 		} catch (e) {
 			console.error("Failed to load settings:", e);
 		}
@@ -432,11 +396,9 @@ export function useSettings() {
 		"bloom-notch-mode": setNotchMode,
 		"bloom-notch-edge-delay": setNotchEdgeDelay,
 		"bloom-dock-enabled": setDockEnabled,
-		"bloom-dock-icon-only": setDockIconOnly,
 		"bloom-dock-separator-enabled": setDockSeparatorEnabled,
 		"bloom-start-icon": setStartIcon,
 		"bloom-dock-preview-enabled": setDockPreviewEnabled,
-		"bloom-dock-adaptive": setDockAdaptive,
 		"bloom-dock-win-number-enabled": setDockWinNumberEnabled,
 		"bloom-alttab-enabled": setAlttabEnabled,
 		"bloom-alttab-confirm-on-release": setAlttabConfirmOnRelease,
@@ -447,16 +409,12 @@ export function useSettings() {
 		"bloom-dock-extras-folders": setDockExtrasFolders,
 		"bloom-dock-extras-custom-folders": setDockExtrasCustomFolders,
 		"bloom-weather-enabled": setWeatherEnabled,
-		"bloom-calendar-enabled": setCalendarEnabled,
-		"bloom-timer-sound-enabled": setTimerSoundEnabled,
 		"bloom-music-mode-enabled": setMusicModeEnabled,
-		"bloom-notch-remember-panel": setNotchRememberPanel,
-		"bloom-notch-default-panel": (v: unknown) =>
-			setNotchDefaultPanel(v === "command-center" ? "command-center" : "calendar"),
-		"bloom-music-compact-notch": setMusicCompactNotch,
-		"bloom-media-ambience-enabled": setMediaAmbienceEnabled,
-		"bloom-media-compact-glow-enabled": setMediaCompactGlowEnabled,
-		"bloom-media-layout": setMediaLayout,
+		"bloom-notch-hover-expand": setNotchHoverExpand,
+		"bloom-notch-remember-tab": setNotchRememberTab,
+		"bloom-notch-default-tab": (v: unknown) =>
+			setNotchDefaultTab(parseInt(String(v), 10) || 0),
+		"bloom-shelf-persist": setShelfPersist,
 		"bloom-corners-enabled": setCornersEnabled,
 		"bloom-corner-size": (v) => setCornerSize(parseInt(String(v), 10) || 26),
 		"bloom-screen-border-enabled": setScreenBorderEnabled,
@@ -622,50 +580,33 @@ export function useSettings() {
 		saveSetting("bloom-weather-enabled", String(next));
 	};
 
-	const toggleCalendar = () => {
-		const next = !calendarEnabled;
-		setCalendarEnabled(next);
-		saveSetting("bloom-calendar-enabled", String(next));
-	};
-
-	const toggleTimerSound = () => {
-		const next = !timerSoundEnabled;
-		setTimerSoundEnabled(next);
-		saveSetting("bloom-timer-sound-enabled", String(next));
-	};
-
 	const toggleMusicMode = () => {
 		const next = !musicModeEnabled;
 		setMusicModeEnabled(next);
 		saveSetting("bloom-music-mode-enabled", String(next));
 	};
 
-	const toggleNotchRememberPanel = () => {
-		const next = !notchRememberPanel;
-		setNotchRememberPanel(next);
-		saveSetting("bloom-notch-remember-panel", String(next));
+	const toggleNotchHoverExpand = () => {
+		const next = !notchHoverExpand;
+		setNotchHoverExpand(next);
+		saveSetting("bloom-notch-hover-expand", String(next));
 	};
 
-	const changeNotchDefaultPanel = (panel: "calendar" | "command-center") => {
-		setNotchDefaultPanel(panel);
-		saveSetting("bloom-notch-default-panel", panel);
+	const toggleNotchRememberTab = () => {
+		const next = !notchRememberTab;
+		setNotchRememberTab(next);
+		saveSetting("bloom-notch-remember-tab", String(next));
 	};
 
-	const toggleMusicCompactNotch = () => {
-		const next = !musicCompactNotch;
-		setMusicCompactNotch(next);
-		saveSetting("bloom-music-compact-notch", String(next));
+	const changeNotchDefaultTab = (tab: number) => {
+		setNotchDefaultTab(tab);
+		saveSetting("bloom-notch-default-tab", String(tab));
 	};
 
 	const toggleShelfPersist = () => {
 		const next = !shelfPersist;
 		setShelfPersist(next);
 		saveSetting("bloom-shelf-persist", String(next));
-	};
-
-	const toggleMediaLayout = (layout: "classic" | "compact") => {
-		setMediaLayout(layout);
-		saveSetting("bloom-media-layout", layout);
 	};
 
 	const toggleVolumeOverlay = () => {
@@ -690,18 +631,6 @@ export function useSettings() {
 		const next = !brightnessEdgeEnabled;
 		setBrightnessEdgeEnabled(next);
 		saveSetting("bloom-brightness-edge-enabled", String(next));
-	};
-
-	const toggleAmbience = () => {
-		const next = !mediaAmbienceEnabled;
-		setMediaAmbienceEnabled(next);
-		saveSetting("bloom-media-ambience-enabled", String(next));
-	};
-
-	const toggleCompactGlow = () => {
-		const next = !mediaCompactGlowEnabled;
-		setMediaCompactGlowEnabled(next);
-		saveSetting("bloom-media-compact-glow-enabled", String(next));
 	};
 
 	const toggleCorners = () => {
@@ -771,12 +700,6 @@ export function useSettings() {
 		saveSetting("bloom-dock-preview-enabled", String(next));
 	};
 
-	const toggleDockIconOnly = () => {
-		const next = !dockIconOnly;
-		setDockIconOnly(next);
-		saveSetting("bloom-dock-icon-only", String(next));
-	};
-
 	const toggleDockSeparator = () => {
 		const next = !dockSeparatorEnabled;
 		setDockSeparatorEnabled(next);
@@ -786,12 +709,6 @@ export function useSettings() {
 	const handleStartIconChange = (icon: string) => {
 		setStartIcon(icon);
 		saveSetting("bloom-start-icon", icon);
-	};
-
-	const toggleDockAdaptive = () => {
-		const next = !dockAdaptive;
-		setDockAdaptive(next);
-		saveSetting("bloom-dock-adaptive", String(next));
 	};
 
 	const toggleDockWinNumber = () => {
@@ -900,11 +817,6 @@ export function useSettings() {
 	const handleScaleChange = (val: number) => {
 		setScale(val);
 		saveSetting("bloom-scale", val.toString());
-	};
-
-	const handleWidgetsChange = (config: WidgetConfig) => {
-		setStatusWidgets(config);
-		saveSetting("bloom-status-widgets", JSON.stringify(config));
 	};
 
 	// ── Theme handlers ──
@@ -1200,26 +1112,16 @@ export function useSettings() {
 		setNotchModeValue,
 		notchEdgeDelay,
 		handleNotchEdgeDelayChange,
-		calendarEnabled,
-		toggleCalendar,
-		timerSoundEnabled,
-		toggleTimerSound,
 		musicModeEnabled,
 		toggleMusicMode,
-		notchRememberPanel,
-		toggleNotchRememberPanel,
-		notchDefaultPanel,
-		changeNotchDefaultPanel,
-		musicCompactNotch,
-		toggleMusicCompactNotch,
+		notchHoverExpand,
+		toggleNotchHoverExpand,
+		notchRememberTab,
+		toggleNotchRememberTab,
+		notchDefaultTab,
+		changeNotchDefaultTab,
 		shelfPersist,
 		toggleShelfPersist,
-		mediaLayout,
-		toggleMediaLayout,
-		mediaAmbienceEnabled,
-		toggleAmbience,
-		mediaCompactGlowEnabled,
-		toggleCompactGlow,
 
 		// Weather
 		weatherEnabled,
@@ -1234,10 +1136,6 @@ export function useSettings() {
 		selectCity,
 		handleCityClear,
 
-		// Widgets
-		statusWidgets,
-		handleWidgetsChange,
-
 		// Dock
 		dockEnabled,
 		toggleDock,
@@ -1247,14 +1145,10 @@ export function useSettings() {
 		handleDockEdgeDelayChange,
 		dockPreviewEnabled,
 		toggleDockPreview,
-		dockIconOnly,
-		toggleDockIconOnly,
 		dockSeparatorEnabled,
 		toggleDockSeparator,
 		startIcon,
 		handleStartIconChange,
-		dockAdaptive,
-		toggleDockAdaptive,
 		dockWinNumberEnabled,
 		toggleDockWinNumber,
 		alttabEnabled,

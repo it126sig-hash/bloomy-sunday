@@ -1,4 +1,4 @@
-import { useState, useMemo, useEffect, useRef, useLayoutEffect } from "react";
+import { useState, useMemo, useEffect, useRef, useLayoutEffect, useCallback } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import { invoke } from "@tauri-apps/api/core";
 import { openUrl } from "@tauri-apps/plugin-opener";
@@ -67,6 +67,22 @@ export interface MediaSessionItem {
 	is_selected: boolean;
 }
 
+export interface MediaInfo {
+	title?: string;
+	artist?: string;
+	album?: string;
+	is_playing?: boolean;
+	has_media?: boolean;
+	source_id?: string;
+	source_name?: string;
+	available_sources?: MediaSessionItem[];
+	artwork?: string[];
+	position_ms?: number;
+	duration_ms?: number;
+	seek_enabled?: boolean;
+	position_updated_at?: number;
+}
+
 export interface CaelestiaTopPanelProps {
 	isOpen: boolean;
 	onToggle: () => void;
@@ -75,16 +91,7 @@ export interface CaelestiaTopPanelProps {
 	onTabChange: (tab: number) => void;
 	time: string;
 	dateStr?: string;
-	mediaInfo: {
-		title?: string;
-		artist?: string;
-		album?: string;
-		is_playing?: boolean;
-		has_media?: boolean;
-		source_id?: string;
-		source_name?: string;
-		available_sources?: MediaSessionItem[];
-	};
+	mediaInfo: MediaInfo;
 	isPlaying: boolean;
 	albumArtUrl: string | null;
 	onTogglePlay: () => void;
@@ -124,6 +131,7 @@ export interface CaelestiaTopPanelProps {
 	brightness?: number;
 	onBrightnessChange?: (brightness: number) => void;
 	isHovered?: boolean;
+	hoverExpandEnabled?: boolean;
 }
 
 export interface WorkspaceItem {
@@ -175,14 +183,15 @@ export function CaelestiaTopPanel({
 	onVolumeChange,
 	brightness = 50,
 	onBrightnessChange,
-	isHovered
+	isHovered,
+	hoverExpandEnabled = true
 }: CaelestiaTopPanelProps) {
 	const [workspaces, setWorkspaces] = useState<WorkspaceItem[]>([
 		{ id: 0, name: "Workspace 1", is_active: true }
 	]);
 	const [activeWorkspace, setActiveWorkspace] = useState(0);
 	const [isHandleHovered, setIsHandleHovered] = useState(false);
-	const isHoverExpanded = isHandleHovered && !isOpen;
+	const isHoverExpanded = hoverExpandEnabled && isHandleHovered && !isOpen;
 	const hoverTimeoutRef = useRef<any>(null);
 
 	const handleMouseEnter = () => {
@@ -296,6 +305,42 @@ export function CaelestiaTopPanel({
 		};
 	}, [isOpen, activeTab]);
 
+	const lastTabScrollTimeRef = useRef(0);
+	const handleNotchWheel = useCallback(
+		(e: React.WheelEvent) => {
+			if (!isOpen) return;
+
+			const delta = Math.abs(e.deltaY) > Math.abs(e.deltaX) ? e.deltaY : e.deltaX;
+			if (Math.abs(delta) < 15) return;
+
+			const now = Date.now();
+			if (now - lastTabScrollTimeRef.current < 220) return;
+
+			if (delta > 0) {
+				if (activeTab < 3) {
+					lastTabScrollTimeRef.current = now;
+					onTabChange(activeTab + 1);
+				}
+			} else if (delta < 0) {
+				if (activeTab > 0) {
+					lastTabScrollTimeRef.current = now;
+					onTabChange(activeTab - 1);
+				}
+			}
+		},
+		[isOpen, activeTab, onTabChange]
+	);
+
+	const [selectedSourceId, setSelectedSourceId] = useState<string | null>(
+		() => mediaInfo.source_id || null
+	);
+
+	useEffect(() => {
+		if (mediaInfo.source_id) {
+			setSelectedSourceId(mediaInfo.source_id);
+		}
+	}, [mediaInfo.source_id]);
+
 	const combinedSources = useMemo(() => {
 		const list: Array<{
 			id: string;
@@ -314,32 +359,149 @@ export function CaelestiaTopPanel({
 					name: src.app_name,
 					title: src.title,
 					isPlaying: src.is_playing,
-					isSelected: src.is_selected
+					isSelected: selectedSourceId ? src.id === selectedSourceId : src.is_selected
 				});
 			}
+		} else if (mediaInfo.source_name || mediaInfo.title) {
+			const id = mediaInfo.source_id || "current";
+			knownNames.add((mediaInfo.source_name || "").toLowerCase());
+			list.push({
+				id,
+				name: mediaInfo.source_name || "Media Player",
+				title: mediaInfo.title,
+				isPlaying: Boolean(isPlaying || mediaInfo.is_playing),
+				isSelected: selectedSourceId ? selectedSourceId === id : true
+			});
 		}
 
 		for (const a of audioSessions) {
 			const norm = a.name.toLowerCase();
 			if (!knownNames.has(norm) && !norm.includes("bloom") && a.volume > 0) {
 				knownNames.add(norm);
+				const id = `audio:${a.pid}`;
 				list.push({
-					id: `audio:${a.pid}`,
+					id,
 					name: a.name,
 					title: "Audio",
 					isPlaying: !a.is_muted,
-					isSelected: false
+					isSelected: selectedSourceId === id
 				});
 			}
 		}
 
 		return list;
-	}, [mediaInfo.available_sources, audioSessions]);
+	}, [
+		mediaInfo.available_sources,
+		mediaInfo.source_name,
+		mediaInfo.title,
+		mediaInfo.source_id,
+		mediaInfo.is_playing,
+		isPlaying,
+		audioSessions,
+		selectedSourceId
+	]);
 
-	const handleSelectSource = (sourceId: string) => {
-		if (sourceId.startsWith("audio:")) return;
-		invoke("select_media_source", { sourceId }).catch(() => {});
-	};
+	const handleSelectSource = useCallback(
+		(sourceId: string) => {
+			setSelectedSourceId(sourceId);
+			if (sourceId.startsWith("audio:")) return;
+			invoke("select_media_source", { sourceId }).catch(() => {});
+		},
+		[]
+	);
+
+	const sourcesBarRef = useRef<HTMLDivElement>(null);
+	const lastSourceScrollTimeRef = useRef(0);
+
+	const handleSourcesBarWheel = useCallback(
+		(e: React.WheelEvent) => {
+			e.stopPropagation();
+			const bar = sourcesBarRef.current;
+			if (bar) {
+				const delta = Math.abs(e.deltaY) > Math.abs(e.deltaX) ? e.deltaY : e.deltaX;
+				bar.scrollLeft += delta;
+			}
+
+			if (combinedSources.length <= 1) return;
+
+			const now = Date.now();
+			if (now - lastSourceScrollTimeRef.current < 200) return;
+			const delta = Math.abs(e.deltaY) > Math.abs(e.deltaX) ? e.deltaY : e.deltaX;
+			if (Math.abs(delta) < 15) return;
+
+			const curIdx = combinedSources.findIndex((s) => s.isSelected);
+			let nextIdx = curIdx >= 0 ? curIdx : 0;
+			if (delta > 0) {
+				nextIdx = (nextIdx + 1) % combinedSources.length;
+			} else {
+				nextIdx = (nextIdx - 1 + combinedSources.length) % combinedSources.length;
+			}
+
+			if (nextIdx !== curIdx && combinedSources[nextIdx]) {
+				lastSourceScrollTimeRef.current = now;
+				handleSelectSource(combinedSources[nextIdx].id);
+			}
+		},
+		[combinedSources, handleSelectSource]
+	);
+
+	const viewsWrapperRef = useRef<HTMLDivElement>(null);
+
+	useEffect(() => {
+		if (viewsWrapperRef.current) {
+			viewsWrapperRef.current.scrollLeft = 0;
+		}
+	}, [activeTab]);
+
+	useEffect(() => {
+		const bar = sourcesBarRef.current;
+		if (!bar) return;
+		const activeChip = bar.querySelector(".caelestia-source-chip.active") as HTMLElement | null;
+		if (activeChip) {
+			const targetLeft = activeChip.offsetLeft - (bar.clientWidth - activeChip.offsetWidth) / 2;
+			bar.scrollTo({ left: Math.max(0, targetLeft), behavior: "smooth" });
+		}
+	}, [selectedSourceId, combinedSources]);
+
+	const selectedAudioItem = useMemo(() => {
+		if (!selectedSourceId || !selectedSourceId.startsWith("audio:")) return null;
+		return combinedSources.find((s) => s.id === selectedSourceId) || null;
+	}, [selectedSourceId, combinedSources]);
+
+	const activeMediaPlaying = Boolean(
+		selectedAudioItem ? selectedAudioItem.isPlaying : isPlaying || mediaInfo?.is_playing
+	);
+
+	const displayMediaTitle = selectedAudioItem
+		? selectedAudioItem.title && selectedAudioItem.title !== "Audio"
+			? selectedAudioItem.title
+			: selectedAudioItem.name
+		: mediaInfo.title || "Nothing playing right now";
+
+	const displayMediaArtist = selectedAudioItem
+		? selectedAudioItem.isPlaying
+			? "Playing system audio"
+			: "Muted audio"
+		: mediaInfo.artist || "Start music on Spotify or Windows Media";
+
+	const displayMediaSource = selectedAudioItem
+		? selectedAudioItem.name
+		: mediaInfo.source_name;
+
+	const handleMediaPlayPause = useCallback(() => {
+		if (selectedAudioItem) {
+			const pid = parseInt(selectedAudioItem.id.replace("audio:", ""), 10);
+			if (!isNaN(pid)) {
+				const newMuted = selectedAudioItem.isPlaying;
+				invoke("set_app_mute", { pid, muted: newMuted }).catch(() => {});
+				setAudioSessions((prev) =>
+					prev.map((s) => (s.pid === pid ? { ...s, is_muted: newMuted } : s))
+				);
+				return;
+			}
+		}
+		onTogglePlay();
+	}, [selectedAudioItem, onTogglePlay]);
 
 	useEffect(() => {
 		if (!isOpen) return;
@@ -471,6 +633,7 @@ export function CaelestiaTopPanel({
 				} as React.CSSProperties}
 				onMouseEnter={handleMouseEnter}
 				onMouseLeave={handleMouseLeave}
+				onWheel={handleNotchWheel}
 			>
 				{/* Fluid concave ears with @property --ear */}
 				<span className="caelestia-notch-ear caelestia-notch-ear--left" aria-hidden="true" />
@@ -728,7 +891,13 @@ export function CaelestiaTopPanel({
 					<div className="caelestia-notch-body">
 						<div className="caelestia-notch-body-inner">
 							{/* Top Tabs */}
-							<nav className="caelestia-tabs">
+							<nav
+								className="caelestia-tabs"
+								onWheel={(e) => {
+									e.stopPropagation();
+									handleNotchWheel(e);
+								}}
+							>
 					<button
 						type="button"
 						className={`caelestia-tab-btn ${activeTab === 0 ? "active" : ""}`}
@@ -784,7 +953,15 @@ export function CaelestiaTopPanel({
 				</nav>
 
 				{/* Sliding Views Track */}
-				<div className="caelestia-views-wrapper">
+				<div
+					ref={viewsWrapperRef}
+					className="caelestia-views-wrapper"
+					onScroll={(e) => {
+						if (e.currentTarget.scrollLeft !== 0) {
+							e.currentTarget.scrollLeft = 0;
+						}
+					}}
+				>
 					<div
 						className="caelestia-views-track"
 						style={{ transform: `translateX(-${activeTab * 25}%)` }}
@@ -963,12 +1140,12 @@ export function CaelestiaTopPanel({
 												className="caelestia-r-bar"
 												style={{
 													transform: `rotate(${i * 15}deg) translateY(-54px)`,
-													height: isPlaying ? `${8 + (i % 5) * 3}px` : "4px"
+													height: activeMediaPlaying ? `${8 + (i % 5) * 3}px` : "4px"
 												}}
 											/>
 										))}
 									</div>
-									<div className={`caelestia-full-disc ${isPlaying ? "spinning" : "paused"}`}>
+									<div className={`caelestia-full-disc ${activeMediaPlaying ? "spinning" : "paused"}`}>
 										{albumArtUrl ? (
 											<img src={albumArtUrl} alt="" className="caelestia-disc-art" />
 										) : (
@@ -981,9 +1158,16 @@ export function CaelestiaTopPanel({
 
 								{/* Center: Track Info & Full Controls */}
 								<div className="caelestia-media-center-info">
-									{/* Source Switcher if more than 1 sound source is active */}
-									{combinedSources.length > 1 && (
-										<div className="caelestia-media-sources-bar" role="tablist" aria-label="Media Sources">
+									{/* Source Switcher */}
+									{combinedSources.length > 0 && (
+										<div
+											ref={sourcesBarRef}
+											className="caelestia-media-sources-bar"
+											role="tablist"
+											aria-label="Media Sources"
+											onWheel={handleSourcesBarWheel}
+											title={combinedSources.length > 1 ? "Audio sources (scroll or click to select)" : "Active audio source"}
+										>
 											{combinedSources.map((src) => (
 												<button
 													key={src.id}
@@ -1000,10 +1184,10 @@ export function CaelestiaTopPanel({
 									)}
 
 									<div className="full-song-title">
-										{mediaInfo.title || "Nothing playing right now"}
+										{displayMediaTitle}
 									</div>
 									<div className="full-song-artist">
-										{mediaInfo.artist || "Start music on Spotify or Windows Media"}
+										{displayMediaArtist}
 									</div>
 
 									<div className="full-controls-row">
@@ -1013,9 +1197,9 @@ export function CaelestiaTopPanel({
 										<button
 											type="button"
 											className="caelestia-play-circle-btn"
-											onClick={onTogglePlay}
+											onClick={handleMediaPlayPause}
 										>
-											{isPlaying ? <Pause size={20} /> : <Play size={20} />}
+											{activeMediaPlaying ? <Pause size={20} /> : <Play size={20} />}
 										</button>
 										<button type="button" className="full-ctrl-btn" onClick={onSkipNext}>
 											<SkipForward size={18} />
@@ -1025,7 +1209,7 @@ export function CaelestiaTopPanel({
 									<div className="caelestia-wave-progress">
 										<span className="wave-time">0:00</span>
 										<div className="wave-track">
-											<div className="wave-fill" style={{ width: isPlaying ? "65%" : "0%" }} />
+											<div className="wave-fill" style={{ width: activeMediaPlaying ? "65%" : "0%" }} />
 										</div>
 										<span className="wave-time">3:45</span>
 									</div>
@@ -1033,15 +1217,15 @@ export function CaelestiaTopPanel({
 									<div className="caelestia-player-badge">
 										<Disc size={12} />
 										<span>
-											{mediaInfo.source_name ? `${mediaInfo.source_name} • ` : ""}
-											{isPlaying ? "Playing Now" : "Paused"}
+											{displayMediaSource ? `${displayMediaSource} • ` : ""}
+											{activeMediaPlaying ? "Playing Now" : "Paused"}
 										</span>
 									</div>
 								</div>
 
 								{/* Right: Large Bongo Cat */}
 								<div className="caelestia-bongo-large-wrapper">
-									<BongoCatSvg isPlaying={isPlaying} isLarge />
+									<BongoCatSvg isPlaying={activeMediaPlaying} isLarge />
 								</div>
 							</div>
 						</div>
@@ -1157,7 +1341,16 @@ export function CaelestiaTopPanel({
 													</span>
 												</div>
 											) : (
-												<div className={`caelestia-shelf-grid ${hasShelfSelection ? "has-selection" : ""}`}>
+												<div
+													className={`caelestia-shelf-grid ${hasShelfSelection ? "has-selection" : ""}`}
+													onWheel={(e) => {
+														const el = e.currentTarget;
+														if (el.scrollWidth > el.clientWidth) {
+															e.stopPropagation();
+															el.scrollLeft += e.deltaY;
+														}
+													}}
+												>
 													{isDragHovering && (
 														<div className="caelestia-shelf-drop-target">
 															<div className="caelestia-shelf-drop-target-icon">
