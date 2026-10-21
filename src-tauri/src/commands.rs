@@ -708,11 +708,18 @@ fn pwa_launch_target(path: &str, name: Option<&str>) -> Option<String> {
 }
 
 fn is_pwa_shortcut_for(app: &AppInfo, name: &str, host_exe: &str) -> bool {
-    app.name.eq_ignore_ascii_case(name)
-        && app
-            .executable
-            .as_deref()
-            .is_some_and(|exe| exe.eq_ignore_ascii_case(host_exe))
+    if !app.name.trim().eq_ignore_ascii_case(name.trim()) {
+        return false;
+    }
+    let Some(ref exe) = app.executable else {
+        return is_aumid_path(&app.path) && crate::commands::is_browser_pwa_aumid(&app.path);
+    };
+    let exe_lower = exe.to_lowercase();
+    let host_lower = host_exe.to_lowercase();
+    exe_lower == host_lower
+        || (host_lower.contains("chrome") && exe_lower.contains("chrome"))
+        || (host_lower.contains("edge") && exe_lower.contains("edge"))
+        || (host_lower.contains("brave") && exe_lower.contains("brave"))
 }
 
 /// Opens a file path, shortcut, or shell application id through the shell.
@@ -1036,7 +1043,7 @@ pub async fn focus_app_windows(hwnds: Vec<isize>) {
 static PEEK_REQUEST_SEQ: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 
 #[tauri::command]
-pub async fn peek_window(app: AppHandle, hwnd: isize) {
+pub async fn peek_window(app: AppHandle, hwnd: isize, source: Option<String>) {
     let seq = PEEK_REQUEST_SEQ.fetch_add(1, Ordering::SeqCst) + 1;
     let dock_isize = app
         .get_webview_window("dock")
@@ -1045,6 +1052,11 @@ pub async fn peek_window(app: AppHandle, hwnd: isize) {
         .unwrap_or(0);
     let main_isize = app
         .get_webview_window("main")
+        .and_then(|window| window.hwnd().ok())
+        .map(|h| h.0 as isize)
+        .unwrap_or(0);
+    let overlay_isize = app
+        .get_webview_window("overlay")
         .and_then(|window| window.hwnd().ok())
         .map(|h| h.0 as isize)
         .unwrap_or(0);
@@ -1059,6 +1071,7 @@ pub async fn peek_window(app: AppHandle, hwnd: isize) {
 
         let dock_hwnd = HWND(dock_isize as *mut _);
         let main_hwnd = HWND(main_isize as *mut _);
+        let overlay_hwnd = HWND(overlay_isize as *mut _);
         let target_hwnd = HWND(hwnd as *mut _);
         if !windows::Win32::UI::WindowsAndMessaging::IsWindow(Some(target_hwnd)).as_bool() {
             return;
@@ -1069,6 +1082,9 @@ pub async fn peek_window(app: AppHandle, hwnd: isize) {
         }
         if !main_hwnd.0.is_null() {
             crate::utils::re_assert_topmost(main_hwnd);
+        }
+        if !overlay_hwnd.0.is_null() {
+            crate::utils::re_assert_topmost(overlay_hwnd);
         }
 
         let Ok(hmod) = LoadLibraryW(w!("dwmapi.dll")) else {
@@ -1083,9 +1099,39 @@ pub async fn peek_window(app: AppHandle, hwnd: isize) {
             extra_param: usize,
         ) -> HRESULT;
 
+        let is_alttab = crate::state::ALT_TAB_ACTIVE.load(Ordering::Relaxed);
+        let top_hwnd = match source.as_deref() {
+            Some("dock") => {
+                if !dock_hwnd.0.is_null() {
+                    dock_hwnd
+                } else {
+                    overlay_hwnd
+                }
+            }
+            Some("overlay") | Some("alttab") => {
+                if !overlay_hwnd.0.is_null() {
+                    overlay_hwnd
+                } else {
+                    dock_hwnd
+                }
+            }
+            _ => {
+                if is_alttab && !overlay_hwnd.0.is_null() {
+                    overlay_hwnd
+                } else if !dock_hwnd.0.is_null() {
+                    dock_hwnd
+                } else {
+                    overlay_hwnd
+                }
+            }
+        };
+
         if let Some(proc) = GetProcAddress(hmod, PCSTR(113 as *const u8)) {
             let func: FnDwmpActivateLivePreview = std::mem::transmute(proc);
-            let _ = func(BOOL::from(true), target_hwnd, dock_hwnd, 3, 0);
+            let _ = func(BOOL::from(true), target_hwnd, top_hwnd, 3, 0);
+            if !top_hwnd.0.is_null() {
+                crate::utils::re_assert_topmost(top_hwnd);
+            }
         }
     })
     .await
@@ -1093,10 +1139,15 @@ pub async fn peek_window(app: AppHandle, hwnd: isize) {
 }
 
 #[tauri::command]
-pub async fn unpeek_window(app: AppHandle) {
+pub async fn unpeek_window(app: AppHandle, source: Option<String>) {
     let seq = PEEK_REQUEST_SEQ.fetch_add(1, Ordering::SeqCst) + 1;
     let dock_isize = app
         .get_webview_window("dock")
+        .and_then(|window| window.hwnd().ok())
+        .map(|h| h.0 as isize)
+        .unwrap_or(0);
+    let overlay_isize = app
+        .get_webview_window("overlay")
         .and_then(|window| window.hwnd().ok())
         .map(|h| h.0 as isize)
         .unwrap_or(0);
@@ -1123,9 +1174,40 @@ pub async fn unpeek_window(app: AppHandle) {
         ) -> HRESULT;
 
         let dock_hwnd = HWND(dock_isize as *mut _);
+        let overlay_hwnd = HWND(overlay_isize as *mut _);
+        let is_alttab = crate::state::ALT_TAB_ACTIVE.load(Ordering::Relaxed);
+        let top_hwnd = match source.as_deref() {
+            Some("dock") => {
+                if !dock_hwnd.0.is_null() {
+                    dock_hwnd
+                } else {
+                    overlay_hwnd
+                }
+            }
+            Some("overlay") | Some("alttab") => {
+                if !overlay_hwnd.0.is_null() {
+                    overlay_hwnd
+                } else {
+                    dock_hwnd
+                }
+            }
+            _ => {
+                if is_alttab && !overlay_hwnd.0.is_null() {
+                    overlay_hwnd
+                } else if !dock_hwnd.0.is_null() {
+                    dock_hwnd
+                } else {
+                    overlay_hwnd
+                }
+            }
+        };
+
         if let Some(proc) = GetProcAddress(hmod, PCSTR(113 as *const u8)) {
             let func: FnDwmpActivateLivePreview = std::mem::transmute(proc);
-            let _ = func(BOOL::from(false), HWND(std::ptr::null_mut()), dock_hwnd, 3, 0);
+            let _ = func(BOOL::from(false), HWND(std::ptr::null_mut()), top_hwnd, 3, 0);
+            if !top_hwnd.0.is_null() {
+                crate::utils::re_assert_topmost(top_hwnd);
+            }
         }
     })
     .await
@@ -1219,6 +1301,8 @@ fn is_browser_host_process(path: &str) -> bool {
         || p.contains("brave.exe")
         || p.contains("vivaldi.exe")
         || p.contains("firefox.exe")
+        || p.contains("chrome_proxy.exe")
+        || p.contains("msedge_proxy.exe")
 }
 
 /// Resolves the icon of a shell application id (Store/UWP/packaged PWA) through
@@ -1672,7 +1756,21 @@ pub async fn get_app_icon(
     // Strategy 1: Check persistent in-memory cache
     if let Ok(c) = cache.lock() {
         if let Some(icon) = c.get(&cache_key) {
-            return Ok(Some(icon.clone()));
+            let is_host_pwa = is_browser_host_process(&path)
+                && name.as_deref().is_some_and(|n| {
+                    let n_trim = n.trim();
+                    !n_trim.is_empty()
+                        && !n_trim.eq_ignore_ascii_case("google chrome")
+                        && !n_trim.eq_ignore_ascii_case("chrome")
+                        && !n_trim.eq_ignore_ascii_case("microsoft edge")
+                        && !n_trim.eq_ignore_ascii_case("edge")
+                        && !n_trim.eq_ignore_ascii_case("brave")
+                });
+            let browser_icon = c.get(&path);
+            let is_polluted = is_host_pwa && browser_icon.is_some() && browser_icon == Some(icon);
+            if !is_polluted {
+                return Ok(Some(icon.clone()));
+            }
         }
     }
 
@@ -1708,7 +1806,19 @@ pub async fn get_app_icon(
                 )
             };
             let icon = match aumid_opt {
-                Some(aumid) => icon_from_aumid(&aumid),
+                Some(ref aumid) => {
+                    let mut icon = icon_from_aumid(aumid);
+                    if icon.is_none() && is_browser_pwa_aumid(aumid) {
+                        if let Some(app_id) = browser_web_app_id_from_aumid(aumid) {
+                            if let Some(icon_path) =
+                                find_browser_pwa_icon("chrome.exe", &format!("--app-id={}", app_id))
+                            {
+                                icon = crate::utils::image_file_to_base64(&icon_path);
+                            }
+                        }
+                    }
+                    icon
+                }
                 None => packaged_exe_icon(&path_owned),
             };
             unsafe {
@@ -1836,6 +1946,35 @@ pub async fn get_app_icon(
                 }
             }
 
+            // Fallback for browser hosts with a PWA name: check installed PWA shortcuts
+            if icon_data.is_none() && is_browser_host_process(&actual_path) {
+                if let Some(ref name_str) = name {
+                    let name_trim = name_str.trim();
+                    if !name_trim.is_empty()
+                        && !name_trim.eq_ignore_ascii_case("google chrome")
+                        && !name_trim.eq_ignore_ascii_case("chrome")
+                        && !name_trim.eq_ignore_ascii_case("microsoft edge")
+                        && !name_trim.eq_ignore_ascii_case("edge")
+                        && !name_trim.eq_ignore_ascii_case("brave")
+                    {
+                        if let Some(target) = pwa_launch_target(&actual_path, Some(name_trim)) {
+                            if let Some(icon_path) = get_shortcut_icon_location(&target) {
+                                icon_data = image_file_to_base64(&icon_path);
+                            }
+                            if icon_data.is_none() {
+                                if let Some((target_exe, target_args)) = resolve_shortcut(&target) {
+                                    if let Some(pwa_icon_path) =
+                                        find_browser_pwa_icon(&target_exe, &target_args)
+                                    {
+                                        icon_data = image_file_to_base64(&pwa_icon_path);
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
             // UWP shortcuts launch `explorer.exe shell:AppsFolder\<AUMID>`.
             if icon_data.is_none() {
                 if let Some(aumid) = extract_arg(&args, "shell:AppsFolder\\") {
@@ -1910,6 +2049,22 @@ pub fn save_pinned_apps(app: AppHandle, apps: Vec<AppInfo>) -> Result<(), String
 /// that differ from the file name are kept as they are.
 fn refresh_pinned_names(mut apps: Vec<AppInfo>) -> Vec<AppInfo> {
     for app in &mut apps {
+        if is_browser_host_process(&app.path) {
+            let n = app.name.trim();
+            if !n.is_empty()
+                && !n.eq_ignore_ascii_case("google chrome")
+                && !n.eq_ignore_ascii_case("chrome")
+                && !n.eq_ignore_ascii_case("microsoft edge")
+                && !n.eq_ignore_ascii_case("edge")
+                && !n.eq_ignore_ascii_case("brave")
+            {
+                if let Some(target) = pwa_launch_target(&app.path, Some(n)) {
+                    app.path = target;
+                    app.executable = None;
+                }
+            }
+        }
+
         let stem = std::path::Path::new(&app.path)
             .file_stem()
             .and_then(|s| s.to_str())
@@ -2509,6 +2664,32 @@ pub fn open_system_tray() {
                 if dock_enabled() {
                     let hidden = crate::utils::set_taskbar_visibility(false, false);
                     crate::state::NATIVE_TASKBAR_HIDDEN.store(hidden, Ordering::Relaxed);
+                }
+
+                // Ensure overflow island is click-through and off-screen so no ghost input sink lingers
+                for class_name in [overflow_class, win10_overflow_class] {
+                    let h = FindWindowA(class_name, PCSTR::null()).unwrap_or_default();
+                    if !h.0.is_null() {
+                        use windows::Win32::UI::WindowsAndMessaging::{
+                            SetWindowPos, SWP_NOACTIVATE, SWP_NOSIZE, SWP_NOZORDER, SW_HIDE,
+                        };
+                        let ex = GetWindowLongA(h, GWL_EXSTYLE);
+                        let _ = SetWindowLongA(
+                            h,
+                            GWL_EXSTYLE,
+                            ex | WS_EX_LAYERED.0 as i32 | WS_EX_TRANSPARENT.0 as i32,
+                        );
+                        let _ = SetWindowPos(
+                            h,
+                            None,
+                            -10000,
+                            -10000,
+                            0,
+                            0,
+                            SWP_NOSIZE | SWP_NOACTIVATE | SWP_NOZORDER,
+                        );
+                        let _ = ShowWindow(h, SW_HIDE);
+                    }
                 }
 
                 // Revert transparency
@@ -3117,6 +3298,80 @@ pub async fn close_window(hwnd: isize) {
             windows::Win32::Foundation::WPARAM(0),
             windows::Win32::Foundation::LPARAM(0),
         );
+    })
+    .await
+    .unwrap_or_default();
+}
+
+#[tauri::command]
+pub async fn force_close_window(hwnd: isize) {
+    tauri::async_runtime::spawn_blocking(move || unsafe {
+        use windows::Win32::Foundation::{CloseHandle, HWND, LPARAM, WPARAM};
+        use windows::Win32::System::Threading::{OpenProcess, TerminateProcess, PROCESS_TERMINATE};
+        use windows::Win32::UI::WindowsAndMessaging::{
+            FindWindowExW, GetClassNameW, GetWindowThreadProcessId, IsWindow, PostMessageW, WM_CLOSE,
+        };
+
+        let hwnd = HWND(hwnd as *mut _);
+        if !IsWindow(Some(hwnd)).as_bool() {
+            return;
+        }
+
+        let mut pid = 0u32;
+        GetWindowThreadProcessId(hwnd, Some(&mut pid));
+        if pid == 0 || pid == std::process::id() {
+            return;
+        }
+
+        let mut class_buf = [0u16; 256];
+        let class_len = GetClassNameW(hwnd, &mut class_buf);
+        let class_name = String::from_utf16_lossy(&class_buf[..class_len as usize]);
+
+        let mut target_pid = pid;
+        if class_name == "ApplicationFrameWindow" {
+            let core_window = FindWindowExW(
+                Some(hwnd),
+                None,
+                windows::core::w!("Windows.UI.Core.CoreWindow"),
+                None,
+            );
+            if let Ok(cw) = core_window {
+                if !cw.0.is_null() {
+                    let mut child_pid = 0u32;
+                    GetWindowThreadProcessId(cw, Some(&mut child_pid));
+                    if child_pid != 0 && child_pid != pid && child_pid != std::process::id() {
+                        target_pid = child_pid;
+                    }
+                }
+            }
+        }
+
+        // Avoid terminating ApplicationFrameHost.exe if child window wasn't resolved
+        if class_name == "ApplicationFrameWindow" && target_pid == pid {
+            let _ = PostMessageW(Some(hwnd), WM_CLOSE, WPARAM(0), LPARAM(0));
+            return;
+        }
+
+        // Avoid terminating explorer.exe (the Windows Shell / Desktop)
+        if let Some(path) = process_image_path(target_pid) {
+            let lower = path.to_lowercase();
+            if lower.ends_with("explorer.exe") {
+                let _ = PostMessageW(Some(hwnd), WM_CLOSE, WPARAM(0), LPARAM(0));
+                return;
+            }
+        }
+
+        if let Ok(handle) = OpenProcess(PROCESS_TERMINATE, false, target_pid) {
+            let _ = TerminateProcess(handle, 1);
+            let _ = CloseHandle(handle);
+            if class_name == "ApplicationFrameWindow" {
+                let _ = PostMessageW(Some(hwnd), WM_CLOSE, WPARAM(0), LPARAM(0));
+            }
+        } else {
+            let _ = PostMessageW(Some(hwnd), WM_CLOSE, WPARAM(0), LPARAM(0));
+        }
+
+        crate::services::notify_windows_changed();
     })
     .await
     .unwrap_or_default();
@@ -4826,11 +5081,299 @@ pub async fn get_virtual_desktops() -> Result<Vec<VirtualDesktopInfo>, String> {
     .map_err(|e| e.to_string())?
 }
 
+static BROWSER_PROFILE_ICON_CACHE: std::sync::OnceLock<std::sync::Mutex<HashMap<String, String>>> =
+    std::sync::OnceLock::new();
+
+fn get_cached_browser_profile_icon(image_path: &str) -> Option<String> {
+    let cache = BROWSER_PROFILE_ICON_CACHE.get_or_init(|| std::sync::Mutex::new(HashMap::new()));
+    if let Ok(guard) = cache.lock() {
+        if let Some(b64) = guard.get(image_path) {
+            return Some(b64.clone());
+        }
+    }
+
+    let b64 = crate::utils::image_file_to_base64(image_path)?;
+    if let Ok(mut guard) = cache.lock() {
+        guard.insert(image_path.to_string(), b64.clone());
+    }
+    Some(b64)
+}
+
+static LOCAL_STATE_CACHE: std::sync::OnceLock<
+    std::sync::Mutex<HashMap<std::path::PathBuf, (std::time::SystemTime, serde_json::Value)>>,
+> = std::sync::OnceLock::new();
+
+fn get_profile_metadata_from_local_state(
+    user_data_dir: &std::path::Path,
+    profile_dir_name: &str,
+) -> (Option<String>, Option<String>) {
+    let local_state_path = user_data_dir.join("Local State");
+    let mtime = std::fs::metadata(&local_state_path)
+        .and_then(|m| m.modified())
+        .unwrap_or(std::time::UNIX_EPOCH);
+
+    let cache = LOCAL_STATE_CACHE.get_or_init(|| std::sync::Mutex::new(HashMap::new()));
+    let json_val = {
+        let guard = cache.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some((cached_time, val)) = guard.get(&local_state_path) {
+            if *cached_time == mtime {
+                Some(val.clone())
+            } else {
+                None
+            }
+        } else {
+            None
+        }
+    };
+
+    let json = match json_val {
+        Some(v) => v,
+        None => {
+            let content = match std::fs::read_to_string(&local_state_path) {
+                Ok(c) => c,
+                Err(_) => return (None, None),
+            };
+            let parsed: serde_json::Value = match serde_json::from_str(&content) {
+                Ok(v) => v,
+                Err(_) => return (None, None),
+            };
+            if let Ok(mut guard) = cache.lock() {
+                guard.insert(local_state_path, (mtime, parsed.clone()));
+            }
+            parsed
+        }
+    };
+
+    let profile_entry = match json
+        .get("profile")
+        .and_then(|p| p.get("info_cache"))
+        .and_then(|c| c.get(profile_dir_name))
+    {
+        Some(e) => e,
+        None => return (None, None),
+    };
+
+    let display_name = profile_entry
+        .get("name")
+        .and_then(|v| v.as_str())
+        .map(ToString::to_string);
+    let pic_name = profile_entry
+        .get("gaia_picture_file_name")
+        .and_then(|v| v.as_str())
+        .map(ToString::to_string);
+
+    (display_name, pic_name)
+}
+
+fn resolve_profile_dir_from_props(
+    user_data_dir: &std::path::Path,
+    relaunch_cmd: Option<&str>,
+    relaunch_icon: Option<&str>,
+    window_aumid: Option<&str>,
+    brand_prefix: &str,
+) -> Option<String> {
+    // 1. Try parsing --profile-directory= from relaunch_cmd
+    if let Some(cmd) = relaunch_cmd {
+        if let Some(prof) = extract_arg(cmd, "--profile-directory=") {
+            if user_data_dir.join(&prof).is_dir() {
+                return Some(prof);
+            }
+        }
+    }
+
+    // 2. Try parsing profile dir from relaunch_icon
+    // e.g. "C:\...\User Data\Profile 1\Google Profile.ico,0"
+    if let Some(icon_raw) = relaunch_icon {
+        let icon_clean = icon_raw.split(',').next().unwrap_or(icon_raw).trim().trim_matches('"');
+        if let Some(parent) = std::path::Path::new(icon_clean).parent() {
+            if let Some(name) = parent.file_name().and_then(|n| n.to_str()) {
+                if user_data_dir.join(name).is_dir() {
+                    return Some(name.to_string());
+                }
+            }
+        }
+    }
+
+    // 3. Try parsing from AUMID (e.g. "Chrome.UserDataProfile14")
+    if let Some(aumid) = window_aumid {
+        if aumid.eq_ignore_ascii_case(brand_prefix)
+            || (brand_prefix == "Chrome" && aumid.eq_ignore_ascii_case("Google.Chrome"))
+        {
+            return Some("Default".to_string());
+        }
+
+        let prefix_with_dot = format!("{}.", brand_prefix);
+        let alt_prefix_with_dot = if brand_prefix == "Chrome" { Some("Google.Chrome.") } else { None };
+
+        let suffix_opt = aumid.strip_prefix(&prefix_with_dot)
+            .or_else(|| alt_prefix_with_dot.and_then(|alt| aumid.strip_prefix(alt)));
+
+        if let Some(suffix) = suffix_opt {
+            if let Ok(entries) = std::fs::read_dir(user_data_dir) {
+                for entry in entries.flatten() {
+                    if let Ok(file_type) = entry.file_type() {
+                        if file_type.is_dir() {
+                            let name = entry.file_name().to_string_lossy().to_string();
+                            let sanitized: String = format!("UserData{}", name)
+                                .chars()
+                                .filter(|c| c.is_ascii_alphanumeric() || *c == '_')
+                                .collect();
+                            if sanitized.eq_ignore_ascii_case(suffix) {
+                                return Some(name);
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    // 4. Fallback for main browser window
+    Some("Default".to_string())
+}
+
+fn get_window_app_props(hwnd: HWND) -> (Option<String>, Option<String>, Option<String>, Option<String>) {
+    // Returns (relaunch_cmd, relaunch_icon, relaunch_display_name, aumid)
+    unsafe {
+        use windows::Win32::Foundation::PROPERTYKEY;
+        use windows::Win32::System::Com::StructuredStorage::{
+            PropVariantClear, PropVariantToStringAlloc,
+        };
+        use windows::Win32::UI::Shell::PropertiesSystem::{
+            IPropertyStore, SHGetPropertyStoreForWindow,
+        };
+
+        const PKEY_GUID: windows::core::GUID = windows::core::GUID {
+            data1: 0x9F4C2855,
+            data2: 0x9F79,
+            data3: 0x4B39,
+            data4: [0xA8, 0xD0, 0xE1, 0xD4, 0x2D, 0xE1, 0xD5, 0xF3],
+        };
+
+        let read_prop = |store: &IPropertyStore, pid: u32| -> Option<String> {
+            let key = PROPERTYKEY {
+                fmtid: PKEY_GUID,
+                pid,
+            };
+            let mut prop = store.GetValue(&key).ok()?;
+            let result = PropVariantToStringAlloc(&prop)
+                .ok()
+                .map(|pwstr| String::from_utf16_lossy(pwstr.as_wide()).trim().to_string());
+            let _ = PropVariantClear(&mut prop);
+            result.filter(|s| !s.is_empty())
+        };
+
+        let Ok(store) = SHGetPropertyStoreForWindow(hwnd) else {
+            return (None, None, None, None);
+        };
+
+        (
+            read_prop(&store, 2),
+            read_prop(&store, 3),
+            read_prop(&store, 4),
+            read_prop(&store, 5),
+        )
+    }
+}
+
+fn get_browser_profile_info(
+    hwnd: HWND,
+    lowercase_path: &str,
+    window_aumid: Option<&str>,
+) -> (Option<String>, Option<String>) {
+    let local = match std::env::var("LOCALAPPDATA") {
+        Ok(v) => v,
+        Err(_) => return (None, None),
+    };
+
+    let (user_data_path, brand_prefix, default_pic_name, default_ico_name) =
+        if lowercase_path.contains("chrome.exe") {
+            (
+                format!("{}\\Google\\Chrome\\User Data", local),
+                "Chrome",
+                "Google Profile Picture.png",
+                "Google Profile.ico",
+            )
+        } else if lowercase_path.contains("msedge.exe") {
+            (
+                format!("{}\\Microsoft\\Edge\\User Data", local),
+                "MSEdge",
+                "Edge Profile Picture.png",
+                "Edge Profile.ico",
+            )
+        } else if lowercase_path.contains("brave.exe") {
+            (
+                format!("{}\\BraveSoftware\\Brave-Browser\\User Data", local),
+                "Brave",
+                "Brave Profile Picture.png",
+                "Brave Profile.ico",
+            )
+        } else {
+            return (None, None);
+        };
+
+    let user_data_dir = std::path::Path::new(&user_data_path);
+    if !user_data_dir.is_dir() {
+        return (None, None);
+    }
+
+    let (relaunch_cmd, relaunch_icon, relaunch_display_name, store_aumid) = get_window_app_props(hwnd);
+    let effective_aumid = window_aumid.or(store_aumid.as_deref());
+
+    let profile_dir = resolve_profile_dir_from_props(
+        user_data_dir,
+        relaunch_cmd.as_deref(),
+        relaunch_icon.as_deref(),
+        effective_aumid,
+        brand_prefix,
+    );
+    let target_dir = profile_dir.as_deref().unwrap_or("Default");
+
+    let profile_folder = user_data_dir.join(target_dir);
+    if !profile_folder.is_dir() {
+        return (None, None);
+    }
+
+    let (mut display_name, gaia_pic_name) = get_profile_metadata_from_local_state(user_data_dir, target_dir);
+    if display_name.is_none() {
+        display_name = relaunch_display_name;
+    }
+
+    let mut icon_path = None;
+    if let Some(ref pic) = gaia_pic_name {
+        let p = profile_folder.join(pic);
+        if p.is_file() {
+            icon_path = Some(p);
+        }
+    }
+    if icon_path.is_none() {
+        let p = profile_folder.join(default_pic_name);
+        if p.is_file() {
+            icon_path = Some(p);
+        }
+    }
+    if icon_path.is_none() {
+        let p = profile_folder.join(default_ico_name);
+        if p.is_file() {
+            icon_path = Some(p);
+        }
+    }
+
+    let icon_base64 = icon_path.and_then(|p| {
+        let p_str = p.to_string_lossy();
+        get_cached_browser_profile_icon(&p_str)
+    });
+
+    (icon_base64, display_name)
+}
+
 struct RawAltTabWindow {
     hwnd: isize,
     title: String,
     app_name: String,
     path: String,
+    profile_icon: Option<String>,
+    profile_name: Option<String>,
 }
 
 unsafe extern "system" fn enum_alttab_windows_proc(hwnd: HWND, lparam: LPARAM) -> windows::core::BOOL {
@@ -4967,11 +5510,17 @@ unsafe extern "system" fn enum_alttab_windows_proc(hwnd: HWND, lparam: LPARAM) -
 
             let path_for_icon = if is_uwp_frame || lowercase_path.contains("\\windowsapps\\") || is_browser_host {
                 match window_aumid {
-                    Some(aumid) if aumid.contains('!') => aumid,
+                    Some(ref aumid) if aumid.contains('!') => aumid.clone(),
                     _ => path,
                 }
             } else {
                 path
+            };
+
+            let (profile_icon, profile_name) = if is_browser_host && !is_browser_pwa {
+                get_browser_profile_info(hwnd, &lowercase_path, window_aumid.as_deref())
+            } else {
+                (None, None)
             };
 
             if !is_uwp_core_window {
@@ -4980,6 +5529,8 @@ unsafe extern "system" fn enum_alttab_windows_proc(hwnd: HWND, lparam: LPARAM) -
                     title,
                     app_name,
                     path: path_for_icon,
+                    profile_icon,
+                    profile_name,
                 });
             }
         }
@@ -5026,6 +5577,8 @@ pub async fn get_alttab_windows(_app: AppHandle) -> Vec<crate::types::AltTabWind
                     path: w.path,
                     count,
                     icon: None,
+                    profile_icon: w.profile_icon,
+                    profile_name: w.profile_name,
                 }
             })
             .collect()
@@ -5086,5 +5639,377 @@ pub fn set_alttab_active(app: AppHandle, active: bool, pinned: bool) {
                 }
             }
         }
+    }
+}
+
+/// Resolves the valid release or installed Bloom binary for Windows autostart.
+/// Never returns a debug binary (which spawns a console CMD window and fails without Vite).
+pub fn resolve_bloom_autostart_exe() -> Option<std::path::PathBuf> {
+    use std::path::PathBuf;
+
+    // 1. Check installed app in %LOCALAPPDATA%\bloom\bloom.exe
+    if let Ok(local_appdata) = std::env::var("LOCALAPPDATA") {
+        let p1 = PathBuf::from(&local_appdata).join("bloom").join("bloom.exe");
+        if p1.is_file() {
+            return Some(p1);
+        }
+        let p2 = PathBuf::from(&local_appdata)
+            .join("Programs")
+            .join("bloom")
+            .join("bloom.exe");
+        if p2.is_file() {
+            return Some(p2);
+        }
+    }
+
+    // 2. Check %PROGRAMFILES%\bloom\bloom.exe
+    if let Ok(prog_files) = std::env::var("ProgramFiles") {
+        let p = PathBuf::from(&prog_files).join("bloom").join("bloom.exe");
+        if p.is_file() {
+            return Some(p);
+        }
+    }
+
+    // 3. Check current running executable
+    if let Ok(current) = std::env::current_exe() {
+        let path_str = current.to_string_lossy().to_lowercase();
+        let is_debug = path_str.contains(r"\target\debug\")
+            || path_str.ends_with(r"\debug\bloom.exe")
+            || cfg!(debug_assertions);
+
+        if !is_debug {
+            if current.is_file() {
+                return Some(current);
+            }
+        } else {
+            // If running in debug, check if target\release\bloom.exe exists alongside it
+            let release_alongside = current
+                .parent()
+                .and_then(|p| p.parent())
+                .map(|p| p.join("release").join("bloom.exe"));
+            if let Some(rel) = release_alongside {
+                if rel.is_file() {
+                    return Some(rel);
+                }
+            }
+        }
+    }
+
+    None
+}
+
+fn delete_run_registry_value() -> Result<(), String> {
+    use windows::core::w;
+    use windows::Win32::System::Registry::{
+        RegCloseKey, RegDeleteValueW, RegOpenKeyExW, HKEY, HKEY_CURRENT_USER, KEY_SET_VALUE,
+    };
+
+    unsafe {
+        let run_key_path = w!("Software\\Microsoft\\Windows\\CurrentVersion\\Run");
+        let mut hkey = HKEY::default();
+        if RegOpenKeyExW(HKEY_CURRENT_USER, run_key_path, Some(0), KEY_SET_VALUE, &mut hkey).is_ok() {
+            let _ = RegDeleteValueW(hkey, w!("bloom"));
+            let _ = RegCloseKey(hkey);
+        }
+    }
+    Ok(())
+}
+
+#[tauri::command]
+pub fn is_autostart_enabled() -> Result<bool, String> {
+    use windows::core::w;
+    use windows::Win32::System::Registry::{
+        RegCloseKey, RegOpenKeyExW, RegQueryValueExW, HKEY, HKEY_CURRENT_USER, KEY_READ,
+        REG_BINARY, REG_SZ, REG_VALUE_TYPE,
+    };
+
+    unsafe {
+        let run_key_path = w!("Software\\Microsoft\\Windows\\CurrentVersion\\Run");
+        let mut hkey = HKEY::default();
+        if RegOpenKeyExW(HKEY_CURRENT_USER, run_key_path, Some(0), KEY_READ, &mut hkey).is_err() {
+            return Ok(false);
+        }
+
+        let val_name = w!("bloom");
+        let mut kind = REG_VALUE_TYPE::default();
+        let mut size = 0u32;
+        let query_res = RegQueryValueExW(
+            hkey,
+            val_name,
+            None,
+            Some(&mut kind),
+            None,
+            Some(&mut size),
+        );
+
+        if query_res.is_err() || size == 0 {
+            let _ = RegCloseKey(hkey);
+            return Ok(false);
+        }
+
+        let mut buf = vec![0u8; size as usize];
+        let query_data = RegQueryValueExW(
+            hkey,
+            val_name,
+            None,
+            Some(&mut kind),
+            Some(buf.as_mut_ptr()),
+            Some(&mut size),
+        );
+        let _ = RegCloseKey(hkey);
+
+        if query_data.is_err() || kind != REG_SZ {
+            return Ok(false);
+        }
+
+        let chars: Vec<u16> = buf
+            .as_chunks::<2>()
+            .0
+            .iter()
+            .map(|b| u16::from_le_bytes(*b))
+            .take_while(|c| *c != 0)
+            .collect();
+        let command_str = String::from_utf16_lossy(&chars);
+        let lower = command_str.to_lowercase();
+
+        // If it points to target\debug\bloom.exe, it is a broken/stale entry
+        if lower.contains(r"\target\debug\") || lower.contains(r"\debug\bloom.exe") {
+            let _ = delete_run_registry_value();
+            return Ok(false);
+        }
+
+        // Check StartupApproved\Run to see if user disabled it in Task Manager
+        let sa_path = w!("Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\StartupApproved\\Run");
+        let mut sa_key = HKEY::default();
+        if RegOpenKeyExW(HKEY_CURRENT_USER, sa_path, Some(0), KEY_READ, &mut sa_key).is_ok() {
+            let mut sa_kind = REG_VALUE_TYPE::default();
+            let mut sa_size = 0u32;
+            if RegQueryValueExW(sa_key, val_name, None, Some(&mut sa_kind), None, Some(&mut sa_size)).is_ok()
+                && sa_size >= 1
+            {
+                let mut sa_buf = vec![0u8; sa_size as usize];
+                if RegQueryValueExW(
+                    sa_key,
+                    val_name,
+                    None,
+                    Some(&mut sa_kind),
+                    Some(sa_buf.as_mut_ptr()),
+                    Some(&mut sa_size),
+                ).is_ok() && (sa_kind == REG_BINARY) {
+                    let _ = RegCloseKey(sa_key);
+                    if sa_buf[0] == 0x03 || sa_buf[0] == 0x01 {
+                        return Ok(false);
+                    }
+                    return Ok(true);
+                }
+            }
+            let _ = RegCloseKey(sa_key);
+        }
+
+        Ok(true)
+    }
+}
+
+#[tauri::command]
+pub fn set_autostart(enabled: bool) -> Result<(), String> {
+    use windows::core::w;
+    use windows::Win32::System::Registry::{
+        RegCloseKey, RegOpenKeyExW, RegSetValueExW, HKEY, HKEY_CURRENT_USER,
+        KEY_SET_VALUE, REG_BINARY, REG_SZ,
+    };
+
+    if !enabled {
+        return delete_run_registry_value();
+    }
+
+    let target_exe = resolve_bloom_autostart_exe().ok_or_else(|| {
+        "Cannot enable autostart: no release or installed build of Bloom found. Please install Bloom or build with 'bun run tauri build' first.".to_string()
+    })?;
+
+    let exe_command = format!("\"{}\"", target_exe.display());
+    let wide_val: Vec<u16> = exe_command.encode_utf16().chain(Some(0)).collect();
+
+    unsafe {
+        // 1. Write to HKCU\Software\Microsoft\Windows\CurrentVersion\Run
+        let run_key_path = w!("Software\\Microsoft\\Windows\\CurrentVersion\\Run");
+        let mut hkey = HKEY::default();
+        let res = RegOpenKeyExW(HKEY_CURRENT_USER, run_key_path, Some(0), KEY_SET_VALUE, &mut hkey);
+        if res.is_err() {
+            return Err("Failed to open Windows Run registry key".into());
+        }
+
+        let byte_slice = std::slice::from_raw_parts(wide_val.as_ptr() as *const u8, wide_val.len() * 2);
+        let set_res = RegSetValueExW(
+            hkey,
+            w!("bloom"),
+            None,
+            REG_SZ,
+            Some(byte_slice),
+        );
+        let _ = RegCloseKey(hkey);
+
+        if set_res.is_err() {
+            return Err("Failed to write autostart command to Windows registry".into());
+        }
+
+        // 2. Write to StartupApproved\Run to mark enabled (byte 0 = 0x02)
+        let sa_path = w!("Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\StartupApproved\\Run");
+        let mut sa_key = HKEY::default();
+        if RegOpenKeyExW(HKEY_CURRENT_USER, sa_path, Some(0), KEY_SET_VALUE, &mut sa_key).is_ok() {
+            let enabled_bytes: [u8; 12] = [0x02, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00];
+            let _ = RegSetValueExW(
+                sa_key,
+                w!("bloom"),
+                None,
+                REG_BINARY,
+                Some(&enabled_bytes),
+            );
+            let _ = RegCloseKey(sa_key);
+        }
+    }
+
+    Ok(())
+}
+
+pub fn is_stale_debug_autostart_path(cmd: &str) -> bool {
+    let lower = cmd.to_lowercase();
+    lower.contains(r"\target\debug\") || lower.contains(r"\debug\bloom.exe")
+}
+
+pub fn cleanup_stale_debug_autostart() {
+    use windows::core::w;
+    use windows::Win32::System::Registry::{
+        RegCloseKey, RegOpenKeyExW, RegQueryValueExW, HKEY, HKEY_CURRENT_USER, KEY_READ,
+        REG_SZ, REG_VALUE_TYPE,
+    };
+
+    unsafe {
+        let run_key_path = w!("Software\\Microsoft\\Windows\\CurrentVersion\\Run");
+        let mut hkey = HKEY::default();
+        if RegOpenKeyExW(HKEY_CURRENT_USER, run_key_path, Some(0), KEY_READ, &mut hkey).is_err() {
+            return;
+        }
+
+        let val_name = w!("bloom");
+        let mut kind = REG_VALUE_TYPE::default();
+        let mut size = 0u32;
+        if RegQueryValueExW(hkey, val_name, None, Some(&mut kind), None, Some(&mut size)).is_err()
+            || size == 0
+            || kind != REG_SZ
+        {
+            let _ = RegCloseKey(hkey);
+            return;
+        }
+
+        let mut buf = vec![0u8; size as usize];
+        if RegQueryValueExW(hkey, val_name, None, Some(&mut kind), Some(buf.as_mut_ptr()), Some(&mut size)).is_err() {
+            let _ = RegCloseKey(hkey);
+            return;
+        }
+        let _ = RegCloseKey(hkey);
+
+        let chars: Vec<u16> = buf
+            .as_chunks::<2>()
+            .0
+            .iter()
+            .map(|b| u16::from_le_bytes(*b))
+            .take_while(|c| *c != 0)
+            .collect();
+        let command_str = String::from_utf16_lossy(&chars);
+
+        if is_stale_debug_autostart_path(&command_str) {
+            if resolve_bloom_autostart_exe().is_some() {
+                let _ = set_autostart(true);
+            } else {
+                let _ = delete_run_registry_value();
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod autostart_tests {
+    use super::*;
+
+    #[test]
+    fn test_identifies_stale_debug_paths() {
+        assert!(is_stale_debug_autostart_path(
+            r"C:\Users\Salivs\Data\laragon\www\bloom\src-tauri\target\debug\bloom.exe"
+        ));
+        assert!(is_stale_debug_autostart_path(
+            r#""C:\Users\Salivs\Data\laragon\www\bloom\src-tauri\target\debug\bloom.exe""#
+        ));
+        assert!(is_stale_debug_autostart_path(
+            r"C:\Project\src-tauri\debug\bloom.exe"
+        ));
+
+        assert!(!is_stale_debug_autostart_path(
+            r"C:\Users\Salivs\AppData\Local\bloom\bloom.exe"
+        ));
+        assert!(!is_stale_debug_autostart_path(
+            r#""C:\Program Files\bloom\bloom.exe""#
+        ));
+        assert!(!is_stale_debug_autostart_path(
+            r"C:\Users\Salivs\Data\laragon\www\bloom\src-tauri\target\release\bloom.exe"
+        ));
+    }
+
+    #[test]
+    fn test_resolve_bloom_autostart_exe_never_returns_debug() {
+        if let Some(exe) = resolve_bloom_autostart_exe() {
+            let str_val = exe.to_string_lossy();
+            assert!(!is_stale_debug_autostart_path(&str_val));
+        }
+    }
+
+    #[test]
+    fn test_resolve_profile_dir_from_props() {
+        let temp_dir = std::env::temp_dir().join(format!("bloom_test_profile_{}", std::process::id()));
+        let _ = std::fs::create_dir_all(temp_dir.join("Default"));
+        let _ = std::fs::create_dir_all(temp_dir.join("Profile 1"));
+        let _ = std::fs::create_dir_all(temp_dir.join("Profile 14"));
+        let _ = std::fs::create_dir_all(temp_dir.join("Guest Profile"));
+
+        // 1. From relaunch command argument
+        let cmd = r#""C:\Program Files\Google\Chrome\Application\chrome.exe" --profile-directory="Profile 14""#;
+        assert_eq!(
+            resolve_profile_dir_from_props(&temp_dir, Some(cmd), None, None, "Chrome"),
+            Some("Profile 14".to_string())
+        );
+
+        // 2. From relaunch icon parent directory
+        let icon_path = format!(r#""{}\Profile 1\Google Profile.ico",0"#, temp_dir.display());
+        assert_eq!(
+            resolve_profile_dir_from_props(&temp_dir, None, Some(&icon_path), None, "Chrome"),
+            Some("Profile 1".to_string())
+        );
+
+        // 3. From AUMID with UserData suffix
+        assert_eq!(
+            resolve_profile_dir_from_props(&temp_dir, None, None, Some("Chrome.UserDataProfile14"), "Chrome"),
+            Some("Profile 14".to_string())
+        );
+        assert_eq!(
+            resolve_profile_dir_from_props(&temp_dir, None, None, Some("Chrome.UserDataGuestProfile"), "Chrome"),
+            Some("Guest Profile".to_string())
+        );
+
+        // 4. Default profile from standard AUMID
+        assert_eq!(
+            resolve_profile_dir_from_props(&temp_dir, None, None, Some("Chrome"), "Chrome"),
+            Some("Default".to_string())
+        );
+        assert_eq!(
+            resolve_profile_dir_from_props(&temp_dir, None, None, Some("Google.Chrome"), "Chrome"),
+            Some("Default".to_string())
+        );
+
+        // 5. Fallback
+        assert_eq!(
+            resolve_profile_dir_from_props(&temp_dir, None, None, None, "Chrome"),
+            Some("Default".to_string())
+        );
+
+        let _ = std::fs::remove_dir_all(&temp_dir);
     }
 }

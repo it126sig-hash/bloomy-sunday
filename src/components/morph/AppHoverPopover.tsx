@@ -6,16 +6,30 @@ type Props<T = any> = {
 	morph: ReturnType<typeof useHoverMorph<T>>;
 	header: ReactNode;
 	children: ReactNode;
+	onMouseEnter?: () => void;
+	onMouseLeave?: () => void;
 };
 
-export function AppHoverPopover<T = any>({ morph, header, children }: Props<T>) {
+export function AppHoverPopover<T = any>({
+	morph,
+	header,
+	children,
+	onMouseEnter,
+	onMouseLeave
+}: Props<T>) {
 	return (
 		<div
 			ref={morph.ref}
 			className="app-pop"
 			data-open={morph.open}
-			onMouseEnter={morph.cancelHide}
-			onMouseLeave={morph.scheduleHide}
+			onMouseEnter={() => {
+				morph.cancelHide();
+				onMouseEnter?.();
+			}}
+			onMouseLeave={() => {
+				morph.scheduleHide();
+				onMouseLeave?.();
+			}}
 			onClick={(e) => e.stopPropagation()}
 		>
 			<span className="app-pop__ear app-pop__ear--top" aria-hidden="true" />

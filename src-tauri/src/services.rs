@@ -195,8 +195,8 @@ unsafe extern "system" fn keyboard_hook_proc(
         if (kb.flags.0 & LLKHF_INJECTED.0) == 0 {
             if alttab_enabled() {
                 use windows::Win32::UI::Input::KeyboardAndMouse::{
-                    GetAsyncKeyState, VK_DOWN, VK_ESCAPE, VK_LMENU, VK_MENU, VK_OEM_3, VK_RETURN, VK_RMENU,
-                    VK_SHIFT, VK_TAB, VK_UP,
+                    GetAsyncKeyState, VK_DOWN, VK_ESCAPE, VK_LEFT, VK_LMENU, VK_MENU, VK_OEM_3, VK_RETURN,
+                    VK_RIGHT, VK_RMENU, VK_SHIFT, VK_TAB, VK_UP,
                 };
                 let is_alt_down = (kb.flags.0 & 0x20) != 0
                     || (unsafe { GetAsyncKeyState(VK_MENU.0 as i32) } as u16 & 0x8000) != 0;
@@ -228,7 +228,11 @@ unsafe extern "system" fn keyboard_hook_proc(
                                     if active_hwnd != 0 {
                                         ALT_TAB_PREV_FOREGROUND.store(active_hwnd, Ordering::Relaxed);
                                     }
-                                    crate::commands::set_alttab_active(app.clone(), true, true);
+                                    let confirm_on_release = crate::utils::get_setting_str(&app, "bloom-alttab-confirm-on-release")
+                                        .map(|v| v == "true")
+                                        .unwrap_or(false);
+                                    let pinned = !confirm_on_release;
+                                    crate::commands::set_alttab_active(app.clone(), true, pinned);
                                     let mode = if is_same_app { "same_app" } else { "all" };
                                     let _ = app.emit_to(
                                         "overlay",
@@ -236,7 +240,9 @@ unsafe extern "system" fn keyboard_hook_proc(
                                         serde_json::json!({
                                             "direction": direction,
                                             "mode": mode,
-                                            "active_hwnd": active_hwnd
+                                            "active_hwnd": active_hwnd,
+                                            "pinned": pinned,
+                                            "source": "keyboard"
                                         }),
                                     );
                                 } else {
@@ -270,8 +276,8 @@ unsafe extern "system" fn keyboard_hook_proc(
                                 });
                             }
                             return windows::Win32::Foundation::LRESULT(1);
-                        } else if (vk_code == VK_UP || vk_code == VK_DOWN) && !ALT_TAB_PINNED.load(Ordering::Relaxed) {
-                            let direction: i32 = if vk_code == VK_UP { -1 } else { 1 };
+                        } else if (vk_code == VK_UP || vk_code == VK_LEFT || vk_code == VK_DOWN || vk_code == VK_RIGHT) && !ALT_TAB_PINNED.load(Ordering::Relaxed) {
+                            let direction: i32 = if vk_code == VK_UP || vk_code == VK_LEFT { -1 } else { 1 };
                             if let Some(app) = KEYBOARD_HOOK_APP_HANDLE.get().cloned() {
                                 tauri::async_runtime::spawn(async move {
                                     let _ = app.emit_to("overlay", "alt-tab-cycle", direction);
@@ -2389,6 +2395,9 @@ const BOTTOM_EDGE_DWELL_MS: i64 = 200;
 const BOTTOM_EDGE_POLL_MS: u64 = 40;
 static MH_DOCK_EDGE_ENTER_MS: AtomicI64 = AtomicI64::new(0);
 static MH_DOCK_EDGE_ARMED: AtomicBool = AtomicBool::new(false);
+static MH_ALTTAB_EDGE_ENTER_MS: AtomicI64 = AtomicI64::new(0);
+static MH_ALTTAB_EDGE_ARMED: AtomicBool = AtomicBool::new(false);
+static MH_LAST_ALTTAB_EDGE_HOVER: AtomicI32 = AtomicI32::new(0);
 
 /// Physical bounds `(x, y, width, height)` of the expanded per-app volume
 /// mixer (notch + panel), if it is open. The frontend reports the card in
@@ -2968,6 +2977,124 @@ fn update_main_interaction(
     }
 }
 
+/// Right-edge detection for Alt+Tab window switcher drawer.
+fn in_alttab_right_band(cursor: windows::Win32::Foundation::POINT, scale: f64) -> bool {
+    let (mon_x, mon_y) = MH_CACHED_MON_POS
+        .lock()
+        .ok()
+        .and_then(|g| *g)
+        .unwrap_or((0, 0));
+    let (mon_w, mon_h) = MH_CACHED_MON_SIZE
+        .lock()
+        .ok()
+        .and_then(|g| *g)
+        .map(|s| (s.0 as i32, s.1 as i32))
+        .unwrap_or((1920, 1080));
+
+    let corner_margin = (48.0 * scale) as i32;
+    let right_edge_band = (BOTTOM_EDGE_BAND_PX * scale) as i32;
+
+    cursor.x >= (mon_x + mon_w - right_edge_band)
+        && cursor.x <= (mon_x + mon_w)
+        && cursor.y >= (mon_y + corner_margin)
+        && cursor.y <= (mon_y + mon_h - corner_margin)
+}
+
+fn alttab_edge_armed_for(
+    cursor: windows::Win32::Foundation::POINT,
+    now: i64,
+    scale: f64,
+) -> bool {
+    if !in_alttab_right_band(cursor, scale) {
+        MH_ALTTAB_EDGE_ENTER_MS.store(0, Ordering::Relaxed);
+        MH_ALTTAB_EDGE_ARMED.store(false, Ordering::Relaxed);
+        return false;
+    }
+    if MH_ALTTAB_EDGE_ARMED.load(Ordering::Relaxed) {
+        return false;
+    }
+    let enter = MH_ALTTAB_EDGE_ENTER_MS.load(Ordering::Relaxed);
+    if enter == 0 {
+        MH_ALTTAB_EDGE_ENTER_MS.store(now, Ordering::Relaxed);
+        return false;
+    }
+    if now - enter >= 200 {
+        MH_ALTTAB_EDGE_ARMED.store(true, Ordering::Relaxed);
+        return true;
+    }
+    false
+}
+
+fn update_alttab_edge_interaction(
+    app_handle: &AppHandle,
+    cursor: windows::Win32::Foundation::POINT,
+    now: i64,
+    fg_fs: bool,
+) {
+    if fg_fs || SHUTTING_DOWN.load(Ordering::Relaxed) || ALT_TAB_ACTIVE.load(Ordering::Relaxed) {
+        MH_ALTTAB_EDGE_ENTER_MS.store(0, Ordering::Relaxed);
+        MH_ALTTAB_EDGE_ARMED.store(false, Ordering::Relaxed);
+        if MH_LAST_ALTTAB_EDGE_HOVER.swap(0, Ordering::Relaxed) != 0 {
+            let _ = app_handle.emit_to("overlay", "alttab-edge-hover", false);
+        }
+        return;
+    }
+
+    let edge_trigger_enabled = crate::utils::get_setting_str(app_handle, "bloom-alttab-edge-trigger")
+        .map(|v| v == "true")
+        .unwrap_or(false);
+
+    if !edge_trigger_enabled || !alttab_enabled() {
+        MH_ALTTAB_EDGE_ENTER_MS.store(0, Ordering::Relaxed);
+        MH_ALTTAB_EDGE_ARMED.store(false, Ordering::Relaxed);
+        if MH_LAST_ALTTAB_EDGE_HOVER.swap(0, Ordering::Relaxed) != 0 {
+            let _ = app_handle.emit_to("overlay", "alttab-edge-hover", false);
+        }
+        return;
+    }
+
+    let scale = MH_CACHED_MON_SCALE.lock().unwrap().unwrap_or(1.0);
+    let in_band = in_alttab_right_band(cursor, scale);
+
+    let prev_hover = MH_LAST_ALTTAB_EDGE_HOVER.load(Ordering::Relaxed);
+    let new_hover = if in_band { 1 } else { 0 };
+    if prev_hover != new_hover {
+        let _ = app_handle.emit_to("overlay", "alttab-edge-hover", in_band);
+        MH_LAST_ALTTAB_EDGE_HOVER.store(new_hover, Ordering::Relaxed);
+    }
+
+    if alttab_edge_armed_for(cursor, now, scale) {
+        let was_active = ALT_TAB_ACTIVE.swap(true, Ordering::Relaxed);
+        if !was_active {
+            if MH_LAST_ALTTAB_EDGE_HOVER.swap(0, Ordering::Relaxed) != 0 {
+                let _ = app_handle.emit_to("overlay", "alttab-edge-hover", false);
+            }
+            let app = app_handle.clone();
+            let active_hwnd = unsafe {
+                use windows::Win32::UI::WindowsAndMessaging::{GetAncestor, GetForegroundWindow, GA_ROOTOWNER};
+                let raw_fg = GetForegroundWindow();
+                let root = GetAncestor(raw_fg, GA_ROOTOWNER);
+                (if !root.0.is_null() { root } else { raw_fg }).0 as isize
+            };
+            if active_hwnd != 0 {
+                ALT_TAB_PREV_FOREGROUND.store(active_hwnd, Ordering::Relaxed);
+            }
+            crate::commands::set_alttab_active(app.clone(), true, true);
+            let _ = app.emit_to(
+                "overlay",
+                "alt-tab-open",
+                serde_json::json!({
+                    "direction": 0,
+                    "mode": "all",
+                    "active_hwnd": active_hwnd,
+                    "pinned": true,
+                    "source": "edge"
+                }),
+            );
+        }
+    }
+}
+
 /// Keeps notch hit-testing fresh while the cursor is stationary: completes a
 /// pending top-edge dwell, forces interactivity during a held-button drag, and
 /// catches boundary crossings the movement-only hook misses (so the click-
@@ -2983,7 +3110,9 @@ fn setup_top_edge_watchdog(app_handle: AppHandle) {
             continue;
         }
         let fg_fs = CURRENT_FOREGROUND_FULLSCREEN.load(Ordering::Relaxed);
-        update_main_interaction(&app_handle, pt, now_ms(), fg_fs);
+        let now = now_ms();
+        update_main_interaction(&app_handle, pt, now, fg_fs);
+        update_alttab_edge_interaction(&app_handle, pt, now, fg_fs);
     });
 }
 
@@ -3350,6 +3479,9 @@ fn process_mouse_position(app_handle: &AppHandle, cursor: windows::Win32::Founda
         // --- Main (TopBar) Interaction ---
         update_main_interaction(app_handle, cursor, now, fg_fs);
 
+        // --- Alt+Tab Right Edge Trigger ---
+        update_alttab_edge_interaction(app_handle, cursor, now, fg_fs);
+
         // Expanded per-app volume mixer (if open) — the reported rect covers
         // the notch plus panel, so it keeps the card alive and clickable.
         let mixer_rect = volume_mixer_physical_rect_for(app_handle);
@@ -3373,7 +3505,7 @@ fn process_mouse_position(app_handle: &AppHandle, cursor: windows::Win32::Founda
         let nx = mon_x + mon_w - nw;
         let ny = mon_y + (mon_h / 2) - (nh / 2);
 
-        if !fg_fs {
+        if false && !fg_fs {
             let at_right_edge =
                 cursor.x >= (mon_x + mon_w - 8) && cursor.y >= ny && cursor.y <= (ny + nh);
 
@@ -4164,6 +4296,27 @@ pub(crate) unsafe fn has_visible_owner(hwnd: HWND) -> bool {
         .is_ok_and(|owner| !owner.is_invalid() && IsWindowVisible(owner).as_bool())
 }
 
+/// Strips leading notification badges like `(1) `, `(99+) `, or `[1] ` from window titles.
+fn strip_notification_badge(title: &str) -> String {
+    let t = title.trim();
+    if t.starts_with('(') {
+        if let Some(idx) = t.find(')') {
+            let inner = &t[1..idx];
+            if inner.chars().all(|c| c.is_ascii_digit() || c == '+' || c == ' ') {
+                return t[idx + 1..].trim().to_string();
+            }
+        }
+    } else if t.starts_with('[') {
+        if let Some(idx) = t.find(']') {
+            let inner = &t[1..idx];
+            if inner.chars().all(|c| c.is_ascii_digit() || c == '+' || c == ' ') {
+                return t[idx + 1..].trim().to_string();
+            }
+        }
+    }
+    t.to_string()
+}
+
 pub unsafe extern "system" fn enum_windows_proc(hwnd: HWND, lparam: LPARAM) -> BOOL {
     let apps = &mut *(lparam.0 as *mut Vec<AppInfo>);
 
@@ -4287,7 +4440,9 @@ pub unsafe extern "system" fn enum_windows_proc(hwnd: HWND, lparam: LPARAM) -> B
 
                     let is_browser_host = lowercase_path.contains("msedge.exe")
                         || lowercase_path.contains("chrome.exe")
-                        || lowercase_path.contains("brave.exe");
+                        || lowercase_path.contains("brave.exe")
+                        || lowercase_path.contains("chrome_proxy.exe")
+                        || lowercase_path.contains("msedge_proxy.exe");
 
                     // A browser window and an installed PWA running under the same
                     // browser can share a title, so the title alone cannot tell them
@@ -4307,10 +4462,18 @@ pub unsafe extern "system" fn enum_windows_proc(hwnd: HWND, lparam: LPARAM) -> B
                     let is_browser_pwa = is_browser_host
                         && window_aumid
                             .as_deref()
-                            .map_or(false, crate::commands::is_browser_pwa_aumid);
+                            .is_some_and(crate::commands::is_browser_pwa_aumid);
 
-                    let final_name = if ((is_browser_host
-                        && (is_browser_pwa || window_aumid.is_none()))
+                    let raw_title_name = title
+                        .split(" - ")
+                        .next()
+                        .map(|s| s.trim())
+                        .unwrap_or(&title);
+                    let clean_title_name = strip_notification_badge(raw_title_name);
+
+                    let final_name = if is_browser_host && is_browser_pwa && !clean_title_name.is_empty() {
+                        clean_title_name
+                    } else if ((is_browser_host && window_aumid.is_none())
                         || name == "ApplicationFrameHost"
                         || name == "SystemSettings")
                         && !title.is_empty()
@@ -4339,22 +4502,30 @@ pub unsafe extern "system" fn enum_windows_proc(hwnd: HWND, lparam: LPARAM) -> B
                         // their running windows and gives the icon code an exact AUMID.
                         let path = if is_uwp_frame
                             || lowercase_path.contains("\\windowsapps\\")
-                            || is_browser_host
                         {
                             match window_aumid {
-                                Some(aumid) if aumid.contains('!') => aumid,
+                                Some(ref aumid) if aumid.contains('!') => aumid.clone(),
                                 _ => path,
                             }
+                        } else if is_browser_host && is_browser_pwa {
+                            window_aumid.clone().unwrap_or(path)
                         } else {
                             path
                         };
+
+                        let executable = if is_browser_pwa {
+                            None
+                        } else {
+                            exe_name
+                        };
+
                         apps.push(AppInfo {
                             name: final_name,
                             path,
                             icon: None,
                             is_running: true,
                             hwnd: Some(hwnd.0 as isize),
-                            executable: exe_name,
+                            executable,
                             all_hwnds: None,
                         });
                     }

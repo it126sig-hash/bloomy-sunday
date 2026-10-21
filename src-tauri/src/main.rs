@@ -104,10 +104,6 @@ fn main() {
         .plugin(tauri_plugin_clipboard_manager::init())
         .plugin(tauri_plugin_drag::init())
         .plugin(tauri_plugin_updater::Builder::new().build())
-        .plugin(tauri_plugin_autostart::init(
-            tauri_plugin_autostart::MacosLauncher::LaunchAgent,
-            Some(vec![]),
-        ))
         .invoke_handler(tauri::generate_handler![
             hide_native_osd,
             open_settings_window,
@@ -165,6 +161,7 @@ fn main() {
             peek_window,
             unpeek_window,
             close_window,
+            force_close_window,
             quit_bloom,
             restart_bloom,
             get_volume,
@@ -226,7 +223,9 @@ fn main() {
             get_virtual_desktops,
             get_power_presets,
             set_power_preset,
-            get_foreground_app_name
+            get_foreground_app_name,
+            is_autostart_enabled,
+            set_autostart
         ])
         .setup(|app| {
             init_taskbar_marker(app.handle());
@@ -241,6 +240,8 @@ fn main() {
                 restore_taskbar_after_crash();
                 NATIVE_TASKBAR_HIDDEN.store(false, Ordering::Relaxed);
             }
+
+            cleanup_stale_debug_autostart();
 
             // Update check on startup (non-blocking). Always runs so the UI can
             // show an update badge; auto-install only happens when the user

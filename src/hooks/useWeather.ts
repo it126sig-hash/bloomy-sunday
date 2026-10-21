@@ -149,7 +149,7 @@ async function resolveLocation(): Promise<ResolvedLocation> {
 			const lat = data.latitude || data.lat;
 			const lon = data.longitude || data.lon;
 			if (lat && lon) {
-				return { lat, lon, city: data.city || undefined };
+				return { lat, lon, city: data.city && data.region ? `${data.city}, ${data.region}` : (data.city || undefined) };
 			}
 		}
 	} catch {
@@ -159,11 +159,11 @@ async function resolveLocation(): Promise<ResolvedLocation> {
 	// 3. Fallback IP geolocation. ip-api.com's free tier is HTTP-only: the
 	// https:// endpoint answers 403 unless the request carries a paid key.
 	try {
-		const res = await fetch("http://ip-api.com/json/?fields=status,lat,lon,city,country");
+		const res = await fetch("http://ip-api.com/json/?fields=status,lat,lon,city,regionName,country");
 		if (res.ok) {
 			const data = await res.json();
 			if (data.lat && data.lon) {
-				return { lat: data.lat, lon: data.lon, city: data.city || undefined };
+				return { lat: data.lat, lon: data.lon, city: data.city && data.regionName ? `${data.city}, ${data.regionName}` : (data.city || undefined) };
 			}
 		}
 	} catch {

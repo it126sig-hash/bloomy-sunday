@@ -581,7 +581,7 @@ function OverlayApp() {
 		() => localStorage.getItem("bloom-volume-overlay-enabled") !== "false"
 	);
 	const [volumeEdgeEnabled, setVolumeEdgeEnabled] = useState(
-		() => localStorage.getItem("bloom-volume-edge-enabled") !== "false"
+		() => localStorage.getItem("bloom-volume-edge-enabled") === "true"
 	);
 
 	// Brightness state
@@ -590,7 +590,7 @@ function OverlayApp() {
 		() => localStorage.getItem("bloom-brightness-overlay-enabled") !== "false"
 	);
 	const [brightnessEdgeEnabled, setBrightnessEdgeEnabled] = useState(
-		() => localStorage.getItem("bloom-brightness-edge-enabled") !== "false"
+		() => localStorage.getItem("bloom-brightness-edge-enabled") === "true"
 	);
 	const [overlayShadowEnabled, setOverlayShadowEnabled] = useState(
 		() => localStorage.getItem("bloom-overlay-shadow-enabled") !== "false"
@@ -743,18 +743,9 @@ function OverlayApp() {
 			resetHideTimeout();
 		});
 
-		const volEdgePromise = listen<boolean>("volume-edge-hover", (event) => {
-			if (splashActiveRef.current || !volumeOverlayEnabled || !volumeEdgeEnabled) return;
-			if (event.payload) {
-				setMode("controls");
-				if (timeoutRef.current) clearTimeout(timeoutRef.current);
-			} else {
-				if (timeoutRef.current) clearTimeout(timeoutRef.current);
-				timeoutRef.current = setTimeout(
-					() => setMode("idle"),
-					mixerExpandedRef.current ? 700 : 1500
-				);
-			}
+		const volEdgePromise = listen<boolean>("volume-edge-hover", () => {
+			// Right edge hover trigger disabled: controls are now in notch hover peek
+			return;
 		});
 
 		const brightPromise = listen("brightness-change", (event: any) => {
@@ -766,21 +757,9 @@ function OverlayApp() {
 			resetHideTimeout();
 		});
 
-		const brightEdgePromise = listen<boolean>("brightness-edge-hover", (event) => {
-			const edgeEnabled =
-				(brightnessOverlayEnabled && brightnessEdgeEnabled) ||
-				(volumeOverlayEnabled && volumeEdgeEnabled);
-			if (splashActiveRef.current || !edgeEnabled) return;
-			if (event.payload) {
-				setMode("controls");
-				if (timeoutRef.current) clearTimeout(timeoutRef.current);
-			} else {
-				if (timeoutRef.current) clearTimeout(timeoutRef.current);
-				timeoutRef.current = setTimeout(
-					() => setMode("idle"),
-					mixerExpandedRef.current ? 700 : 1500
-				);
-			}
+		const brightEdgePromise = listen<boolean>("brightness-edge-hover", () => {
+			// Right edge hover trigger disabled: controls are now in notch hover peek
+			return;
 		});
 
 		const autoUpdatePromise = listen<{ status: string; progress?: number }>(

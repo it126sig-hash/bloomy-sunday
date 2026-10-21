@@ -1,7 +1,6 @@
 import { useState, useEffect, useCallback, useRef } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { listen, emit } from "@tauri-apps/api/event";
-import { enable, disable, isEnabled } from "@tauri-apps/plugin-autostart";
 import { getVersion } from "@tauri-apps/api/app";
 import type { UpdateCheckResult } from "../updater";
 import { useSettingsSync } from "../hooks/useSettingsSync";
@@ -46,13 +45,13 @@ export function useSettings() {
 	);
 	const [volumeOverlayEnabled, setVolumeOverlayEnabled] = useState(true);
 	const [volumeEdgeEnabled, setVolumeEdgeEnabled] = useState(
-		() => localStorage.getItem("bloom-volume-edge-enabled") !== "false"
+		() => localStorage.getItem("bloom-volume-edge-enabled") === "true"
 	);
 	const [brightnessOverlayEnabled, setBrightnessOverlayEnabled] = useState(
 		() => localStorage.getItem("bloom-brightness-overlay-enabled") !== "false"
 	);
 	const [brightnessEdgeEnabled, setBrightnessEdgeEnabled] = useState(
-		() => localStorage.getItem("bloom-brightness-edge-enabled") !== "false"
+		() => localStorage.getItem("bloom-brightness-edge-enabled") === "true"
 	);
 	const [mediaAmbienceEnabled, setMediaAmbienceEnabled] = useState(true);
 	const [mediaCompactGlowEnabled, setMediaCompactGlowEnabled] = useState(true);
@@ -115,6 +114,12 @@ export function useSettings() {
 	);
 	const [alttabEnabled, setAlttabEnabled] = useState(
 		() => localStorage.getItem("bloom-alttab-enabled") !== "false"
+	);
+	const [alttabConfirmOnRelease, setAlttabConfirmOnRelease] = useState(
+		() => localStorage.getItem("bloom-alttab-confirm-on-release") === "true"
+	);
+	const [alttabEdgeTrigger, setAlttabEdgeTrigger] = useState(
+		() => localStorage.getItem("bloom-alttab-edge-trigger") === "true"
 	);
 	const [dockExtrasPosition, setDockExtrasPosition] = useState(
 		() => localStorage.getItem("bloom-dock-extras-position") || "off"
@@ -286,6 +291,8 @@ export function useSettings() {
 			apply(getVal("bloom-dock-adaptive"), setDockAdaptive, readBool);
 			apply(getVal("bloom-dock-win-number-enabled"), setDockWinNumberEnabled, readBool);
 			apply(getVal("bloom-alttab-enabled"), setAlttabEnabled, readBool);
+			apply(getVal("bloom-alttab-confirm-on-release"), setAlttabConfirmOnRelease, readBool);
+			apply(getVal("bloom-alttab-edge-trigger"), setAlttabEdgeTrigger, readBool);
 			apply(getVal("bloom-dock-extras-position"), setDockExtrasPosition, (v) => v);
 			apply(getVal("bloom-dock-extras-drives"), setDockExtrasDrives, readBool);
 			apply(getVal("bloom-dock-extras-recycle-bin"), setDockExtrasRecycleBin, readBool);
@@ -407,7 +414,7 @@ export function useSettings() {
 	useEffect(() => {
 		loadAllSettings();
 
-		isEnabled()
+		invoke<boolean>("is_autostart_enabled")
 			.then(setAutostart)
 			.catch(() => {});
 
@@ -432,6 +439,8 @@ export function useSettings() {
 		"bloom-dock-adaptive": setDockAdaptive,
 		"bloom-dock-win-number-enabled": setDockWinNumberEnabled,
 		"bloom-alttab-enabled": setAlttabEnabled,
+		"bloom-alttab-confirm-on-release": setAlttabConfirmOnRelease,
+		"bloom-alttab-edge-trigger": setAlttabEdgeTrigger,
 		"bloom-dock-extras-position": setDockExtrasPosition,
 		"bloom-dock-extras-drives": setDockExtrasDrives,
 		"bloom-dock-extras-recycle-bin": setDockExtrasRecycleBin,
@@ -597,15 +606,13 @@ export function useSettings() {
 	// ── Autostart ──
 	const toggleAutostart = async () => {
 		try {
-			const currentlyEnabled = await isEnabled();
-			if (currentlyEnabled) {
-				await disable();
-				setAutostart(false);
-			} else {
-				await enable();
-				setAutostart(true);
-			}
-		} catch (err) {}
+			const currentlyEnabled = await invoke<boolean>("is_autostart_enabled");
+			const nextState = !currentlyEnabled;
+			await invoke("set_autostart", { enabled: nextState });
+			setAutostart(nextState);
+		} catch (err) {
+			console.error("Failed to toggle autostart:", err);
+		}
 	};
 
 	// ── Simple boolean toggles ──
@@ -797,6 +804,18 @@ export function useSettings() {
 		const next = !alttabEnabled;
 		setAlttabEnabled(next);
 		saveSetting("bloom-alttab-enabled", String(next));
+	};
+
+	const toggleAlttabConfirmOnRelease = () => {
+		const next = !alttabConfirmOnRelease;
+		setAlttabConfirmOnRelease(next);
+		saveSetting("bloom-alttab-confirm-on-release", String(next));
+	};
+
+	const toggleAlttabEdgeTrigger = () => {
+		const next = !alttabEdgeTrigger;
+		setAlttabEdgeTrigger(next);
+		saveSetting("bloom-alttab-edge-trigger", String(next));
 	};
 
 	const handleDockExtrasPositionChange = (position: string) => {
@@ -1240,6 +1259,10 @@ export function useSettings() {
 		toggleDockWinNumber,
 		alttabEnabled,
 		toggleAlttab,
+		alttabConfirmOnRelease,
+		toggleAlttabConfirmOnRelease,
+		alttabEdgeTrigger,
+		toggleAlttabEdgeTrigger,
 		dockExtrasPosition,
 		handleDockExtrasPositionChange,
 		dockExtrasDrives,

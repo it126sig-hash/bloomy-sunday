@@ -446,6 +446,22 @@ impl Drop for TrayExposure {
         use std::sync::atomic::Ordering;
         unsafe {
             if let Some(hwnd) = self.overflow {
+                // Ensure overflow island is click-through and off-screen so no invisible sink lingers
+                let ex = GetWindowLongW(hwnd, GWL_EXSTYLE);
+                let _ = SetWindowLongW(
+                    hwnd,
+                    GWL_EXSTYLE,
+                    ex | WS_EX_LAYERED.0 as i32 | WS_EX_TRANSPARENT.0 as i32,
+                );
+                let _ = SetWindowPos(
+                    hwnd,
+                    None,
+                    -10000,
+                    -10000,
+                    0,
+                    0,
+                    SWP_NOSIZE | SWP_NOACTIVATE | SWP_NOZORDER,
+                );
                 let _ = ShowWindow(hwnd, SW_HIDE);
             }
             // Exit/settings cleanup owns the final visible state if it changed
@@ -684,7 +700,7 @@ unsafe fn move_new_menu_to(app_path: &str, before: &[HWND], anchor: POINT) -> Op
     use windows::Win32::Graphics::Gdi::{
         GetMonitorInfoW, MonitorFromPoint, MONITORINFO, MONITOR_DEFAULTTONEAREST,
     };
-    let deadline = std::time::Instant::now() + std::time::Duration::from_millis(1200);
+    let deadline = std::time::Instant::now() + std::time::Duration::from_millis(1500);
     while std::time::Instant::now() < deadline {
         std::thread::sleep(std::time::Duration::from_millis(25));
         let Some(menu) = visible_windows().into_iter().find(|hwnd| {
@@ -694,13 +710,18 @@ unsafe fn move_new_menu_to(app_path: &str, before: &[HWND], anchor: POINT) -> Op
             let mut class_name = [0u8; 256];
             let len =
                 windows::Win32::UI::WindowsAndMessaging::GetClassNameA(*hwnd, &mut class_name);
-            if &class_name[..len as usize] != b"#32768" {
-                return false;
-            }
+            let class_str = &class_name[..len as usize];
+            let is_menu_class = class_str == b"#32768";
+
+            let style = windows::Win32::UI::WindowsAndMessaging::GetWindowLongW(*hwnd, GWL_STYLE);
+            let is_popup = (style as u32 & WS_POPUP.0) != 0;
+
             let mut pid = 0u32;
             GetWindowThreadProcessId(*hwnd, Some(&mut pid));
-            crate::commands::process_image_path(pid)
-                .is_some_and(|path| path.eq_ignore_ascii_case(app_path))
+            let is_app_proc = crate::commands::process_image_path(pid)
+                .is_some_and(|path| path.eq_ignore_ascii_case(app_path));
+
+            (is_menu_class && (is_app_proc || pid != 0)) || (is_popup && is_app_proc)
         }) else {
             continue;
         };
@@ -797,29 +818,93 @@ pub fn interact(key: &str, context_menu: bool) -> Result<(), String> {
             if let Some(menu) = menu {
                 wait_for_menu_close(menu);
             } else {
-                std::thread::sleep(std::time::Duration::from_millis(200));
+                let deadline = std::time::Instant::now() + std::time::Duration::from_secs(30);
+                while std::time::Instant::now() < deadline {
+                    let fg = GetForegroundWindow();
+                    let mut pid = 0u32;
+                    GetWindowThreadProcessId(fg, Some(&mut pid));
+                    let fg_is_app = crate::commands::process_image_path(pid)
+                        .is_some_and(|path| path.eq_ignore_ascii_case(&icon.path));
+                    if !fg_is_app && !crate::state::TRAY_INTERACTION_ACTIVE.load(std::sync::atomic::Ordering::Relaxed) {
+                        break;
+                    }
+                    std::thread::sleep(std::time::Duration::from_millis(100));
+                }
             }
             drop(exposure);
             Ok(())
         } else {
             let element: IUIAutomationElement = element.cast().map_err(|e| e.to_string())?;
+            let mut activated = false;
+
+            // Grant permission to the target tray application to bring its window to foreground
+            let _ = AllowSetForegroundWindow(ASFW_ANY);
+
             if let Ok(pattern) =
                 element.GetCurrentPatternAs::<IUIAutomationInvokePattern>(UIA_InvokePatternId)
             {
                 if pattern.Invoke().is_ok() {
-                    return Ok(());
+                    activated = true;
                 }
             }
-            if let Ok(legacy) = element
-                .GetCurrentPatternAs::<IUIAutomationLegacyIAccessiblePattern>(
-                    UIA_LegacyIAccessiblePatternId,
-                )
-            {
-                if legacy.DoDefaultAction().is_ok() {
-                    return Ok(());
+            if !activated {
+                if let Ok(legacy) = element
+                    .GetCurrentPatternAs::<IUIAutomationLegacyIAccessiblePattern>(
+                        UIA_LegacyIAccessiblePatternId,
+                    )
+                {
+                    if legacy.DoDefaultAction().is_ok() {
+                        activated = true;
+                    }
                 }
             }
-            Err("Windows could not activate this tray icon.".to_string())
+
+            // Fall back to simulating a mouse click on the tray icon's bounding rectangle
+            if !activated {
+                if let Ok(rect) = element.CurrentBoundingRectangle() {
+                    let cx = (rect.left + rect.right) / 2;
+                    let cy = (rect.top + rect.bottom) / 2;
+                    let mut orig = POINT::default();
+                    let _ = GetCursorPos(&mut orig);
+
+                    let taskbar_style = GetWindowLongW(exposure.taskbar, GWL_EXSTYLE);
+                    let _ = SetWindowLongW(
+                        exposure.taskbar,
+                        GWL_EXSTYLE,
+                        taskbar_style & !(WS_EX_TRANSPARENT.0 as i32),
+                    );
+                    if let Some(of_hwnd) = exposure.overflow {
+                        let of_style = GetWindowLongW(of_hwnd, GWL_EXSTYLE);
+                        let _ = SetWindowLongW(
+                            of_hwnd,
+                            GWL_EXSTYLE,
+                            of_style & !(WS_EX_TRANSPARENT.0 as i32),
+                        );
+                    }
+
+                    let _ = SetCursorPos(cx, cy);
+                    use windows::Win32::UI::Input::KeyboardAndMouse::{
+                        mouse_event, MOUSEEVENTF_LEFTDOWN, MOUSEEVENTF_LEFTUP,
+                    };
+                    mouse_event(MOUSEEVENTF_LEFTDOWN, 0, 0, 0, 0);
+                    std::thread::sleep(std::time::Duration::from_millis(15));
+                    mouse_event(MOUSEEVENTF_LEFTUP, 0, 0, 0, 0);
+                    std::thread::sleep(std::time::Duration::from_millis(30));
+                    mouse_event(MOUSEEVENTF_LEFTDOWN, 0, 0, 0, 0);
+                    std::thread::sleep(std::time::Duration::from_millis(15));
+                    mouse_event(MOUSEEVENTF_LEFTUP, 0, 0, 0, 0);
+
+                    let _ = SetCursorPos(orig.x, orig.y);
+                    let _ = SetWindowLongW(exposure.taskbar, GWL_EXSTYLE, taskbar_style);
+                    activated = true;
+                }
+            }
+
+            if activated {
+                Ok(())
+            } else {
+                Err("Windows could not activate this tray icon.".to_string())
+            }
         }
     }
 }

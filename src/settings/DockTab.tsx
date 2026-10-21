@@ -16,7 +16,9 @@ import {
 	FolderOpen,
 	FolderPlus,
 	Plus,
-	X
+	X,
+	MousePointer,
+	Zap
 } from "lucide-react";
 import { SettingRow } from "./SettingRow";
 import { KNOWN_FOLDER_OPTIONS, parseEnabledFolders, parseCustomFolders } from "../dockExtras";
@@ -63,6 +65,10 @@ interface DockTabProps {
 	toggleDockWinNumber: () => void;
 	alttabEnabled: boolean;
 	toggleAlttab: () => void;
+	alttabConfirmOnRelease: boolean;
+	toggleAlttabConfirmOnRelease: () => void;
+	alttabEdgeTrigger: boolean;
+	toggleAlttabEdgeTrigger: () => void;
 	dockExtrasPosition: string;
 	handleDockExtrasPositionChange: (position: string) => void;
 	dockExtrasDrives: boolean;
@@ -97,6 +103,10 @@ export function DockTab({
 	toggleDockWinNumber,
 	alttabEnabled,
 	toggleAlttab,
+	alttabConfirmOnRelease,
+	toggleAlttabConfirmOnRelease,
+	alttabEdgeTrigger,
+	toggleAlttabEdgeTrigger,
 	dockExtrasPosition,
 	handleDockExtrasPositionChange,
 	dockExtrasDrives,
@@ -222,7 +232,7 @@ export function DockTab({
 							icon={Keyboard}
 							label="Alt+Tab Task Switcher"
 							desc="Replace native Alt+Tab with Bloom's sleek vertical drawer"
-							divider={dockMode === "fixed"}
+							divider={alttabEnabled || dockMode === "fixed"}
 						>
 							<label className="toggle-switch">
 								<input
@@ -233,6 +243,42 @@ export function DockTab({
 								<span className="slider"></span>
 							</label>
 						</SettingRow>
+
+						{alttabEnabled && (
+							<>
+								<SettingRow
+									icon={MousePointer}
+									label="Screen Edge Trigger"
+									desc="Reveal Alt+Tab when cursor touches the right edge of the screen"
+									divider={true}
+								>
+									<label className="toggle-switch">
+										<input
+											type="checkbox"
+											checked={alttabEdgeTrigger}
+											onChange={toggleAlttabEdgeTrigger}
+										/>
+										<span className="slider"></span>
+									</label>
+								</SettingRow>
+
+								<SettingRow
+									icon={Zap}
+									label="Switch on Alt Release"
+									desc="Switch to selected app immediately when releasing Alt"
+									divider={dockMode === "fixed"}
+								>
+									<label className="toggle-switch">
+										<input
+											type="checkbox"
+											checked={alttabConfirmOnRelease}
+											onChange={toggleAlttabConfirmOnRelease}
+										/>
+										<span className="slider"></span>
+									</label>
+								</SettingRow>
+							</>
+						)}
 
 						{dockMode === "fixed" && (
 							<SettingRow

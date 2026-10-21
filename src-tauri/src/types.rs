@@ -90,6 +90,8 @@ pub struct AltTabWindowInfo {
     pub path: String,
     pub count: usize,
     pub icon: Option<String>,
+    pub profile_icon: Option<String>,
+    pub profile_name: Option<String>,
 }
 
 #[derive(Clone, Serialize)]

@@ -12,12 +12,16 @@ export interface AltTabWindowInfo {
 	path: string;
 	count: number;
 	icon: string | null;
+	profile_icon?: string | null;
+	profile_name?: string | null;
 }
 
 export interface AltTabOpenPayload {
 	direction?: number;
 	mode?: "all" | "same_app";
 	active_hwnd?: number;
+	pinned?: boolean;
+	source?: "keyboard" | "edge";
 }
 
 const SearchIcon = () => (
@@ -99,11 +103,16 @@ export function AltTab() {
 		const val = localStorage.getItem("bloom-alttab-shadow-spread");
 		return val !== null ? parseInt(val, 10) : 0;
 	});
+	const [edgeTriggerEnabled, setEdgeTriggerEnabled] = useState(
+		() => localStorage.getItem("bloom-alttab-edge-trigger") === "true"
+	);
+	const [isEdgeHovered, setIsEdgeHovered] = useState(false);
 
 	useSettingsSync({
 		"bloom-alttab-shadow-enabled": (v) => setShadowEnabled(v !== false),
 		"bloom-alttab-shadow-intensity": (v) => setShadowIntensity(Number(v)),
-		"bloom-alttab-shadow-spread": (v) => setShadowSpread(parseInt(String(v), 10) || 0)
+		"bloom-alttab-shadow-spread": (v) => setShadowSpread(parseInt(String(v), 10) || 0),
+		"bloom-alttab-edge-trigger": (v) => setEdgeTriggerEnabled(v === "true" || v === true)
 	});
 
 	const inputRef = useRef<HTMLInputElement>(null);
@@ -123,6 +132,8 @@ export function AltTab() {
 	const isPinnedRef = useRef(isPinned);
 	isPinnedRef.current = isPinned;
 
+	const pendingConfirmRef = useRef(false);
+
 	const selectedIndexRef = useRef(selectedIndex);
 	selectedIndexRef.current = selectedIndex;
 
@@ -139,7 +150,39 @@ export function AltTab() {
 	const filteredWindowsRef = useRef(filteredWindows);
 	filteredWindowsRef.current = filteredWindows;
 
+	const peekTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+	const currentPeekHwndRef = useRef<number | null>(null);
+
+	const handlePeek = useCallback((hwnd: number) => {
+		if (peekTimerRef.current) {
+			clearTimeout(peekTimerRef.current);
+		}
+		peekTimerRef.current = setTimeout(() => {
+			if (currentPeekHwndRef.current === hwnd) return;
+			currentPeekHwndRef.current = hwnd;
+			invoke("peek_window", { hwnd, source: "alttab" }).catch(() => {});
+		}, 60);
+	}, []);
+
+	const handleUnpeek = useCallback(() => {
+		if (peekTimerRef.current) {
+			clearTimeout(peekTimerRef.current);
+			peekTimerRef.current = null;
+		}
+		if (currentPeekHwndRef.current !== null) {
+			currentPeekHwndRef.current = null;
+			invoke("unpeek_window", { source: "alttab" }).catch(() => {});
+		}
+	}, []);
+
+	useEffect(() => {
+		return () => {
+			handleUnpeek();
+		};
+	}, [handleUnpeek]);
+
 	const handleClose = useCallback(() => {
+		handleUnpeek();
 		setIsOpen(false);
 		setIsPinned(false);
 		setSearchQuery("");
@@ -147,31 +190,40 @@ export function AltTab() {
 		setActiveAppName("");
 		setContextMenu(null);
 		invoke("set_alttab_active", { active: false, pinned: false }).catch(() => {});
-	}, []);
+	}, [handleUnpeek]);
 
 	const handleConfirmSelection = useCallback(async (targetWindow?: AltTabWindowInfo) => {
+		handleUnpeek();
 		const target = targetWindow ?? filteredWindowsRef.current[selectedIndexRef.current];
 		if (target) {
 			await invoke("switch_to_window", { hwnd: target.hwnd }).catch(() => {});
 		}
 		handleClose();
-	}, [handleClose]);
+	}, [handleClose, handleUnpeek]);
 
 	// Register Tauri backend keyboard hook events
 	useEffect(() => {
+		let active = true;
 		let unlistenOpen: (() => void) | undefined;
 		let unlistenCycle: (() => void) | undefined;
 		let unlistenConfirm: (() => void) | undefined;
 		let unlistenClose: (() => void) | undefined;
+		let unlistenEdgeHover: (() => void) | undefined;
 
 		listen<number | AltTabOpenPayload>("alt-tab-open", async (event) => {
+			if (!active) return;
+			pendingConfirmRef.current = false;
 			const payload = event.payload;
 			const direction = typeof payload === "number" ? payload : (payload?.direction ?? 1);
 			const mode = typeof payload === "object" ? (payload.mode ?? "all") : "all";
 			const activeHwnd = typeof payload === "object" ? payload.active_hwnd : undefined;
+			const pinned = typeof payload === "object" && typeof payload.pinned === "boolean"
+				? payload.pinned
+				: true;
 
 			try {
 				const fullList = await invoke<AltTabWindowInfo[]>("get_alttab_windows");
+				if (!active) return;
 				let list = fullList;
 				let currentName = "";
 
@@ -189,51 +241,90 @@ export function AltTab() {
 				setActiveAppName(currentName);
 				setWindows(list);
 				setSearchQuery("");
-				setIsPinned(true);
+				setIsPinned(pinned);
+
+				// Fast Alt+Tab switches to the 2nd window in Z-order (index 1) by default; edge trigger defaults to 0
+				const initialIdx = typeof payload === "object" && payload.direction === 0
+					? 0
+					: (list.length > 1 ? (direction < 0 ? list.length - 1 : 1) : 0);
+				setSelectedIndex(initialIdx);
+
+				// Quick tap check: if Alt was released before windows finished loading
+				if (pendingConfirmRef.current && !pinned) {
+					pendingConfirmRef.current = false;
+					const target = list[initialIdx];
+					if (target) {
+						invoke("switch_to_window", { hwnd: target.hwnd }).catch(() => {});
+					}
+					handleClose();
+					return;
+				}
+
 				setIsOpen(true);
 				setContextMenu(null);
-				// Fast Alt+Tab switches to the 2nd window in Z-order (index 1) by default
-				const initialIdx = list.length > 1 ? (direction < 0 ? list.length - 1 : 1) : 0;
-				setSelectedIndex(initialIdx);
 			} catch (e) {
 				console.error("Failed to fetch Alt+Tab windows", e);
 			}
 		}).then((un) => {
-			unlistenOpen = un;
+			if (!active) un();
+			else unlistenOpen = un;
 		});
 
 		listen<number>("alt-tab-cycle", (event) => {
+			if (!active) return;
 			const dir = event.payload ?? 1;
 			setSelectedIndex((prev) => {
 				const len = filteredWindowsRef.current.length;
 				if (len === 0) return 0;
-				return (prev + dir + len) % len;
+				const next = (prev + dir + len) % len;
+				const target = filteredWindowsRef.current[next];
+				if (target) handlePeek(target.hwnd);
+				return next;
 			});
 		}).then((un) => {
-			unlistenCycle = un;
+			if (!active) un();
+			else unlistenCycle = un;
 		});
 
 		listen("alt-tab-confirm", () => {
-			if (!isPinnedRef.current && isOpenRef.current) {
-				handleConfirmSelection();
+			if (!active) return;
+			if (!isPinnedRef.current) {
+				if (isOpenRef.current) {
+					handleConfirmSelection();
+				} else {
+					pendingConfirmRef.current = true;
+				}
 			}
 		}).then((un) => {
-			unlistenConfirm = un;
+			if (!active) un();
+			else unlistenConfirm = un;
 		});
 
 		listen("alt-tab-close", () => {
+			if (!active) return;
 			handleClose();
 		}).then((un) => {
-			unlistenClose = un;
+			if (!active) un();
+			else unlistenClose = un;
+		});
+
+		listen<boolean>("alttab-edge-hover", (event) => {
+			if (!active) return;
+			setIsEdgeHovered(Boolean(event.payload));
+		}).then((un) => {
+			if (!active) un();
+			else unlistenEdgeHover = un;
 		});
 
 		return () => {
+			active = false;
 			unlistenOpen?.();
 			unlistenCycle?.();
 			unlistenConfirm?.();
 			unlistenClose?.();
+			unlistenEdgeHover?.();
 		};
-	}, [handleClose, handleConfirmSelection]);
+	}, [handleClose, handleConfirmSelection, handlePeek]);
 
 	// Fetch app icons asynchronously with local state caching
 	useEffect(() => {
@@ -270,9 +361,9 @@ export function AltTab() {
 		setSelectedIndex(0);
 	}, [searchQuery]);
 
-	// Immediately focus search input when switcher opens so the user can type right away
+	// Focus search input when switcher is pinned/searchable so the user can type right away
 	useEffect(() => {
-		if (isOpen) {
+		if (isOpen && isPinned) {
 			const timer = setTimeout(() => {
 				if (inputRef.current) {
 					inputRef.current.focus();
@@ -281,7 +372,7 @@ export function AltTab() {
 			}, 25);
 			return () => clearTimeout(timer);
 		}
-	}, [isOpen]);
+	}, [isOpen, isPinned]);
 
 	// Close context menu on outside click
 	useEffect(() => {
@@ -299,19 +390,34 @@ export function AltTab() {
 	const handleKeyDown = (e: React.KeyboardEvent) => {
 		if (e.key === "Tab") {
 			e.preventDefault();
-			const len = filteredWindows.length;
-			if (len > 0) {
-				const dir = e.shiftKey ? -1 : 1;
-				setSelectedIndex((prev) => (prev + dir + len) % len);
-			}
+			// Tab cycling is handled globally by the low-level hook to avoid duplicate jumps
+			return;
 		} else if (e.key === "ArrowDown") {
 			e.preventDefault();
-			const len = filteredWindows.length;
-			if (len > 0) setSelectedIndex((prev) => (prev + 1) % len);
+			if (isPinned) {
+				const len = filteredWindows.length;
+				if (len > 0) {
+					setSelectedIndex((prev) => {
+						const next = (prev + 1) % len;
+						const target = filteredWindows[next];
+						if (target) handlePeek(target.hwnd);
+						return next;
+					});
+				}
+			}
 		} else if (e.key === "ArrowUp") {
 			e.preventDefault();
-			const len = filteredWindows.length;
-			if (len > 0) setSelectedIndex((prev) => (prev - 1 + len) % len);
+			if (isPinned) {
+				const len = filteredWindows.length;
+				if (len > 0) {
+					setSelectedIndex((prev) => {
+						const next = (prev - 1 + len) % len;
+						const target = filteredWindows[next];
+						if (target) handlePeek(target.hwnd);
+						return next;
+					});
+				}
+			}
 		} else if (e.key === "Enter") {
 			e.preventDefault();
 			handleConfirmSelection();
@@ -333,6 +439,7 @@ export function AltTab() {
 		e.preventDefault();
 		e.stopPropagation();
 		setSelectedIndex(idx);
+		handlePeek(win.hwnd);
 
 		if (!drawerRef.current) return;
 		const drawerRect = drawerRef.current.getBoundingClientRect();
@@ -353,6 +460,7 @@ export function AltTab() {
 	};
 
 	const handleRunAnotherInstance = async (win: AltTabWindowInfo) => {
+		handleUnpeek();
 		setContextMenu(null);
 		handleClose();
 		await invoke("launch_new_instance", {
@@ -362,6 +470,7 @@ export function AltTab() {
 	};
 
 	const handleCloseWindow = async (win: AltTabWindowInfo) => {
+		handleUnpeek();
 		setContextMenu(null);
 		await invoke("close_window", { hwnd: win.hwnd }).catch(() => {});
 		setWindows((prev) => {
@@ -382,9 +491,22 @@ export function AltTab() {
 	};
 
 	return (
-		<AnimatePresence>
-			{isOpen && (
-				<>
+		<>
+			{/* Right edge trigger marker bar */}
+			{edgeTriggerEnabled && !isOpen && (
+				<motion.div
+					className={`alttab-edge-bar ${isEdgeHovered ? "hovered" : ""}`}
+					initial={{ opacity: 0, scaleY: 0.6 }}
+					animate={{ opacity: 1, scaleY: 1 }}
+					exit={{ opacity: 0, scaleY: 0.6 }}
+					transition={{ duration: 0.2 }}
+					aria-hidden="true"
+				/>
+			)}
+
+			<AnimatePresence>
+				{isOpen && (
+					<>
 					{/* Transparent backdrop to catch clicks outside the drawer */}
 					<motion.div
 						className="alttab-backdrop"
@@ -444,6 +566,7 @@ export function AltTab() {
 								ref={listRef}
 								className="alttab-list"
 								onScroll={() => contextMenu && setContextMenu(null)}
+								onMouseLeave={handleUnpeek}
 							>
 								{filteredWindows.length === 0 ? (
 									<div className="alttab-empty">
@@ -462,7 +585,10 @@ export function AltTab() {
 												className={`alttab-item ${isSelected ? "selected" : ""}`}
 												onClick={() => handleConfirmSelection(win)}
 												onContextMenu={(e) => handleItemContextMenu(e, win, idx)}
-												onMouseEnter={() => setSelectedIndex(idx)}
+												onMouseEnter={() => {
+													setSelectedIndex(idx);
+													handlePeek(win.hwnd);
+												}}
 											>
 												<div className="alttab-icon-box">
 													{iconSrc ? (
@@ -476,6 +602,15 @@ export function AltTab() {
 														<span className="alttab-icon-fallback">
 															{win.app_name.charAt(0).toUpperCase()}
 														</span>
+													)}
+													{win.profile_icon && (
+														<img
+															src={win.profile_icon}
+															alt={win.profile_name || "Profile"}
+															title={win.profile_name || undefined}
+															className="alttab-profile-badge"
+															draggable={false}
+														/>
 													)}
 												</div>
 
@@ -530,5 +665,6 @@ export function AltTab() {
 				</>
 			)}
 		</AnimatePresence>
+		</>
 	);
 }

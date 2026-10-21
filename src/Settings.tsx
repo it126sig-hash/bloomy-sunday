@@ -262,6 +262,10 @@ function SettingsApp() {
 							toggleDockWinNumber={settings.toggleDockWinNumber}
 							alttabEnabled={settings.alttabEnabled}
 							toggleAlttab={settings.toggleAlttab}
+							alttabConfirmOnRelease={settings.alttabConfirmOnRelease}
+							toggleAlttabConfirmOnRelease={settings.toggleAlttabConfirmOnRelease}
+							alttabEdgeTrigger={settings.alttabEdgeTrigger}
+							toggleAlttabEdgeTrigger={settings.toggleAlttabEdgeTrigger}
 							dockExtrasPosition={settings.dockExtrasPosition}
 							handleDockExtrasPositionChange={settings.handleDockExtrasPositionChange}
 							dockExtrasDrives={settings.dockExtrasDrives}

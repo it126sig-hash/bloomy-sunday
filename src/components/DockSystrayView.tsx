@@ -11,9 +11,10 @@ interface TrayApp {
 
 interface DockSystrayViewProps {
 	onClose: () => void;
+	onContextMenuOpen?: (open: boolean) => void;
 }
 
-export function DockSystrayView({ onClose }: DockSystrayViewProps) {
+export function DockSystrayView({ onClose, onContextMenuOpen }: DockSystrayViewProps) {
 	const [trayApps, setTrayApps] = useState<TrayApp[]>([]);
 	const [icons, setIcons] = useState<Record<string, string>>({});
 	const [loading, setLoading] = useState(false);
@@ -55,9 +56,9 @@ export function DockSystrayView({ onClose }: DockSystrayViewProps) {
 	}, [fetchTrayApps]);
 
 	const handleLeftClick = async (trayId: string) => {
-		onClose();
 		try {
 			await invoke("activate_tray_icon", { trayId });
+			onClose();
 		} catch (e) {
 			console.error("Failed to activate tray icon:", e);
 		}
@@ -66,11 +67,13 @@ export function DockSystrayView({ onClose }: DockSystrayViewProps) {
 	const handleRightClick = async (e: React.MouseEvent, trayId: string) => {
 		e.preventDefault();
 		e.stopPropagation();
-		onClose();
+		onContextMenuOpen?.(true);
 		try {
 			await invoke("show_tray_context_menu", { trayId });
 		} catch (e) {
 			console.error("Failed to show tray context menu:", e);
+		} finally {
+			onContextMenuOpen?.(false);
 		}
 	};
 

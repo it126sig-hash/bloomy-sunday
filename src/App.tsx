@@ -811,6 +811,18 @@ function App() {
 							height: panelHeight
 						}
 					}).catch(() => {});
+				} else if (isNotchHovered) {
+					const hoverWidth = 440;
+					const hoverHeight = 185;
+					const x = Math.round(((window.innerWidth || 1920) - hoverWidth) / 2);
+					invoke("update_notch_rect", {
+						rect: {
+							x: Math.max(0, x),
+							y: 0,
+							width: hoverWidth,
+							height: hoverHeight
+						}
+					}).catch(() => {});
 				} else {
 					const handleWidth = activeNotification ? 460 : 360;
 					const handleHeight = activeNotification ? 44 : 36;
@@ -834,7 +846,7 @@ function App() {
 		return () => {
 			window.removeEventListener("resize", updateRect);
 		};
-	}, [isOpen, windowLabel, activeNotification]);
+	}, [isOpen, windowLabel, activeNotification, isNotchHovered]);
 
 	useEffect(() => {
 		if (!windowLabel) return;
@@ -1303,6 +1315,85 @@ function App() {
 		}
 	}, [shelfItems, shelfPersist]);
 
+	// Multi-select for shelf items (to drag multiple files or batch delete)
+	const [selectedShelfIds, setSelectedShelfIds] = useState<Set<string>>(new Set());
+	const lastSelectedShelfIdRef = useRef<string | null>(null);
+
+	const toggleSelectShelfItem = (id: string) => {
+		setSelectedShelfIds((prev) => {
+			const next = new Set(prev);
+			if (next.has(id)) {
+				next.delete(id);
+			} else {
+				next.add(id);
+			}
+			return next;
+		});
+	};
+
+	const handleSelectShelfItem = (id: string, isShift: boolean = false) => {
+		if (isShift && lastSelectedShelfIdRef.current) {
+			const lastIdx = shelfItems.findIndex((i) => i.id === lastSelectedShelfIdRef.current);
+			const curIdx = shelfItems.findIndex((i) => i.id === id);
+			if (lastIdx !== -1 && curIdx !== -1) {
+				const start = Math.min(lastIdx, curIdx);
+				const end = Math.max(lastIdx, curIdx);
+				const rangeIds = shelfItems.slice(start, end + 1).map((i) => i.id);
+				setSelectedShelfIds((prev) => {
+					const next = new Set(prev);
+					for (const rId of rangeIds) next.add(rId);
+					return next;
+				});
+				lastSelectedShelfIdRef.current = id;
+				return;
+			}
+		}
+		lastSelectedShelfIdRef.current = id;
+		toggleSelectShelfItem(id);
+	};
+
+	const selectAllShelfItems = () => {
+		setSelectedShelfIds(new Set(shelfItems.map((i) => i.id)));
+	};
+
+	const clearShelfSelection = () => {
+		setSelectedShelfIds(new Set());
+	};
+
+	const removeSelectedShelfItems = () => {
+		if (selectedShelfIds.size === 0) return;
+		const next = shelfItems.filter((i) => !selectedShelfIds.has(i.id));
+		setShelfItems(next);
+		setSelectedShelfIds(new Set());
+		if (next.length === 0 && bloomMode === "shelf") {
+			clearShelfCollapse();
+			setBloomMode(isOpen ? openingPanel() : restingModeRef.current);
+		}
+	};
+
+	useEffect(() => {
+		if (shelfItems.length === 0) {
+			if (selectedShelfIds.size > 0) setSelectedShelfIds(new Set());
+			return;
+		}
+		setSelectedShelfIds((prev) => {
+			const currentIds = new Set(shelfItems.map((i) => i.id));
+			let hasStale = false;
+			for (const id of prev) {
+				if (!currentIds.has(id)) {
+					hasStale = true;
+					break;
+				}
+			}
+			if (!hasStale) return prev;
+			const next = new Set<string>();
+			for (const id of prev) {
+				if (currentIds.has(id)) next.add(id);
+			}
+			return next;
+		});
+	}, [shelfItems]);
+
 	// Drop file references whose files are gone (moved/deleted/drive unplugged)
 	// once at startup, so a persisted shelf does not accumulate dead entries.
 	// Text items are always kept.
@@ -1397,7 +1488,7 @@ function App() {
 		if (item.type !== "file" || !item.path) return;
 		// The remove button must keep receiving its own click; capturing the
 		// pointer on the tile would retarget it.
-		if ((e.target as HTMLElement).closest(".shelf-tile-remove")) return;
+		if ((e.target as HTMLElement).closest(".shelf-tile-remove, .caelestia-shelf-remove-btn, .caelestia-shelf-select-btn, .shelf-tile-select")) return;
 		e.stopPropagation();
 		e.currentTarget.setPointerCapture(e.pointerId);
 		shelfPointerRef.current = { id: item.id, x: e.clientX, y: e.clientY, dragging: false };
@@ -1416,8 +1507,21 @@ function App() {
 		clearShelfCollapse();
 		shelfSelfDragRef.current = true;
 		const dragStartedAt = Date.now();
-		startDrag({ item: [path], icon })
-			.catch((err) => console.error("[shelf] drag out failed:", path, err))
+
+		// Determine files to drag: if current item is selected, drag all selected file items
+		const isSelected = selectedShelfIds.has(item.id);
+		let pathsToDrag: string[] = [];
+		if (isSelected) {
+			pathsToDrag = shelfItems
+				.filter((i) => selectedShelfIds.has(i.id) && i.type === "file" && i.path)
+				.map((i) => i.path as string);
+		}
+		if (pathsToDrag.length === 0) {
+			pathsToDrag = [path];
+		}
+
+		startDrag({ item: pathsToDrag, icon })
+			.catch((err) => console.error("[shelf] drag out failed:", pathsToDrag, err))
 			.finally(() => {
 				shelfSelfDragRef.current = false;
 				// A drop recorded during this drag means it landed back on the
@@ -1440,6 +1544,15 @@ function App() {
 		// Only this tile's own drag suppresses the click; a stale flag from a
 		// previous tile's drag-out must not swallow it.
 		if (st && st.id === item.id && st.dragging) return;
+		if ((e.target as HTMLElement).closest(".shelf-tile-remove, .caelestia-shelf-remove-btn, .caelestia-shelf-select-btn, .shelf-tile-select")) return;
+		if (e.ctrlKey || e.metaKey || e.shiftKey) {
+			handleSelectShelfItem(item.id, e.shiftKey);
+			return;
+		}
+		if (selectedShelfIds.size > 0) {
+			handleSelectShelfItem(item.id, false);
+			return;
+		}
 		openShelfItem(item);
 	};
 
@@ -1560,6 +1673,12 @@ function App() {
 	const removeShelfItem = (id: string) => {
 		const next = shelfItems.filter((i) => i.id !== id);
 		setShelfItems(next);
+		setSelectedShelfIds((prev) => {
+			if (!prev.has(id)) return prev;
+			const copy = new Set(prev);
+			copy.delete(id);
+			return copy;
+		});
 		if (next.length === 0 && bloomMode === "shelf") {
 			// Nothing left to show: an open notch moves to the remembered panel,
 			// a closed one to its resting mode, instead of an empty shelf.
@@ -2781,9 +2900,17 @@ function App() {
 				onHoverChange={setIsNotchHovered}
 				shelfItems={shelfItems}
 				shelfThumbs={shelfThumbs}
+				selectedShelfIds={selectedShelfIds}
+				onSelectShelfItem={handleSelectShelfItem}
+				onSelectAllShelfItems={selectAllShelfItems}
+				onClearShelfSelection={clearShelfSelection}
+				onRemoveSelectedShelfItems={removeSelectedShelfItems}
 				onOpenShelfItem={openShelfItem}
 				onRemoveShelfItem={removeShelfItem}
-				onClearShelf={() => setShelfItems([])}
+				onClearShelf={() => {
+					setShelfItems([]);
+					setSelectedShelfIds(new Set());
+				}}
 				onPointerDownShelf={handleShelfPointerDown}
 				onPointerMoveShelf={handleShelfPointerMove}
 				isDragHovering={isDragHovering}
@@ -2796,6 +2923,11 @@ function App() {
 				shadowEnabled={notchShadowEnabled}
 				shadowIntensity={notchShadowIntensity}
 				shadowSpread={notchShadowSpread}
+				volume={displayVolume}
+				onVolumeChange={handleVolumeChange}
+				brightness={currentBrightness}
+				onBrightnessChange={handleBrightnessChange}
+				isHovered={isNotchHovered}
 			/>
 
 			<div
@@ -3909,7 +4041,7 @@ function App() {
 										>
 											{shelfNotice && <div className="shelf-notice">{shelfNotice}</div>}
 											{shelfItems.length === 0 ? (
-												<div className="shelf-empty">
+												<div className={`shelf-empty ${isDragHovering ? "drag-hover" : ""}`}>
 													<span>Drop files or selected text here</span>
 												</div>
 											) : (
@@ -3942,7 +4074,7 @@ function App() {
 																		damping: 38,
 																		mass: 0.7
 																	}}
-																	className={`shelf-tile ${item.type === "text" || (!thumb && preview?.text) ? "is-text" : ""}`}
+																	className={`shelf-tile ${item.type === "text" || (!thumb && preview?.text) ? "is-text" : ""} ${selectedShelfIds.has(item.id) ? "selected" : ""}`}
 																	title={
 																		item.type === "text" ? item.text?.slice(0, 1000) : item.path
 																	}
@@ -3993,9 +4125,10 @@ function App() {
 																			? `Text · ${item.text?.length ?? 0} chars`
 																			: item.name}
 																	</span>
-																	<button
+																	<button type="button"
 																		className="shelf-tile-remove"
 																		title="Remove from shelf"
+																		onPointerDown={(e) => e.stopPropagation()}
 																		onClick={(e) => {
 																			e.stopPropagation();
 																			removeShelfItem(item.id);

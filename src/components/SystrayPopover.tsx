@@ -56,9 +56,9 @@ export function SystrayPopover({ isOpen, onClose }: SystrayPopoverProps) {
 	}, [isOpen, fetchTrayApps]);
 
 	const handleLeftClick = async (trayId: string) => {
-		onClose();
 		try {
 			await invoke("activate_tray_icon", { trayId });
+			onClose();
 		} catch (e) {
 			console.error("Failed to activate tray icon:", e);
 		}
@@ -67,7 +67,6 @@ export function SystrayPopover({ isOpen, onClose }: SystrayPopoverProps) {
 	const handleRightClick = async (e: React.MouseEvent, trayId: string) => {
 		e.preventDefault();
 		e.stopPropagation();
-		onClose();
 		try {
 			await invoke("show_tray_context_menu", { trayId });
 		} catch (e) {

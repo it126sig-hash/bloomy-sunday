@@ -47,7 +47,14 @@ import { useHoverMorph } from "./components/morph/useHoverMorph";
 // Host processes (Edge/Chrome/Brave/ApplicationFrameHost) run every PWA/UWP
 // window, so their window title must be part of their identity — otherwise two
 // PWAs running under the same browser collapse into a single dock item.
-const HOST_PROCESSES = ["msedge.exe", "chrome.exe", "brave.exe", "applicationframehost.exe"];
+const HOST_PROCESSES = [
+	"msedge.exe",
+	"chrome.exe",
+	"brave.exe",
+	"applicationframehost.exe",
+	"chrome_proxy.exe",
+	"msedge_proxy.exe"
+];
 export function isBrowserHost(path: string) {
 	const p = path.toLowerCase();
 	return HOST_PROCESSES.some((host) => p.includes(host));
@@ -119,7 +126,14 @@ export function isSameApp(a: AppInfo, b: AppInfo): boolean {
 			/\.(exe|lnk)$/,
 			""
 		);
-		return stem.length >= 3 && idLower.includes(stem);
+		if (stem.length >= 3 && idLower.includes(stem)) return true;
+		if (
+			(idLower.startsWith("chrome.") || idLower.startsWith("msedge.") || idLower.startsWith("brave.")) &&
+			HOST_PROCESSES.some((h) => (fileSide.executable?.toLowerCase() || fileSide.path.toLowerCase()).includes(h.replace(".exe", "")))
+		) {
+			return true;
+		}
+		return false;
 	}
 	if (appIdentity(a.path) === appIdentity(b.path)) return true;
 	const normExe = (s: string) => (s.endsWith(".exe") ? s : `${s}.exe`);
@@ -178,11 +192,31 @@ const POPOVER_MORPH_EXIT = {
 };
 
 function DockEarTop() {
-	return <span className="dock-morph-ear dock-morph-ear--top" aria-hidden="true" />;
+	return (
+		<motion.span
+			className="dock-morph-ear dock-morph-ear--top"
+			initial={{ opacity: 0, scale: 0 }}
+			animate={{ opacity: 1, scale: 1 }}
+			exit={{ opacity: 0, scale: 0, transition: POPOVER_MORPH_EXIT }}
+			transition={POPOVER_MORPH_TRANSITION}
+			style={{ originX: 0, originY: 1 }}
+			aria-hidden="true"
+		/>
+	);
 }
 
 function DockEarBottom() {
-	return <span className="dock-morph-ear dock-morph-ear--bottom" aria-hidden="true" />;
+	return (
+		<motion.span
+			className="dock-morph-ear dock-morph-ear--bottom"
+			initial={{ opacity: 0, scale: 0 }}
+			animate={{ opacity: 1, scale: 1 }}
+			exit={{ opacity: 0, scale: 0, transition: POPOVER_MORPH_EXIT }}
+			transition={POPOVER_MORPH_TRANSITION}
+			style={{ originX: 0, originY: 0 }}
+			aria-hidden="true"
+		/>
+	);
 }
 
 const Dock = memo(function Dock() {
@@ -308,6 +342,10 @@ const Dock = memo(function Dock() {
 	});
 	const [dndActive, setDndActive] = useState(false);
 	const trayPopoverRef = useRef<HTMLDivElement>(null);
+	const trayContentRef = useRef<HTMLDivElement>(null);
+	const prevTrayHeightRef = useRef<number | null>(null);
+	const trayAnimRef = useRef<Animation | null>(null);
+	const isTrayMenuOpenRef = useRef(false);
 	const appsScrollRef = useRef<HTMLDivElement>(null);
 	const [canScrollUp, setCanScrollUp] = useState(false);
 	const [canScrollDown, setCanScrollDown] = useState(false);
@@ -445,12 +483,72 @@ const Dock = memo(function Dock() {
 			}
 			setActivePopout(null);
 		};
-		const handleBlur = () => setActivePopout(null);
+		const handleBlur = () => {
+			if (isTrayMenuOpenRef.current) return;
+			setActivePopout(null);
+		};
 		document.addEventListener("pointerdown", handlePointerDown, true);
 		window.addEventListener("blur", handleBlur);
 		return () => {
 			document.removeEventListener("pointerdown", handlePointerDown, true);
 			window.removeEventListener("blur", handleBlur);
+		};
+	}, [activePopout]);
+
+	// Smooth morph animation for systray popover when active content or size changes
+	useLayoutEffect(() => {
+		if (!activePopout) {
+			trayAnimRef.current?.cancel();
+			trayAnimRef.current = null;
+			prevTrayHeightRef.current = null;
+			dockRef.current?.style.removeProperty("--c-sidebar-border-bottom");
+			return;
+		}
+
+		const popover = trayPopoverRef.current;
+		const content = trayContentRef.current;
+		if (!popover || !content) return;
+
+		const updateHeight = () => {
+			const borders = popover.offsetHeight - popover.clientHeight;
+			const natural = content.offsetHeight + borders;
+			if (natural <= 0) return;
+
+			const earSize = 20;
+			const borderBottom = 16 + natural + earSize;
+			dockRef.current?.style.setProperty("--c-sidebar-border-bottom", `${borderBottom}px`);
+
+			const prev = prevTrayHeightRef.current;
+			if (prev !== null && Math.abs(natural - prev) > 2) {
+				trayAnimRef.current?.cancel();
+				const currentH = popover.getBoundingClientRect().height || prev;
+				popover.style.height = `${natural}px`;
+				trayAnimRef.current = popover.animate(
+					[{ height: `${currentH}px` }, { height: `${natural}px` }],
+					{
+						duration: 400,
+						easing: "cubic-bezier(0.32, 0.72, 0, 1)"
+					}
+				);
+				trayAnimRef.current.onfinish = () => {
+					trayAnimRef.current = null;
+				};
+			} else if (prev === null) {
+				popover.style.height = `${natural}px`;
+			}
+			prevTrayHeightRef.current = natural;
+		};
+
+		updateHeight();
+
+		const ro = new ResizeObserver(() => {
+			updateHeight();
+		});
+		ro.observe(content);
+
+		return () => {
+			ro.disconnect();
+			dockRef.current?.style.removeProperty("--c-sidebar-border-bottom");
 		};
 	}, [activePopout]);
 
@@ -524,8 +622,8 @@ const Dock = memo(function Dock() {
 	const scheduleHideAppPopover = () => {
 		if (appHoverTimerRef.current) clearTimeout(appHoverTimerRef.current);
 		appHoverMorph.scheduleHide();
-		invoke("unpeek_window").catch(() => {});
-		if (!isPreviewHoveredRef.current) {
+		invoke("unpeek_window", { source: "dock" }).catch(() => {});
+		if (!isPreviewHoveredRef.current && !appHoverMorph.open) {
 			setHoveredApp(null);
 			setPressedApp(null);
 		}
@@ -533,7 +631,10 @@ const Dock = memo(function Dock() {
 
 	useEffect(() => {
 		if (!appHoverMorph.open) {
-			invoke("unpeek_window").catch(() => {});
+			invoke("unpeek_window", { source: "dock" }).catch(() => {});
+			if (!hoveredAppRef.current && !isPreviewHoveredRef.current) {
+				setPreviewData(null);
+			}
 		}
 	}, [appHoverMorph.open]);
 
@@ -627,17 +728,17 @@ const Dock = memo(function Dock() {
 
 				let extraWidth = 0;
 				if (hasPopout || hasPreview) {
-					extraWidth = 850;
+					extraWidth = 360;
 				} else if (hasMenu) {
-					extraWidth = 350;
+					extraWidth = 240;
 				}
 
 				invoke("update_dock_rect", {
 					rect: {
 						x: Math.round(rect.x),
-						y: Math.max(0, Math.round(rect.y) - (hasPreview || hasPopout || hasMenu ? 300 : 0)),
+						y: Math.round(rect.y),
 						width: Math.round(rect.width) + extraWidth,
-						height: Math.round(rect.height) + (hasPreview || hasPopout || hasMenu ? 600 : 0)
+						height: Math.round(rect.height)
 					}
 				}).catch(() => {});
 			}
@@ -1262,9 +1363,20 @@ const Dock = memo(function Dock() {
 			// 3. Try fallback match by executable name if defined
 			if (p.executable) {
 				const targetExe = p.executable.toLowerCase();
-				const found = activeApps.find(
-					(a) => !isIdentifier(a.path) && a.executable?.toLowerCase() === targetExe
+				const isHost = HOST_PROCESSES.some(
+					(host) => targetExe.includes(host) || p.path.toLowerCase().includes(host)
 				);
+				const found = activeApps.find((a) => {
+					if (isIdentifier(a.path)) return false;
+					if (a.executable?.toLowerCase() !== targetExe) return false;
+					if (isHost) {
+						// For browser hosts, names must match so PWAs don't get lumped with the browser
+						const aName = a.name.toLowerCase().trim();
+						const pName = p.name.toLowerCase().trim();
+						return aName === pName || aName.includes(pName) || pName.includes(aName);
+					}
+					return true;
+				});
 				if (found) {
 					matchedRunningKeys.add(appIdentity(found.path, found.executable, found.name));
 					return found;
@@ -1274,17 +1386,26 @@ const Dock = memo(function Dock() {
 			// 4. Try fallback match by path's file name (e.g., if path is "msedge" and running app's executable is "msedge.exe")
 			const pinFilename = p.path.split("/").pop()?.split("\\").pop()?.toLowerCase() || "";
 			if (pinFilename) {
+				const isHost = HOST_PROCESSES.some(
+					(host) => pinFilename.includes(host) || p.path.toLowerCase().includes(host)
+				);
 				const found = activeApps.find((a) => {
 					if (isIdentifier(a.path)) return false;
 					const runExe =
 						a.executable?.toLowerCase() ||
 						a.path.split("/").pop()?.split("\\").pop()?.toLowerCase() ||
 						"";
-					return (
+					const matchesExe =
 						runExe === pinFilename ||
 						runExe === `${pinFilename}.exe` ||
-						`${runExe}.exe` === pinFilename
-					);
+						`${runExe}.exe` === pinFilename;
+					if (!matchesExe) return false;
+					if (isHost) {
+						const aName = a.name.toLowerCase().trim();
+						const pName = p.name.toLowerCase().trim();
+						return aName === pName || aName.includes(pName) || pName.includes(aName);
+					}
+					return true;
 				});
 				if (found) {
 					matchedRunningKeys.add(appIdentity(found.path, found.executable, found.name));
@@ -1432,12 +1553,18 @@ const Dock = memo(function Dock() {
 
 	useEffect(() => {
 		if (previewTimerRef.current) clearTimeout(previewTimerRef.current);
-		isPreviewHoveredRef.current = false;
 		hoveredAppRef.current = hoveredApp;
 
 		if (!hoveredApp) {
-			const timer = setTimeout(() => setPreviewData(null), 100);
-			return () => clearTimeout(timer);
+			if (!appHoverMorph.open && !isPreviewHoveredRef.current) {
+				const timer = setTimeout(() => {
+					if (!hoveredAppRef.current && !appHoverMorph.open && !isPreviewHoveredRef.current) {
+						setPreviewData(null);
+					}
+				}, 150);
+				return () => clearTimeout(timer);
+			}
+			return;
 		}
 
 		if (hoveredApp && !isDragging) {
@@ -1556,7 +1683,7 @@ const Dock = memo(function Dock() {
 		>
 			<motion.aside
 				ref={dockRef}
-				className="caelestia-sidebar"
+				className={`caelestia-sidebar ${activePopout ? "has-tray-popout" : ""}`}
 				style={{
 					"--c-corner-size": `${cornersEnabled ? cornerSize : 0}px`,
 					boxShadow: dockShadowEnabled
@@ -1682,7 +1809,7 @@ const Dock = memo(function Dock() {
 											onMouseEnter={(e) => handleAppMouseEnter(app, e)}
 											onMouseLeave={() => {
 												scheduleHideAppPopover();
-												if (!isPreviewHoveredRef.current) {
+												if (!isPreviewHoveredRef.current && !appHoverMorph.open) {
 													setHoveredApp(null);
 													setPressedApp(null);
 												}
@@ -1873,7 +2000,7 @@ const Dock = memo(function Dock() {
 									onMouseEnter={(e) => handleAppMouseEnter(app, e)}
 									onMouseLeave={() => {
 										scheduleHideAppPopover();
-										if (!isPreviewHoveredRef.current) {
+										if (!isPreviewHoveredRef.current && !appHoverMorph.open) {
 											setHoveredApp(null);
 											setPressedApp(null);
 										}
@@ -2204,13 +2331,15 @@ const Dock = memo(function Dock() {
 						<DockEarTop />
 						<DockEarBottom />
 
-						<motion.div
-							className="popover-morph-content"
-							initial={{ opacity: 0 }}
-							animate={{ opacity: 1 }}
-							exit={{ opacity: 0, transition: { duration: 0.08 } }}
-							transition={{ duration: 0.18, delay: 0.26 }}
-						>
+						<div className="popover-morph-clip">
+							<motion.div
+								ref={trayContentRef}
+								className="popover-morph-content"
+								initial={{ opacity: 0 }}
+								animate={{ opacity: 1 }}
+								exit={{ opacity: 0, transition: { duration: 0.08 } }}
+								transition={{ duration: 0.18, delay: 0.26 }}
+							>
 							{/* Popover Mini Switcher Header */}
 							<div className="popover-mini-header">
 							<div className="popover-subtabs">
@@ -2286,8 +2415,8 @@ const Dock = memo(function Dock() {
 									key={activePopout}
 									initial={{ opacity: 0, y: 6, filter: "blur(3px)" }}
 									animate={{ opacity: 1, y: 0, filter: "blur(0px)" }}
-									exit={{ opacity: 0, y: -6, filter: "blur(3px)" }}
-									transition={{ duration: 0.28, ease: [0.16, 1, 0.3, 1] }}
+									exit={{ opacity: 0, y: -4, filter: "blur(2px)", transition: { duration: 0.1, ease: "easeOut" } }}
+									transition={{ duration: 0.22, ease: [0.16, 1, 0.3, 1] }}
 								>
 									{activePopout === "bluetooth" && (
 										<BluetoothPanel
@@ -2374,12 +2503,18 @@ const Dock = memo(function Dock() {
 										</div>
 									)}
 									{activePopout === "systray" && (
-										<DockSystrayView onClose={() => setActivePopout(null)} />
+										<DockSystrayView
+											onClose={() => setActivePopout(null)}
+											onContextMenuOpen={(open) => {
+												isTrayMenuOpenRef.current = open;
+											}}
+										/>
 									)}
 								</motion.div>
 							</AnimatePresence>
 						</div>
-						</motion.div>
+							</motion.div>
+						</div>
 					</motion.div>
 				)}
 			</AnimatePresence>
@@ -2551,7 +2686,16 @@ const Dock = memo(function Dock() {
 				);
 
 				return (
-					<AppHoverPopover morph={appHoverMorph} header={popoverHeader}>
+					<AppHoverPopover
+						morph={appHoverMorph}
+						header={popoverHeader}
+						onMouseEnter={() => {
+							isPreviewHoveredRef.current = true;
+						}}
+						onMouseLeave={() => {
+							isPreviewHoveredRef.current = false;
+						}}
+					>
 						<div className="app-hover-tiles-col">
 												{count === 0 ? (
 													<div
@@ -2570,16 +2714,16 @@ const Dock = memo(function Dock() {
 																key={h}
 																className="thumb-tile-vertical"
 																onClick={async () => {
-																	await invoke("unpeek_window").catch(() => {});
+																	await invoke("unpeek_window", { source: "dock" }).catch(() => {});
 																	await invoke("focus_window", { hwnd: h });
 																	setActiveAppName(displayTitle || liveApp.name);
 																	appHoverMorph.setOpen(false);
 																}}
 																onMouseEnter={async () => {
-																	await invoke("peek_window", { hwnd: h }).catch(() => {});
+																	await invoke("peek_window", { hwnd: h, source: "dock" }).catch(() => {});
 																}}
 																onMouseLeave={async () => {
-																	await invoke("unpeek_window").catch(() => {});
+																	await invoke("unpeek_window", { source: "dock" }).catch(() => {});
 																}}
 															>
 																{/* Window Mini Titlebar */}
@@ -2601,7 +2745,7 @@ const Dock = memo(function Dock() {
 																		className="thumb-close-btn"
 																		onClick={async (e) => {
 																			e.stopPropagation();
-																			await invoke("unpeek_window").catch(() => {});
+																			await invoke("unpeek_window", { source: "dock" }).catch(() => {});
 																			handleClosePreview(e, h);
 																		}}
 																		title="Close Window"
@@ -2899,7 +3043,7 @@ const Dock = memo(function Dock() {
 											const app = contextMenu.app;
 											const hwnds =
 												app?.all_hwnds?.map(([hwnd]) => hwnd) ?? (app?.hwnd ? [app.hwnd] : []);
-											await Promise.all(hwnds.map((hwnd) => invoke("close_window", { hwnd })));
+											await Promise.all(hwnds.map((hwnd) => invoke("force_close_window", { hwnd })));
 											closeMenu();
 										}}
 									>
