@@ -47,6 +47,8 @@ const startIconTileStyle = (active: boolean): CSSProperties => ({
 interface DockTabProps {
 	dockEnabled: boolean;
 	toggleDock: () => void;
+	dockPosition: string;
+	setDockPositionValue: (position: string) => void;
 	dockMode: string;
 	setDockModeValue: (mode: string) => void;
 	dockEdgeDelay: number;
@@ -59,6 +61,8 @@ interface DockTabProps {
 	toggleDockWinNumber: () => void;
 	alttabEnabled: boolean;
 	toggleAlttab: () => void;
+	alttabPosition: string;
+	setAlttabPositionValue: (position: string) => void;
 	alttabConfirmOnRelease: boolean;
 	toggleAlttabConfirmOnRelease: () => void;
 	alttabEdgeTrigger: boolean;
@@ -81,6 +85,8 @@ interface DockTabProps {
 export function DockTab({
 	dockEnabled,
 	toggleDock,
+	dockPosition,
+	setDockPositionValue,
 	dockMode,
 	setDockModeValue,
 	dockEdgeDelay,
@@ -93,6 +99,8 @@ export function DockTab({
 	toggleDockWinNumber,
 	alttabEnabled,
 	toggleAlttab,
+	alttabPosition,
+	setAlttabPositionValue,
 	alttabConfirmOnRelease,
 	toggleAlttabConfirmOnRelease,
 	alttabEdgeTrigger,
@@ -151,14 +159,27 @@ export function DockTab({
 							</select>
 						</SettingRow>
 
+						<SettingRow icon={Monitor} label="Position" desc="Choose which screen edge the dock follows">
+							<select
+								className="settings-select"
+								value={dockPosition}
+								onChange={(e) => setDockPositionValue(e.target.value)}
+							>
+								<option value="left">Left</option>
+								<option value="right">Right</option>
+								<option value="top">Top</option>
+								<option value="bottom">Bottom</option>
+							</select>
+						</SettingRow>
+
 						{dockMode !== "fixed" && (
 							<SettingRow
 								icon={Timer}
 								label="Peek Delay"
 								desc={
 									dockEdgeDelay === 0
-										? "Reveal instantly on bottom-edge contact"
-										: `Rest on the bottom edge for ${dockEdgeDelay}ms to reveal`
+										? `Reveal instantly on ${dockPosition}-edge contact`
+										: `Rest on the ${dockPosition} edge for ${dockEdgeDelay}ms to reveal`
 								}
 							>
 								<input
@@ -229,10 +250,26 @@ export function DockTab({
 
 						{alttabEnabled && (
 							<>
+				<SettingRow
+					icon={Keyboard}
+					label="Position"
+					desc="Choose which side the Alt+Tab drawer appears on"
+					divider={true}
+				>
+					<select
+						className="settings-select"
+						value={alttabPosition}
+						onChange={(e) => setAlttabPositionValue(e.target.value)}
+					>
+						<option value="left">Left</option>
+						<option value="right">Right</option>
+					</select>
+				</SettingRow>
+
 								<SettingRow
 									icon={MousePointer}
 									label="Screen Edge Trigger"
-									desc="Reveal Alt+Tab when cursor touches the right edge of the screen"
+					desc={`Reveal Alt+Tab when cursor touches the ${alttabPosition} edge of the screen`}
 									divider={true}
 								>
 									<label className="toggle-switch">

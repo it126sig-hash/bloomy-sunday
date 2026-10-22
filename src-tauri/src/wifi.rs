@@ -49,6 +49,8 @@ pub struct WifiNetworkList {
     /// Windows refused to list networks because location access is off for
     /// desktop apps (required for Wi-Fi scans since Windows 11 24H2).
     pub location_denied: bool,
+    pub local_ip: Option<String>,
+    pub vpn_name: Option<String>,
 }
 
 /// One visible network as the connect path needs it.
@@ -457,19 +459,171 @@ pub fn connected_ssid() -> Option<String> {
     }
 }
 
+/// Queries active network adapters using GetAdaptersAddresses to discover
+/// the local Wi-Fi IPv4 address and any active VPN connection (such as Cloudflare 1.1.1.1 / WARP).
+pub fn get_network_details() -> (Option<String>, Option<String>) {
+    use windows::Win32::NetworkManagement::IpHelper::{
+        GetAdaptersAddresses, GAA_FLAG_SKIP_ANYCAST, GAA_FLAG_SKIP_DNS_SERVER,
+        GAA_FLAG_SKIP_MULTICAST, IP_ADAPTER_ADDRESSES_LH,
+    };
+    use windows::Win32::Networking::WinSock::{AF_INET, SOCKADDR_IN};
+
+    let flags = GAA_FLAG_SKIP_ANYCAST | GAA_FLAG_SKIP_MULTICAST | GAA_FLAG_SKIP_DNS_SERVER;
+    let mut buf_len = 15000u32;
+    let mut buf: Vec<u8> = vec![0u8; buf_len as usize];
+
+    let mut rc = unsafe {
+        GetAdaptersAddresses(
+            AF_INET.0 as u32,
+            flags,
+            None,
+            Some(buf.as_mut_ptr() as *mut IP_ADAPTER_ADDRESSES_LH),
+            &mut buf_len,
+        )
+    };
+
+    if rc == 111 {
+        // ERROR_BUFFER_OVERFLOW
+        buf.resize(buf_len as usize, 0);
+        rc = unsafe {
+            GetAdaptersAddresses(
+                AF_INET.0 as u32,
+                flags,
+                None,
+                Some(buf.as_mut_ptr() as *mut IP_ADAPTER_ADDRESSES_LH),
+                &mut buf_len,
+            )
+        };
+    }
+
+    if rc != 0 {
+        return (None, None);
+    }
+
+    let mut wifi_ip: Option<String> = None;
+    let mut fallback_ip: Option<String> = None;
+    let mut vpn_name: Option<String> = None;
+
+    let mut curr = buf.as_ptr() as *const IP_ADAPTER_ADDRESSES_LH;
+    while !curr.is_null() {
+        let adapter = unsafe { &*curr };
+        let name = unsafe { adapter.FriendlyName.to_string().unwrap_or_default() };
+        let desc = unsafe { adapter.Description.to_string().unwrap_or_default() };
+        let if_type = adapter.IfType;
+        let status = adapter.OperStatus.0; // 1 = IfOperStatusUp
+
+        if status == 1 {
+            let mut ip_str = None;
+            let mut uaddr = adapter.FirstUnicastAddress;
+            while !uaddr.is_null() {
+                let ua = unsafe { &*uaddr };
+                let sa = ua.Address.lpSockaddr;
+                if !sa.is_null() {
+                    let sa_family = unsafe { (*sa).sa_family };
+                    if sa_family == AF_INET {
+                        let sin = sa as *const SOCKADDR_IN;
+                        let in_addr = unsafe { (*sin).sin_addr.S_un.S_addr };
+                        let b = in_addr.to_ne_bytes();
+                        let ip = format!("{}.{}.{}.{}", b[0], b[1], b[2], b[3]);
+                        if !ip.starts_with("169.254.") && !ip.starts_with("127.") {
+                            ip_str = Some(ip);
+                            break;
+                        }
+                    }
+                }
+                uaddr = ua.Next;
+            }
+
+            let name_lower = name.to_lowercase();
+            let desc_lower = desc.to_lowercase();
+
+            // Check if this is a VPN adapter
+            let is_vpn = name_lower.contains("cloudflare")
+                || desc_lower.contains("cloudflare")
+                || name_lower.contains("warp")
+                || desc_lower.contains("warp")
+                || name_lower.contains("wireguard")
+                || desc_lower.contains("wireguard")
+                || name_lower.contains("tailscale")
+                || desc_lower.contains("tailscale")
+                || name_lower.contains("zerotier")
+                || desc_lower.contains("zerotier")
+                || name_lower.contains("proton")
+                || desc_lower.contains("proton")
+                || name_lower.contains("nordvpn")
+                || desc_lower.contains("nordvpn")
+                || name_lower.contains("openvpn")
+                || desc_lower.contains("openvpn")
+                || name_lower.contains("wintun")
+                || desc_lower.contains("wintun")
+                || name_lower.contains("tap-")
+                || desc_lower.contains("tap-")
+                || name_lower.contains("vpn")
+                || desc_lower.contains("vpn")
+                || if_type == 23 // IF_TYPE_PPP
+                || if_type == 131; // IF_TYPE_TUNNEL
+
+            if is_vpn && vpn_name.is_none() {
+                if name_lower.contains("cloudflare")
+                    || desc_lower.contains("cloudflare")
+                    || name_lower.contains("warp")
+                    || desc_lower.contains("warp")
+                {
+                    vpn_name = Some("Cloudflare 1.1.1.1 (WARP)".to_string());
+                } else if name_lower.contains("wireguard") || desc_lower.contains("wireguard") {
+                    vpn_name = Some("WireGuard".to_string());
+                } else if name_lower.contains("tailscale") || desc_lower.contains("tailscale") {
+                    vpn_name = Some("Tailscale".to_string());
+                } else if name_lower.contains("proton") || desc_lower.contains("proton") {
+                    vpn_name = Some("Proton VPN".to_string());
+                } else if name_lower.contains("nordvpn") || desc_lower.contains("nordvpn") {
+                    vpn_name = Some("NordVPN".to_string());
+                } else {
+                    vpn_name = Some(name.clone());
+                }
+            }
+
+            // Check if this is Wi-Fi (71 = IF_TYPE_IEEE80211)
+            if if_type == 71
+                && !name_lower.contains("direct")
+                && !desc_lower.contains("direct")
+                && !name_lower.contains("virtual")
+                && !desc_lower.contains("virtual")
+            {
+                if let Some(ip) = ip_str {
+                    wifi_ip = Some(ip);
+                }
+            } else if !is_vpn && fallback_ip.is_none() && if_type != 24 {
+                if let Some(ip) = ip_str {
+                    fallback_ip = Some(ip);
+                }
+            }
+        }
+
+        curr = adapter.Next;
+    }
+
+    (wifi_ip.or(fallback_ip), vpn_name)
+}
+
 // ── Commands ─────────────────────────────────────────────────────────────────
 
 fn list_sync() -> Result<WifiNetworkList, String> {
     let client = Client::open()?;
     let iface = client.interface()?;
+    let (local_ip, vpn_name) = get_network_details();
     Ok(match visible_networks(&client, &iface)? {
         Some(networks) => WifiNetworkList {
             networks: networks.into_iter().map(|(n, _)| n).collect(),
             location_denied: false,
+            local_ip,
+            vpn_name,
         },
         None => WifiNetworkList {
             networks: Vec::new(),
             location_denied: true,
+            local_ip,
+            vpn_name,
         },
     })
 }

@@ -25,6 +25,8 @@ interface WifiNetwork {
 interface WifiNetworkList {
 	networks: WifiNetwork[];
 	location_denied: boolean;
+	local_ip?: string;
+	vpn_name?: string;
 }
 
 // Personal networks take a typed password; anything else that isn't open
@@ -173,7 +175,16 @@ export function WifiPanel({ enabled, onToggle, onBack, onPinChange }: WifiPanelP
 
 	const statusText = (n: WifiNetwork) => {
 		if (busy === n.ssid) return "Connecting…";
-		if (n.connected) return "Connected";
+		if (n.connected) {
+			let text = "Connected";
+			if (list?.local_ip) {
+				text += ` • ${list.local_ip}`;
+			}
+			if (list?.vpn_name) {
+				text += ` • ${list.vpn_name}`;
+			}
+			return text;
+		}
 		if (n.saved) return "Saved";
 		return n.security === "open" ? "Open" : "Secured";
 	};
@@ -196,6 +207,22 @@ export function WifiPanel({ enabled, onToggle, onBack, onPinChange }: WifiPanelP
 
 		return (
 			<div className="qp-row-actions">
+				{n.connected && (
+					<div className="qp-info-block">
+						{list?.local_ip && (
+							<div className="qp-info-line">
+								<span className="qp-info-label">Local IP:</span>
+								<span>{list.local_ip}</span>
+							</div>
+						)}
+						{list?.vpn_name && (
+							<div className="qp-info-line">
+								<span className="qp-info-label">VPN:</span>
+								<span className="qp-vpn-pill">{list.vpn_name}</span>
+							</div>
+						)}
+					</div>
+				)}
 				{needsPassword && !n.connected && (
 					<input
 						className="qp-input"

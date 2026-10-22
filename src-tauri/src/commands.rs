@@ -188,93 +188,7 @@ pub async fn init_dock(app: AppHandle, mode: String) {
             // register_dock_appbar calls show() internally too, and handles retries
             register_dock_appbar(dock_win.clone());
         } else {
-            // Auto-hide mode: position at left of screen.
-            // Retry until primary_monitor() is available (can fail on autostart before shell).
-            let dock_clone = dock_win.clone();
-            tauri::async_runtime::spawn(async move {
-                for attempt in 0..20 {
-                    if !dock_enabled() {
-                        return;
-                    }
-                    // Wait for monitor and window dimensions to be available.
-                    // Never use a hardcoded fallback — wrong values produce off-screen placement.
-                    // Extract HWND as isize before any await (raw pointer is not Send).
-                    let hwnd_val = dock_clone.hwnd().map(|h| h.0 as isize).unwrap_or(0);
-                    let pw = dock_clone
-                        .outer_size()
-                        .map(|s| s.width as i32)
-                        .unwrap_or(0);
-                    let monitor_info = dock_clone.primary_monitor().ok().flatten().map(|m| {
-                        let s = m.size();
-                        let p = m.position();
-                        (
-                            tauri::PhysicalSize::new(s.width, s.height),
-                            tauri::PhysicalPosition::new(p.x, p.y),
-                        )
-                    });
-
-                    if hwnd_val != 0 {
-                        if let Some((m_size, m_pos)) = monitor_info {
-                            if pw <= 10 {
-                                // outer_size() not ready yet — retry next tick
-                                if attempt < 19 {
-                                    tokio::time::sleep(tokio::time::Duration::from_millis(200))
-                                        .await;
-                                }
-                                continue;
-                            }
-                            let final_x = m_pos.x;
-                            let final_y = m_pos.y;
-                            let final_h = m_size.height as i32;
-                            let positioned = unsafe {
-                                use windows::Win32::Foundation::HWND;
-                                use windows::Win32::UI::WindowsAndMessaging::{
-                                    GetWindowRect, SetWindowPos, SWP_FRAMECHANGED, SWP_NOACTIVATE,
-                                    SWP_NOZORDER,
-                                };
-                                let hwnd = HWND(hwnd_val as *mut _);
-                                let moved = SetWindowPos(
-                                    hwnd,
-                                    None,
-                                    final_x,
-                                    final_y,
-                                    pw,
-                                    final_h,
-                                    SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED,
-                                )
-                                .is_ok();
-                                let mut rect = windows::Win32::Foundation::RECT::default();
-                                moved
-                                    && GetWindowRect(hwnd, &mut rect).is_ok()
-                                    && rect.left == final_x
-                                    && rect.top == final_y
-                                    && rect.right - rect.left == pw
-                                    && rect.bottom - rect.top == final_h
-                            };
-                            if !positioned {
-                                tokio::time::sleep(tokio::time::Duration::from_millis(200)).await;
-                                continue;
-                            }
-                            // Re-assert topmost after repositioning
-                            if let Ok(hwnd) = dock_clone.hwnd() {
-                                re_assert_topmost(hwnd);
-                            }
-                            // Ensure visible after positioning
-                            if dock_enabled()
-                                && dock_clone.show().is_ok()
-                                && dock_clone.is_visible().unwrap_or(false)
-                                && set_taskbar_visibility(false, false)
-                            {
-                                NATIVE_TASKBAR_HIDDEN.store(true, Ordering::Relaxed);
-                            }
-                            break;
-                        }
-                    }
-                    if attempt < 19 {
-                        tokio::time::sleep(tokio::time::Duration::from_millis(200)).await;
-                    }
-                }
-            });
+            crate::services::reposition_autohide_dock(&app, dock_win.clone());
         }
 
         // Fixed mode completes the taskbar handoff in register_dock_appbar_inner;
@@ -3381,14 +3295,17 @@ fn re_register_appbars(app: &AppHandle, settings: &HashMap<String, serde_json::V
     // Reconcile the notch from the live mode: a scale change alters the
     // reserved strip height, and peek/smart must never hold a reservation.
     crate::services::reconcile_main_appbar(app);
-    if let Some(dock_win) = app.get_webview_window("dock") {
-        let is_fixed = settings
-            .get("bloom-dock-mode")
-            .map(|v| v.as_str() == Some("fixed"))
-            .unwrap_or(false);
-        if is_fixed {
-            crate::services::register_dock_appbar(dock_win);
+    if settings.contains_key("bloom-dock-mode") || crate::utils::dock_enabled() {
+        if let Some(dock_win) = app.get_webview_window("dock") {
+            crate::services::reposition_dock(app, dock_win);
         }
+    }
+}
+
+fn apply_window_positions(app: &AppHandle) {
+    crate::services::reconcile_main_appbar(app);
+    if let Some(dock_win) = app.get_webview_window("dock") {
+        crate::services::reposition_dock(app, dock_win);
     }
 }
 
@@ -3412,6 +3329,8 @@ pub fn save_setting(app: AppHandle, key: String, value: serde_json::Value) -> Re
 
     if key == "bloom-scale" {
         re_register_appbars(&app, &settings);
+    } else if matches!(key.as_str(), "bloom-dock-position" | "bloom-notch-position") {
+        apply_window_positions(&app);
     }
     Ok(())
 }
@@ -3523,6 +3442,7 @@ fn set_radio_state_sync(
             windows::Win32::System::Com::COINIT_MULTITHREADED,
         );
     }
+    let _ = Radio::RequestAccessAsync().and_then(|op| op.join());
     let radios = Radio::GetRadiosAsync()
         .and_then(|op| op.join())
         .map_err(|e| e.to_string())?;
@@ -3534,8 +3454,15 @@ fn set_radio_state_sync(
                 } else {
                     RadioState::Off
                 };
-                let _ = radio.SetStateAsync(target).and_then(|op| op.join());
-                return Ok(());
+                let status = radio
+                    .SetStateAsync(target)
+                    .and_then(|op| op.join())
+                    .map_err(|e| e.to_string())?;
+                if status == windows::Devices::Radios::RadioAccessStatus::Allowed {
+                    return Ok(());
+                } else {
+                    return Err(format!("Radio state change status: {:?}", status));
+                }
             }
         }
     }
@@ -3608,10 +3535,17 @@ pub async fn get_wifi_status() -> Result<WifiStatus, String> {
         } else {
             None
         };
+        let (ip, vpn) = if ssid.is_some() {
+            crate::wifi::get_network_details()
+        } else {
+            (None, None)
+        };
         Ok(WifiStatus {
             enabled,
             connected: ssid.is_some(),
             ssid,
+            ip,
+            vpn,
         })
     })
     .await
@@ -3625,6 +3559,14 @@ pub async fn set_wifi_state(enabled: bool) -> Result<(), String> {
     })
     .await
     .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+pub async fn wifi_toggle() -> Result<bool, String> {
+    let current = get_wifi_status().await?;
+    let next = !current.enabled;
+    set_wifi_state(next).await?;
+    Ok(next)
 }
 
 #[tauri::command]
@@ -3643,6 +3585,14 @@ pub async fn set_bluetooth_state(enabled: bool) -> Result<(), String> {
     })
     .await
     .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+pub async fn bluetooth_toggle() -> Result<bool, String> {
+    let current = get_bluetooth_state().await?;
+    let next = !current;
+    set_bluetooth_state(next).await?;
+    Ok(next)
 }
 
 // Settings openers — use ShellExecuteA directly instead of spawning powershell
@@ -4090,6 +4040,8 @@ fn apply_imported_settings(app: &AppHandle, settings: &str) -> Result<(), String
 
     if imported.get("bloom-scale").is_some() {
         re_register_appbars(app, &imported);
+    } else {
+        apply_window_positions(app);
     }
 
     Ok(())
@@ -4135,6 +4087,7 @@ pub fn reset_settings(app: AppHandle) -> Result<(), String> {
             serde_json::json!({ "key": key, "value": null }),
         );
     }
+    apply_window_positions(&app);
     Ok(())
 }
 
@@ -4247,6 +4200,11 @@ pub fn setup_settings_watcher(app: AppHandle) {
                         })
                 };
                 if let Some((changed, removed)) = changes {
+                    let position_changed = changed.iter().any(|(key, _)| {
+                        matches!(key.as_str(), "bloom-dock-position" | "bloom-notch-position")
+                    }) || removed.iter().any(|key| {
+                        matches!(key.as_str(), "bloom-dock-position" | "bloom-notch-position")
+                    });
                     // Both file and cache locks are released before emitting.
                     for (key, value) in &changed {
                         let _ = app.emit(
@@ -4259,6 +4217,9 @@ pub fn setup_settings_watcher(app: AppHandle) {
                             "settings-external-changed",
                             serde_json::json!({ "key": key, "value": null }),
                         );
+                    }
+                    if position_changed {
+                        apply_window_positions(&app);
                     }
                 }
             }
@@ -5717,6 +5678,16 @@ fn delete_run_registry_value() -> Result<(), String> {
 
 #[tauri::command]
 pub fn is_autostart_enabled() -> Result<bool, String> {
+    if let Ok(task) = packaged_startup_task() {
+        return task
+            .State()
+            .map(|state| {
+                state == windows::ApplicationModel::StartupTaskState::Enabled
+                    || state == windows::ApplicationModel::StartupTaskState::EnabledByPolicy
+            })
+            .map_err(|e| e.to_string());
+    }
+
     use windows::core::w;
     use windows::Win32::System::Registry::{
         RegCloseKey, RegOpenKeyExW, RegQueryValueExW, HKEY, HKEY_CURRENT_USER, KEY_READ,
@@ -5810,8 +5781,33 @@ pub fn is_autostart_enabled() -> Result<bool, String> {
     }
 }
 
+fn packaged_startup_task() -> windows::core::Result<windows::ApplicationModel::StartupTask> {
+    use windows::core::HSTRING;
+    use windows::ApplicationModel::StartupTask;
+
+    StartupTask::GetAsync(&HSTRING::from("BloomStartupTask"))?.join()
+}
+
 #[tauri::command]
 pub fn set_autostart(enabled: bool) -> Result<(), String> {
+    if let Ok(task) = packaged_startup_task() {
+        if enabled {
+            let state = task
+                .RequestEnableAsync()
+                .and_then(|operation| operation.join())
+                .map_err(|e| e.to_string())?;
+            if state != windows::ApplicationModel::StartupTaskState::Enabled
+                && state != windows::ApplicationModel::StartupTaskState::EnabledByPolicy
+            {
+                return Err(format!("Windows did not enable the startup task: {state:?}"));
+            }
+        } else {
+            task.Disable().map_err(|e| e.to_string())?;
+        }
+        let _ = delete_run_registry_value();
+        return Ok(());
+    }
+
     use windows::core::w;
     use windows::Win32::System::Registry::{
         RegCloseKey, RegOpenKeyExW, RegSetValueExW, HKEY, HKEY_CURRENT_USER,

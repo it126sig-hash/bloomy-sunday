@@ -231,6 +231,12 @@ const Dock = memo(function Dock() {
 		if (raw === "auto-hide") return "smart";
 		return raw;
 	});
+	const [dockPosition, setDockPosition] = useState(
+		() => {
+			const position = localStorage.getItem("bloom-dock-position");
+			return position === "right" || position === "top" || position === "bottom" ? position : "left";
+		}
+	);
 	const [dockPreviewEnabled, setDockPreviewEnabled] = useState(
 		() => localStorage.getItem("bloom-dock-preview-enabled") !== "false"
 	);
@@ -317,6 +323,8 @@ const Dock = memo(function Dock() {
 		enabled: boolean;
 		connected: boolean;
 		ssid?: string;
+		ip?: string;
+		vpn?: string;
 	}>({
 		enabled: true,
 		connected: false,
@@ -344,9 +352,16 @@ const Dock = memo(function Dock() {
 	const [hoveredAppPopover, setHoveredAppPopover] = useState<{
 		app: AppInfo;
 		key: string;
+		mode: "windows" | "workspaces";
 		top: number;
 		originY: number;
+		anchorY?: number;
 	} | null>(null);
+	const [virtualDesktops, setVirtualDesktops] = useState<{
+		id: number;
+		name: string;
+		is_active?: boolean;
+	}[]>([]);
 	const appHoverTimerRef = useRef<any>(null);
 	const appPopoverRef = useRef<HTMLDivElement>(null);
 	const appContentRef = useRef<HTMLDivElement>(null);
@@ -388,9 +403,13 @@ const Dock = memo(function Dock() {
 	// Wi-Fi status
 	const fetchWifi = useCallback(async () => {
 		try {
-			const status = await invoke<{ enabled: boolean; connected: boolean; ssid?: string }>(
-				"get_wifi_status"
-			);
+			const status = await invoke<{
+				enabled: boolean;
+				connected: boolean;
+				ssid?: string;
+				ip?: string;
+				vpn?: string;
+			}>("get_wifi_status");
 			setWifiStatus(status);
 		} catch {}
 	}, []);
@@ -573,7 +592,22 @@ const Dock = memo(function Dock() {
 			if (natural <= 0) return;
 
 			const earSize = 20;
-			const popTop = hoveredAppPopover.top;
+			const anchorY = hoveredAppPopover.anchorY;
+			const maxTop = Math.max(16, window.innerHeight - natural - 16);
+			const popTop =
+				hoveredAppPopover.mode === "workspaces" && anchorY !== undefined
+					? Math.max(16, Math.min(maxTop, anchorY - natural / 2))
+					: hoveredAppPopover.top;
+			const originY = Math.max(0, Math.min(1, ((anchorY ?? popTop + natural / 2) - popTop) / natural));
+			if (hoveredAppPopover.mode === "workspaces" && anchorY !== undefined) {
+				setHoveredAppPopover((current) => {
+					if (!current || current.key !== hoveredAppPopover.key) return current;
+					if (Math.abs(current.top - popTop) < 0.5 && Math.abs(current.originY - originY) < 0.005) {
+						return current;
+					}
+					return { ...current, top: popTop, originY };
+				});
+			}
 			const gapTop = Math.max(0, popTop - earSize);
 			const gapBottom = popTop + natural + earSize;
 
@@ -611,7 +645,7 @@ const Dock = memo(function Dock() {
 		return () => {
 			ro.disconnect();
 		};
-	}, [hoveredAppPopover?.key, hoveredAppPopover?.top]);
+	}, [hoveredAppPopover?.key, hoveredAppPopover?.top, hoveredAppPopover?.anchorY]);
 
 	// Close start menu when clicking outside, window blur, or Escape
 	useEffect(() => {
@@ -688,11 +722,73 @@ const Dock = memo(function Dock() {
 			setHoveredAppPopover({
 				app,
 				key: itemKey(app),
+				mode: "windows",
 				top: targetTop,
 				originY
 			});
 		}, delay);
 	};
+
+	const openWorkspacePopover = (target: HTMLElement, toggle = false) => {
+		if (contextMenu || activePopout || startMenuOpen) return;
+		if (appHoverTimerRef.current) clearTimeout(appHoverTimerRef.current);
+		if (toggle && hoveredAppPopover?.mode === "workspaces") {
+			setHoveredAppPopover(null);
+			return;
+		}
+		const rect = target.getBoundingClientRect();
+		const iconCenterY = rect.top + rect.height / 2;
+		const popHeight = Math.min(window.innerHeight - 32, 220 + virtualDesktops.length * 44);
+		const targetTop = Math.max(16, Math.min(window.innerHeight - popHeight - 16, iconCenterY - popHeight / 2));
+		const originY = Math.max(0, Math.min(1, (iconCenterY - targetTop) / Math.max(1, popHeight)));
+		const app = dockItems.find((item) => itemKey(item) === focusedAppKey) ?? {
+			name: activeAppName,
+			path: "",
+			icon: null,
+			is_running: true
+		};
+		setHoveredAppPopover({
+			app,
+			key: itemKey(app),
+			mode: "workspaces",
+			top: targetTop,
+			originY,
+			anchorY: iconCenterY
+		});
+	};
+
+	const handleWorkspaceNameMouseEnter = (e: React.MouseEvent<HTMLElement>) => {
+		if (appHoverTimerRef.current) clearTimeout(appHoverTimerRef.current);
+		const target = e.currentTarget;
+		appHoverTimerRef.current = setTimeout(() => openWorkspacePopover(target), hoveredAppPopover ? 80 : 250);
+	};
+
+	const handleSwitchDockWorkspace = (target: number) => {
+		const active = virtualDesktops.find((desktop) => desktop.is_active);
+		const diff = target - (active?.id ?? 0);
+		if (!diff) return;
+		invoke("switch_virtual_desktop", { direction: diff }).catch(() => {});
+		setVirtualDesktops((current) => current.map((desktop) => ({ ...desktop, is_active: desktop.id === target })));
+	};
+
+	useEffect(() => {
+		if (hoveredAppPopover?.mode !== "workspaces") return;
+		let cancelled = false;
+		const loadDesktops = async () => {
+			try {
+				const desktops = await invoke<{ id: number; name: string; is_active?: boolean }[]>("get_virtual_desktops");
+				if (!cancelled && Array.isArray(desktops)) setVirtualDesktops(desktops);
+			} catch {
+				if (!cancelled) setVirtualDesktops([]);
+			}
+		};
+		void loadDesktops();
+		const interval = window.setInterval(loadDesktops, 2000);
+		return () => {
+			cancelled = true;
+			window.clearInterval(interval);
+		};
+	}, [hoveredAppPopover?.mode]);
 
 	const scheduleHideAppPopover = () => {
 		if (appHoverTimerRef.current) clearTimeout(appHoverTimerRef.current);
@@ -860,6 +956,8 @@ const Dock = memo(function Dock() {
 				const mapped = dMode === "auto-hide" ? "smart" : dMode;
 				setDockMode(mapped);
 			}
+			const position = getVal("bloom-dock-position", "left");
+			setDockPosition(position === "right" || position === "top" || position === "bottom" ? position : "left");
 
 			const preview = getVal("bloom-dock-preview-enabled", "true");
 			setDockPreviewEnabled(preview === "true");
@@ -950,6 +1048,8 @@ const Dock = memo(function Dock() {
 
 	useSettingsSync({
 		"bloom-dock-mode": setDockMode,
+		"bloom-dock-position": (value: any) =>
+			setDockPosition(value === "right" || value === "top" || value === "bottom" ? value : "left"),
 		"bloom-dock-preview-enabled": setDockPreviewEnabled,
 		"bloom-dock-separator-enabled": setDockSeparatorEnabled,
 		"bloom-start-icon": setStartIcon,
@@ -1746,7 +1846,7 @@ const Dock = memo(function Dock() {
 
 	return (
 		<div
-			className={`dock-container ${isDragging ? "dragging" : ""}`}
+			className={`dock-container dock-position-${dockPosition} ${isDragging ? "dragging" : ""}`}
 			onClick={closeMenu}
 			ref={sidebarContainerRef}
 		>
@@ -1766,13 +1866,27 @@ const Dock = memo(function Dock() {
 					setPressedApp(null);
 				}}
 				onContextMenu={(e) => handleContextMenu(e, null)}
-				initial={{ x: -60, opacity: 0 }}
+				initial={{
+					x: dockPosition === "left" ? -60 : dockPosition === "right" ? 60 : 0,
+					y: dockPosition === "top" ? -60 : dockPosition === "bottom" ? 60 : 0,
+					opacity: 0
+				}}
 				animate={{
-					x: !isReady ? -60 : isVisible ? (isHidden ? -44 : 0) : -60,
+					x: dockPosition === "left"
+						? (!isReady ? -60 : isVisible ? (isHidden ? -44 : 0) : -60)
+						: dockPosition === "right"
+							? (!isReady ? 60 : isVisible ? (isHidden ? 44 : 0) : 60)
+							: 0,
+					y: dockPosition === "top"
+						? (!isReady ? -60 : isVisible ? (isHidden ? -44 : 0) : -60)
+						: dockPosition === "bottom"
+							? (!isReady ? 60 : isVisible ? (isHidden ? 44 : 0) : 60)
+							: 0,
 					opacity: isVisible ? 1 : 0
 				}}
 				transition={{
 					x: { type: "spring", stiffness: 420, damping: 32, mass: 0.8 },
+					y: { type: "spring", stiffness: 420, damping: 32, mass: 0.8 },
 					opacity: { duration: 0.2 }
 				}}
 			>
@@ -1843,7 +1957,7 @@ const Dock = memo(function Dock() {
 						<div className="sidebar-apps-scroll" ref={appsScrollRef} onScroll={checkAppsScroll}>
 							<Reorder.Group
 								as="div"
-								axis="y"
+								axis={dockPosition === "top" || dockPosition === "bottom" ? "x" : "y"}
 								values={pinnedItems.map(itemKey)}
 								onReorder={handleReorder}
 								className="sidebar-reorder-group"
@@ -2249,7 +2363,24 @@ const Dock = memo(function Dock() {
 
 				{/* 2. MIDDLE: Vertical Active App Name */}
 				<div className="sidebar-middle">
-					<div className="window-title-vertical" title={activeAppName}>
+					<div
+						className={`window-title-vertical ${hoveredAppPopover?.mode === "workspaces" ? "workspace-open" : ""}`}
+						title={`${activeAppName} • Workspaces`}
+						role="button"
+						tabIndex={0}
+						onMouseEnter={handleWorkspaceNameMouseEnter}
+						onMouseLeave={scheduleHideAppPopover}
+						onKeyDown={(e) => {
+							if (e.key === "Enter" || e.key === " ") {
+								e.preventDefault();
+								openWorkspacePopover(e.currentTarget, true);
+							}
+						}}
+						onClick={(e) => {
+							e.stopPropagation();
+							openWorkspacePopover(e.currentTarget, true);
+						}}
+					>
 						<Monitor size={11} className="window-title-icon" />
 						<span className="window-title-text">{activeAppName}</span>
 					</div>
@@ -2300,7 +2431,13 @@ const Dock = memo(function Dock() {
 							type="button"
 							className={`sys-btn ${activePopout === "wifi" ? "active" : ""} ${wifiStatus.connected ? "sys-status-connected" : ""}`}
 							onClick={(e) => togglePopout("wifi", e)}
-							title={`Wi-Fi: ${!wifiStatus.enabled ? "Off" : wifiStatus.connected ? wifiStatus.ssid || "Connected" : "Disconnected"}`}
+							title={`Wi-Fi: ${
+								!wifiStatus.enabled
+									? "Off"
+									: wifiStatus.connected
+										? `${wifiStatus.ssid || "Connected"}${wifiStatus.ip ? ` (${wifiStatus.ip})` : ""}${wifiStatus.vpn ? ` [VPN: ${wifiStatus.vpn}]` : ""}`
+										: "Disconnected"
+							}`}
 						>
 							{!wifiStatus.enabled ? (
 								<WifiOff size={14} style={{ opacity: 0.4 }} />
@@ -2496,9 +2633,13 @@ const Dock = memo(function Dock() {
 											enabled={btEnabled}
 											onToggle={async () => {
 												try {
-													await invoke("set_bluetooth_state", { state: !btEnabled });
+													const next = !btEnabled;
+													await invoke("set_bluetooth_state", { enabled: next });
+													setBtEnabled(next);
 													void fetchBluetooth();
-												} catch {}
+												} catch (e) {
+													console.error("Failed to toggle bluetooth:", e);
+												}
 											}}
 											onBack={() => setActivePopout(null)}
 											onPinChange={() => {}}
@@ -2509,8 +2650,13 @@ const Dock = memo(function Dock() {
 											enabled={wifiStatus.enabled}
 											onToggle={async () => {
 												try {
-													await invoke("set_wifi_state", { state: !wifiStatus.enabled });
-												} catch {}
+													const next = !wifiStatus.enabled;
+													await invoke("set_wifi_state", { enabled: next });
+													setWifiStatus((prev) => ({ ...prev, enabled: next }));
+													void fetchWifi();
+												} catch (e) {
+													console.error("Failed to toggle wifi:", e);
+												}
 											}}
 											onBack={() => setActivePopout(null)}
 											onPinChange={() => {}}
@@ -2728,7 +2874,7 @@ const Dock = memo(function Dock() {
 						}
 					}
 
-					const count = hwndsList.length;
+					const count = hoveredAppPopover.mode === "workspaces" ? virtualDesktops.length : hwndsList.length;
 
 					const previewMap = new Map(
 						(previewData && previewData.id === itemKey(liveApp)
@@ -2744,7 +2890,7 @@ const Dock = memo(function Dock() {
 								<span className="app-hover-name" title={liveApp.name}>{liveApp.name}</span>
 								<span className="app-hover-count">{count}</span>
 							</div>
-							<button
+							{hoveredAppPopover.mode === "windows" && <button
 								type="button"
 								className="app-hover-new-btn"
 								onClick={() => {
@@ -2755,7 +2901,7 @@ const Dock = memo(function Dock() {
 							>
 								<Plus size={12} />
 								<span>New</span>
-							</button>
+							</button>}
 						</div>
 					);
 
@@ -2810,7 +2956,26 @@ const Dock = memo(function Dock() {
 								>
 									{popoverHeader}
 									<div className="app-hover-tiles-col">
-										{count === 0 ? (
+										{hoveredAppPopover.mode === "workspaces" ? (
+											virtualDesktops.length === 0 ? (
+												<div className="thumb-placeholder-empty" style={{ height: 60, borderRadius: 8 }}>
+													No workspaces available
+												</div>
+											) : (
+												virtualDesktops.map((desktop) => (
+													<button
+														type="button"
+														key={desktop.id}
+														className={`thumb-tile-vertical workspace-tile ${desktop.is_active ? "active" : ""}`}
+														onClick={() => handleSwitchDockWorkspace(desktop.id)}
+													>
+														<span className="app-hover-dot" />
+														<span>{desktop.name}</span>
+														{desktop.is_active && <span className="workspace-active-label">Current</span>}
+													</button>
+												))
+											)
+										) : count === 0 ? (
 											<div
 												className="thumb-placeholder-empty"
 												style={{ height: 60, borderRadius: 8 }}

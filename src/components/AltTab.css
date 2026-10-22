@@ -31,6 +31,11 @@
 	-moz-osx-font-smoothing: grayscale;
 }
 
+.alttab-wrapper--left {
+	right: auto;
+	left: 0;
+}
+
 /* Liquid Notch Ears (Right Edge attaching to screen border) */
 .alttab-ear {
 	position: absolute;
@@ -59,6 +64,27 @@
 	);
 }
 
+.alttab-wrapper--left .alttab-ear {
+	right: auto;
+	left: 0;
+}
+
+.alttab-wrapper--left .alttab-ear--top {
+	background: radial-gradient(
+		circle at 100% 0%,
+		transparent var(--ear, 22px),
+		var(--surface-bg) calc(var(--ear, 22px) + 0.5px)
+	);
+}
+
+.alttab-wrapper--left .alttab-ear--bottom {
+	background: radial-gradient(
+		circle at 100% 100%,
+		transparent var(--ear, 22px),
+		var(--surface-bg) calc(var(--ear, 22px) + 0.5px)
+	);
+}
+
 .alttab-drawer {
 	position: relative;
 	width: 350px;
@@ -76,6 +102,12 @@
 	color: var(--bloom-text, #ffffff);
 	overflow: hidden;
 	user-select: none;
+}
+
+.alttab-wrapper--left .alttab-drawer {
+	border-radius: 0 22px 22px 0;
+	border-left: none;
+	border-right: 1px solid var(--bloom-border, rgba(255, 255, 255, 0.08));
 }
 
 .alttab-search-box {
@@ -351,9 +383,20 @@
 				box-shadow 0.18s cubic-bezier(0.16, 1, 0.3, 1);
 }
 
+.alttab-edge-bar--left {
+	right: auto;
+	left: 0;
+	border-radius: 0 6px 6px 0;
+	box-shadow: 2px 0 10px rgba(0, 122, 255, 0.4);
+}
+
 .alttab-edge-bar.hovered {
 	width: 7px;
 	height: 140px;
 	opacity: 0.95;
 	box-shadow: -3px 0 16px var(--bloom-accent, #007aff), 0 0 8px rgba(255, 255, 255, 0.5);
+}
+
+.alttab-edge-bar--left.hovered {
+	box-shadow: 3px 0 16px var(--bloom-accent, #007aff), 0 0 8px rgba(255, 255, 255, 0.5);
 }

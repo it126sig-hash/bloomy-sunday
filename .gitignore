@@ -37,3 +37,9 @@ skills-lock.json
 #agents
 .mimocode
 .codegraph
+
+# Windows SDK packages and generated files
+.winapp
+
+# Development certificate
+devcert.pfx

@@ -840,6 +840,100 @@ body {
 	transition: background-color 0.4s var(--c-ease);
 }
 
+.dock-position-right .caelestia-sidebar {
+	left: auto;
+	right: 0;
+}
+
+.dock-position-top .caelestia-sidebar,
+.dock-position-bottom .caelestia-sidebar {
+	width: 100vw;
+	height: var(--c-sidebar-w);
+	flex-direction: row;
+	padding: 0 14px;
+	left: 0;
+}
+
+.dock-position-top .caelestia-sidebar {
+	top: 0;
+	bottom: auto;
+}
+
+.dock-position-bottom .caelestia-sidebar {
+	top: auto;
+	bottom: 0;
+}
+
+.dock-position-top .sidebar-group,
+.dock-position-bottom .sidebar-group {
+	width: auto;
+	height: 100%;
+	flex-direction: row;
+}
+
+.dock-position-top .sidebar-launcher-btn,
+.dock-position-bottom .sidebar-launcher-btn {
+	margin: 0 2px;
+}
+
+.dock-position-top .sidebar-apps-container,
+.dock-position-bottom .sidebar-apps-container {
+	width: auto;
+	height: 40px;
+	flex-direction: row;
+	margin: 0;
+	padding: 3px 10px;
+}
+
+.dock-position-top .sidebar-apps-scroll,
+.dock-position-bottom .sidebar-apps-scroll {
+	width: auto;
+	height: 100%;
+	max-width: min(52vw, 760px);
+	max-height: none;
+	flex-direction: row;
+	overflow-x: auto;
+	overflow-y: hidden;
+	padding: 0 2px;
+}
+
+.dock-position-top .sidebar-reorder-group,
+.dock-position-bottom .sidebar-reorder-group {
+	flex-direction: row;
+}
+
+.dock-position-top .sidebar-middle,
+.dock-position-bottom .sidebar-middle,
+.dock-position-top .sidebar-scroll-arrow,
+.dock-position-bottom .sidebar-scroll-arrow {
+	display: none;
+}
+
+.dock-position-top .sidebar-clock,
+.dock-position-bottom .sidebar-clock {
+	flex-direction: row;
+	gap: 4px;
+	margin: 0 4px;
+}
+
+.dock-position-top .dock-border-segment,
+.dock-position-bottom .dock-border-segment {
+	left: var(--c-corner-size, 0px);
+	right: var(--c-corner-size, 0px);
+	width: auto;
+	height: 1px;
+}
+
+.dock-position-top .dock-border-top {
+	top: 0;
+	bottom: auto;
+}
+
+.dock-position-bottom .dock-border-bottom {
+	top: auto;
+	bottom: 0;
+}
+
 .dock-border-segment {
 	position: absolute;
 	right: 0;
@@ -1107,6 +1201,11 @@ body {
 	overflow: hidden;
 	text-overflow: ellipsis;
 	transition: color 0.3s;
+	cursor: pointer;
+}
+.window-title-vertical:hover,
+.window-title-vertical.workspace-open {
+	color: var(--c-accent);
 }
 .window-title-icon {
 	transform: rotate(90deg);
@@ -1605,6 +1704,28 @@ body {
 	position: relative;
 	transition: all 0.2s cubic-bezier(0.16, 1, 0.3, 1);
 	box-sizing: border-box;
+}
+
+.workspace-tile {
+	display: flex;
+	align-items: center;
+	gap: 9px;
+	color: rgba(255, 255, 255, 0.82);
+	font: inherit;
+	text-align: left;
+}
+
+.workspace-tile.active {
+	border-color: var(--c-accent);
+	background: rgba(226, 134, 155, 0.12);
+}
+
+.workspace-active-label {
+	margin-left: auto;
+	color: var(--c-accent);
+	font-size: 9px;
+	font-weight: 700;
+	text-transform: uppercase;
 }
 
 .thumb-tile-vertical:hover {

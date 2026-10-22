@@ -16,12 +16,29 @@ import { startDrag } from "@crabnebula/tauri-plugin-drag";
 import {
 	CaelestiaTopPanel,
 	type SystemNotification,
+	type WindowsToastNotification,
 	type ShelfItem,
 	type ShelfPreview,
 	type MediaInfo
 } from "./components/CaelestiaTopPanel";
 
 const SHELF_MAX_ITEMS = 10;
+const WINDOWS_NOTIFICATION_HISTORY_KEY = "bloom-windows-notification-history";
+const WINDOWS_NOTIFICATION_UNREAD_KEY = "bloom-windows-notification-unread";
+const WINDOWS_NOTIFICATION_HISTORY_LIMIT = 100;
+
+function mergeWindowsNotifications(
+	current: WindowsToastNotification[],
+	incoming: WindowsToastNotification[]
+): WindowsToastNotification[] {
+	const byId = new Map(current.map((notification) => [notification.id, notification]));
+	for (const notification of incoming) {
+		byId.set(notification.id, { ...byId.get(notification.id), ...notification });
+	}
+	return Array.from(byId.values())
+		.sort((left, right) => right.timestamp - left.timestamp)
+		.slice(0, WINDOWS_NOTIFICATION_HISTORY_LIMIT);
+}
 
 function App() {
 	useEffect(() => {
@@ -39,18 +56,18 @@ function App() {
 	const [notchDefaultTab, setNotchDefaultTab] = useState<number>(() => {
 		const val = localStorage.getItem("bloom-notch-default-tab");
 		const parsed = val ? parseInt(val, 10) : 0;
-		return isNaN(parsed) ? 0 : parsed;
+		return isNaN(parsed) ? 0 : Math.min(parsed === 3 ? 2 : parsed, 2);
 	});
 	const [caelestiaTab, setCaelestiaTab] = useState<number>(() => {
 		const remember = localStorage.getItem("bloom-notch-remember-tab") !== "false";
 		if (remember) {
 			const last = localStorage.getItem("bloom-notch-last-tab");
 			const parsed = last ? parseInt(last, 10) : 0;
-			return isNaN(parsed) ? 0 : parsed;
+			return isNaN(parsed) ? 0 : Math.min(parsed === 3 ? 2 : parsed, 2);
 		}
 		const def = localStorage.getItem("bloom-notch-default-tab");
 		const parsedDef = def ? parseInt(def, 10) : 0;
-		return isNaN(parsedDef) ? 0 : parsedDef;
+		return isNaN(parsedDef) ? 0 : Math.min(parsedDef === 3 ? 2 : parsedDef, 2);
 	});
 
 	const handleCaelestiaTabChange = useCallback(
@@ -94,6 +111,9 @@ function App() {
 		if (raw === "auto-hide") return "smart";
 		return raw;
 	});
+	const [notchPosition, setNotchPosition] = useState<"top" | "bottom">(
+		() => (localStorage.getItem("bloom-notch-position") === "bottom" ? "bottom" : "top")
+	);
 	const [notchShadowEnabled, setNotchShadowEnabled] = useState(
 		() => localStorage.getItem("bloom-notch-shadow-enabled") !== "false"
 	);
@@ -109,6 +129,66 @@ function App() {
 	// Notification System for Caelestia Notch
 	const [activeNotification, setActiveNotification] = useState<SystemNotification | null>(null);
 	const activeNotifTimerRef = useRef<any>(null);
+	const [windowsNotifications, setWindowsNotifications] = useState<WindowsToastNotification[]>(() => {
+		try {
+			const stored = localStorage.getItem(WINDOWS_NOTIFICATION_HISTORY_KEY);
+			const parsed: unknown = stored ? JSON.parse(stored) : [];
+			return Array.isArray(parsed) ? parsed as WindowsToastNotification[] : [];
+		} catch {
+			return [];
+		}
+	});
+	const [unreadWindowsNotificationIds, setUnreadWindowsNotificationIds] = useState<string[]>(() => {
+		try {
+			const stored = localStorage.getItem(WINDOWS_NOTIFICATION_UNREAD_KEY);
+			if (stored !== null) {
+				const parsed: unknown = JSON.parse(stored);
+				return Array.isArray(parsed) ? parsed.filter((id): id is string => typeof id === "string") : [];
+			}
+			return windowsNotifications.filter((notification) => notification.active).map((notification) => notification.id);
+		} catch {
+			return [];
+		}
+	});
+	const [windowsNotificationAccess, setWindowsNotificationAccess] = useState("unknown");
+	const [windowsNotificationBaselineLoaded, setWindowsNotificationBaselineLoaded] = useState(false);
+	const toastQueueRef = useRef<SystemNotification[]>([]);
+	const showingToastRef = useRef(false);
+	const advanceToastRef = useRef<() => void>(() => {});
+	const seenWindowsNotificationIdsRef = useRef(new Set(windowsNotifications.map((notification) => notification.id)));
+	const dismissedNotificationIdsRef = useRef(new Set<string>());
+
+	useEffect(() => {
+		try {
+			localStorage.setItem(WINDOWS_NOTIFICATION_HISTORY_KEY, JSON.stringify(windowsNotifications));
+		} catch {
+			// Keep the live notification UI usable if local storage is unavailable.
+		}
+	}, [windowsNotifications]);
+
+	useEffect(() => {
+		try {
+			localStorage.setItem(WINDOWS_NOTIFICATION_UNREAD_KEY, JSON.stringify(unreadWindowsNotificationIds));
+		} catch {
+			// Keep unread state in memory if local storage is unavailable.
+		}
+	}, [unreadWindowsNotificationIds]);
+
+	const showNextWindowsToast = useCallback(() => {
+		const next = toastQueueRef.current.shift();
+		if (!next) {
+			showingToastRef.current = false;
+			return;
+		}
+		showingToastRef.current = true;
+		setActiveNotification(next);
+		if (activeNotifTimerRef.current) clearTimeout(activeNotifTimerRef.current);
+		activeNotifTimerRef.current = setTimeout(() => {
+			setActiveNotification((current) => current?.id === next.id ? null : current);
+			advanceToastRef.current();
+		}, 4500);
+	}, []);
+	advanceToastRef.current = showNextWindowsToast;
 
 	const addNotification = useCallback(
 		(type: SystemNotification["type"], title: string, message: string) => {
@@ -128,6 +208,69 @@ function App() {
 		},
 		[notchMode, triggerEventPeek]
 	);
+
+	const requestWindowsNotificationAccess = useCallback(async () => {
+		setWindowsNotificationAccess("requesting");
+		try {
+			const status = await invoke<string>("request_windows_notification_access");
+			setWindowsNotificationAccess(status);
+			if (status === "allowed") {
+				const active = await invoke<WindowsToastNotification[]>("get_windows_notifications");
+				active.forEach((notification) => seenWindowsNotificationIdsRef.current.add(notification.id));
+				setWindowsNotifications((current) => mergeWindowsNotifications(current, active));
+				setWindowsNotificationBaselineLoaded(true);
+			}
+		} catch {
+			setWindowsNotificationAccess("unavailable");
+		}
+	}, []);
+
+	const openWindowsNotificationCenter = useCallback(() => {
+		setUnreadWindowsNotificationIds([]);
+		invoke("open_notification_center").catch(() => {});
+	}, []);
+
+	const openWindowsNotificationApp = useCallback((appId: string) => {
+		invoke("open_windows_notification_app", { appId }).catch(() => {});
+	}, []);
+
+	const dismissWindowsNotification = useCallback((id: string) => {
+		const target = windowsNotifications.find((n) => n.id === id);
+		if (target) {
+			invoke("remove_windows_notification", { windowsId: target.windows_id }).catch(() => {});
+		}
+		dismissedNotificationIdsRef.current.add(id);
+		setWindowsNotifications((current) =>
+			current.map((notification) => (notification.id === id ? { ...notification, active: false } : notification))
+		);
+		setUnreadWindowsNotificationIds((current) => current.filter((notificationId) => notificationId !== id));
+	}, [windowsNotifications]);
+
+	const clearAllNotifications = useCallback(() => {
+		invoke("clear_windows_notifications").catch(() => {});
+		windowsNotifications.forEach((n) => dismissedNotificationIdsRef.current.add(n.id));
+		setWindowsNotifications((current) => current.map((notification) => ({ ...notification, active: false })));
+		setUnreadWindowsNotificationIds([]);
+		setActiveNotification(null);
+		if (activeNotifTimerRef.current) clearTimeout(activeNotifTimerRef.current);
+	}, [windowsNotifications]);
+
+	const receiveWindowsNotification = useCallback((notification: WindowsToastNotification) => {
+		if (seenWindowsNotificationIdsRef.current.has(notification.id)) return;
+		seenWindowsNotificationIdsRef.current.add(notification.id);
+		setUnreadWindowsNotificationIds((current) => current.includes(notification.id) ? current : [...current, notification.id]);
+		setWindowsNotifications((current) => mergeWindowsNotifications(current, [notification]));
+		toastQueueRef.current.push({
+			id: notification.id,
+			type: "toast",
+			title: notification.title || notification.app_name,
+			message: notification.body,
+			timestamp: notification.timestamp,
+			appId: notification.app_id
+		});
+		triggerEventPeek(5000);
+		if (!showingToastRef.current) advanceToastRef.current();
+	}, [triggerEventPeek]);
 
 	useEffect(() => {
 		if (isReady && prevChargingRef.current !== null && prevChargingRef.current !== isCharging) {
@@ -214,6 +357,98 @@ function App() {
 			unlisten?.();
 		};
 	}, [windowLabel, notchMode, triggerEventPeek, addNotification]);
+
+	useEffect(() => {
+		if (windowLabel !== "main") return;
+
+		let disposed = false;
+		let unlistenAdded: (() => void) | undefined;
+		let unlistenRemoved: (() => void) | undefined;
+		const initializeNotifications = async () => {
+			try {
+				const stopAdded = await listen<WindowsToastNotification>("windows-notification-added", (event) => {
+					dismissedNotificationIdsRef.current.delete(event.payload.id);
+					receiveWindowsNotification(event.payload);
+				});
+				const stopRemoved = await listen<number>("windows-notification-removed", (event) => {
+					setWindowsNotifications((current) => current.map((notification) =>
+						notification.windows_id === event.payload ? { ...notification, active: false } : notification
+					));
+				});
+				if (disposed) {
+					stopAdded();
+					stopRemoved();
+					return;
+				}
+				unlistenAdded = stopAdded;
+				unlistenRemoved = stopRemoved;
+				const status = await invoke<string>("windows_notification_access_status");
+				if (disposed) return;
+				setWindowsNotificationAccess(status);
+				if (status === "allowed") {
+					const active = await invoke<WindowsToastNotification[]>("get_windows_notifications");
+					if (disposed) return;
+					const unread = active.filter((notification) => !seenWindowsNotificationIdsRef.current.has(notification.id)).map((notification) => notification.id);
+					setUnreadWindowsNotificationIds((current) => Array.from(new Set([...current, ...unread])));
+					active.forEach((notification) => seenWindowsNotificationIdsRef.current.add(notification.id));
+					setWindowsNotifications((current) => mergeWindowsNotifications(current, active));
+					setWindowsNotificationBaselineLoaded(true);
+				}
+			} catch {
+				if (!disposed) setWindowsNotificationAccess("unavailable");
+			}
+		};
+		void initializeNotifications();
+		return () => {
+			disposed = true;
+			unlistenAdded?.();
+			unlistenRemoved?.();
+		};
+	}, [windowLabel, receiveWindowsNotification]);
+
+	useEffect(() => {
+		if (windowLabel !== "main" || windowsNotificationAccess !== "allowed" || !windowsNotificationBaselineLoaded) {
+			return;
+		}
+
+		let disposed = false;
+		let pollInFlight = false;
+		const syncActiveNotifications = async () => {
+			if (pollInFlight || disposed) return;
+			pollInFlight = true;
+			try {
+				const active = await invoke<WindowsToastNotification[]>("get_windows_notifications");
+				if (disposed) return;
+				const validActive = active.filter((notification) => !dismissedNotificationIdsRef.current.has(notification.id));
+				const activeIds = new Set(validActive.map((notification) => notification.id));
+				setWindowsNotifications((current) => mergeWindowsNotifications(
+					current.map((notification) =>
+						notification.active && !activeIds.has(notification.id)
+							? { ...notification, active: false }
+							: notification
+					),
+					validActive
+				));
+				validActive.forEach((notification) => {
+					if (!seenWindowsNotificationIdsRef.current.has(notification.id)) {
+						receiveWindowsNotification(notification);
+					}
+				});
+			} catch {
+				// Keep the event listener active if this snapshot fails temporarily.
+			} finally {
+				pollInFlight = false;
+			}
+		};
+
+		// NotificationChanged is not consistently delivered for every app's toast.
+		// Poll the active Action Center list as a fallback to the event path.
+		const pollTimer = window.setInterval(() => void syncActiveNotifications(), 1500);
+		return () => {
+			disposed = true;
+			window.clearInterval(pollTimer);
+		};
+	}, [windowLabel, windowsNotificationAccess, windowsNotificationBaselineLoaded, receiveWindowsNotification]);
 
 	// Remote announcement shown via notification card
 	const { announcement } = useAnnouncement();
@@ -459,6 +694,8 @@ function App() {
 					const mapped = nMode === "auto-hide" ? "smart" : nMode;
 					setNotchMode(mapped);
 				}
+				const nPosition = getVal("bloom-notch-position", "top");
+				setNotchPosition(nPosition === "bottom" ? "bottom" : "top");
 
 				const shadowEnabledVal = getVal("bloom-notch-shadow-enabled", "true");
 				setNotchShadowEnabled(shadowEnabledVal !== "false");
@@ -560,6 +797,7 @@ function App() {
 			"bloom-dock-enabled": setDockEnabled,
 			"bloom-dock-mode": setDockMode,
 			"bloom-notch-mode": setNotchMode,
+			"bloom-notch-position": (v) => setNotchPosition(v === "bottom" ? "bottom" : "top"),
 			"bloom-notch-shadow-enabled": (val: any) => setNotchShadowEnabled(val !== "false" && val !== false),
 			"bloom-notch-shadow-intensity": (val: any) => setNotchShadowIntensity(parseFloat(String(val)) || 0.5),
 			"bloom-notch-shadow-spread": (val: any) => setNotchShadowSpread(parseInt(String(val), 10) || 0),
@@ -974,7 +1212,7 @@ function App() {
 			console.info("[shelf] drag-enter:", event.payload.paths ?? event.payload.text);
 			setIsDragHovering(true);
 			setIsOpen(true);
-			setCaelestiaTab(3);
+			handleCaelestiaTabChange(2);
 		};
 		const leave = () => {
 			setIsDragHovering(false);
@@ -989,7 +1227,7 @@ function App() {
 			if (paths.length > 0) addShelfItems(paths);
 			if (text) addShelfText(text);
 			setIsOpen(true);
-			setCaelestiaTab(3);
+			handleCaelestiaTabChange(2);
 		};
 
 		Promise.all([
@@ -1247,6 +1485,7 @@ function App() {
 	return (
 		<div className="screen" style={{ overflow: "hidden", zoom: scale }}>
 			<CaelestiaTopPanel
+				position={notchPosition}
 				isOpen={isOpen}
 				onToggle={() =>
 					setIsOpen((prev) => {
@@ -1295,9 +1534,19 @@ function App() {
 				onPointerMoveShelf={handleShelfPointerMove}
 				isDragHovering={isDragHovering}
 				activeNotification={activeNotification}
+				unreadNotificationCount={unreadWindowsNotificationIds.filter((id) => windowsNotifications.some((notification) => notification.id === id && notification.active)).length}
+				windowsNotificationAccess={windowsNotificationAccess}
+				onRequestWindowsNotificationAccess={requestWindowsNotificationAccess}
+				onOpenWindowsNotificationCenter={openWindowsNotificationCenter}
+				onOpenWindowsNotificationApp={openWindowsNotificationApp}
+				windowsNotifications={windowsNotifications}
+				onDismissWindowsNotification={dismissWindowsNotification}
+				onClearAllNotifications={clearAllNotifications}
 				onDismissActiveNotification={() => {
+					const wasToast = activeNotification?.type === "toast";
 					setActiveNotification(null);
 					if (activeNotifTimerRef.current) clearTimeout(activeNotifTimerRef.current);
+					if (wasToast) advanceToastRef.current();
 				}}
 				isHidden={isHidden}
 				shadowEnabled={notchShadowEnabled}

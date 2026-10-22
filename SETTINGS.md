@@ -10,6 +10,9 @@ Edit `settings.json` with any text editor while Bloom is running. Changes are ap
 {
 	"bloom-dock-enabled": "true",
 	"bloom-dock-mode": "smart",
+	"bloom-dock-position": "left",
+	"bloom-notch-position": "top",
+	"bloom-alttab-position": "right",
 	"bloom-theme-mode": "dark",
 	"bloom-scale": "1.0"
 }
@@ -22,14 +25,16 @@ Edit `settings.json` with any text editor while Bloom is running. Changes are ap
 | Key                                | Type                             | Default       | Description                                                                                                                                                                      |
 | ---------------------------------- | -------------------------------- | ------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `bloom-dock-enabled`               | `"true"` / `"false"`             | `"true"`      | Show or hide the Bloom Dock (taskbar replacement).                                                                                                                               |
-| `bloom-dock-mode`                  | `"fixed"` / `"smart"` / `"peek"` | `"smart"`     | Dock visibility behavior. **fixed** = always visible as AppBar. **smart** = auto-hide when overlapped by fullscreen apps. **peek** = hidden until cursor approaches bottom edge. |
-| `bloom-dock-edge-delay`            | milliseconds `"0"`–`"2000"`      | `"200"`       | In smart/peek mode, how long the cursor must rest against the bottom screen edge before the dock appears. `"0"` reveals instantly.                                               |
+| `bloom-dock-mode`                  | `"fixed"` / `"smart"` / `"peek"` | `"smart"`     | Dock visibility behavior. **fixed** = always visible as AppBar. **smart** = auto-hide when overlapped by fullscreen apps. **peek** = hidden until cursor approaches its configured screen edge. |
+| `bloom-dock-position`              | `"left"` / `"right"` / `"top"` / `"bottom"` | `"left"` | Screen edge for the dock. Side positions use a vertical layout; top/bottom use a horizontal layout. |
+| `bloom-dock-edge-delay`            | milliseconds `"0"`–`"2000"`      | `"200"`       | In smart/peek mode, how long the cursor must rest against the dock's configured screen edge before it appears. `"0"` reveals instantly.                                               |
 | `bloom-dock-preview-enabled`       | `"true"` / `"false"`             | `"true"`      | Show window thumbnail previews when hovering dock icons.                                                                                                                         |
 | `bloom-dock-separator-enabled`     | `"true"` / `"false"`             | `"true"`      | Show a divider between pinned and unpinned dock apps when unpinned apps are present. Unpinned apps remain on the right when disabled.                                            |
 | `bloom-start-icon`                 | icon key / `custom:<data URI>`   | `"default"`   | Start button icon: `default`, `bloom-colorful`, `bloom-golden`, `bloom-biscuit`, `windows`, or `custom:` followed by an uploaded image's data URI.                               |
 | `bloom-dock-win-number-enabled`    | `"true"` / `"false"`             | `"true"`      | When the taskbar is replaced, Win+1 through Win+9 activate the matching pinned dock app (focus/minimize if running, launch otherwise) instead of the native taskbar slots.       |
-| `bloom-alttab-enabled`             | `"true"` / `"false"`             | `"true"`      | Replace Windows native Alt+Tab with Bloom's sleek vertical task switcher drawer attached to the right edge of the screen.                                                        |
-| `bloom-alttab-edge-trigger`        | `"true"` / `"false"`             | `"false"`     | Reveal the Alt+Tab task switcher drawer when the cursor touches and dwells at the right edge of the screen.                                                                      |
+| `bloom-alttab-enabled`             | `"true"` / `"false"`             | `"true"`      | Replace Windows native Alt+Tab with Bloom's vertical task switcher drawer.                                                                                                       |
+| `bloom-alttab-position`            | `"left"` / `"right"`              | `"right"`     | Screen edge for the Alt+Tab task switcher drawer and its edge trigger.                                                                                                           |
+| `bloom-alttab-edge-trigger`        | `"true"` / `"false"`             | `"false"`     | Reveal the Alt+Tab task switcher drawer when the cursor touches and dwells at its configured screen edge.                                                                         |
 | `bloom-alttab-confirm-on-release`  | `"true"` / `"false"`             | `"false"`     | When using the Alt+Tab shortcut, automatically switch to the selected window when releasing Alt instead of requiring Enter or click.                                             |
 | `bloom-dock-extras-position`       | `"off"` / `"left"` / `"right"`   | `"off"`       | Show a dock extras section with drives, folders and the Recycle Bin beside the app icons, on the left or right side of the dock.                                                 |
 | `bloom-dock-extras-drives`         | `"true"` / `"false"`             | `"true"`      | Show fixed, removable (with media) and connected mapped network drives in the dock extras. Empty card readers and unloaded discs are hidden.                                     |
@@ -43,11 +48,12 @@ Edit `settings.json` with any text editor while Bloom is running. Changes are ap
 
 | Key                          | Type                             | Default   | Description                                                                                                                    |
 | ---------------------------- | -------------------------------- | --------- | ------------------------------------------------------------------------------------------------------------------------------ |
-| `bloom-notch-mode`           | `"fixed"` / `"smart"` / `"peek"` | `"fixed"` | Notch (top bar) visibility behavior. Same modes as dock. **peek** shows the notch briefly on media events and notifications.   |
-| `bloom-notch-edge-delay`     | milliseconds `"0"`–`"2000"`      | `"200"`   | In smart/peek mode, how long the cursor must rest against the top screen edge before the notch peeks. `"0"` reveals instantly. |
+| `bloom-notch-mode`           | `"fixed"` / `"smart"` / `"peek"` | `"fixed"` | Notch visibility behavior. Same modes as dock. **peek** shows the notch briefly on media events and notifications.   |
+| `bloom-notch-position`       | `"top"` / `"bottom"`              | `"top"`   | Screen edge for the notch. The notch stays horizontal and its edge hover trigger follows the selected edge.                    |
+| `bloom-notch-edge-delay`     | milliseconds `"0"`–`"2000"`      | `"200"`   | In smart/peek mode, how long the cursor must rest against the notch's configured screen edge before it peeks. `"0"` reveals instantly. |
 | `bloom-notch-hover-expand`   | `"true"` / `"false"`             | `"true"`  | Expand mini handle preview on hover before clicking to open full panel.                                                        |
 | `bloom-notch-remember-tab`   | `"true"` / `"false"`             | `"true"`  | Remember the active Caelestia tab across opens.                                                                                |
-| `bloom-notch-default-tab`    | integer `"0"`–`"3"`              | `"0"`     | Default tab opened when tab memory is disabled (0 = Dashboard, 1 = Media, 2 = Workspaces, 3 = Shelf).                          |
+| `bloom-notch-default-tab`    | integer `"0"`–`"2"`              | `"0"`     | Default tab opened when tab memory is disabled (0 = Dashboard, 1 = Media, 2 = Shelf).                          |
 
 ### Weather
 

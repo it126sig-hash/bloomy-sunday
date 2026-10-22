@@ -83,7 +83,7 @@ function AltTabEarBottom() {
 	return <span className="alttab-ear alttab-ear--bottom" aria-hidden="true" />;
 }
 
-export function AltTab() {
+export function AltTab({ onOpenChange }: { onOpenChange?: (open: boolean) => void }) {
 	const [isOpen, setIsOpen] = useState(false);
 	const [windows, setWindows] = useState<AltTabWindowInfo[]>([]);
 	const [selectedIndex, setSelectedIndex] = useState(0);
@@ -106,13 +106,17 @@ export function AltTab() {
 	const [edgeTriggerEnabled, setEdgeTriggerEnabled] = useState(
 		() => localStorage.getItem("bloom-alttab-edge-trigger") === "true"
 	);
+	const [position, setPosition] = useState(() =>
+		localStorage.getItem("bloom-alttab-position") === "left" ? "left" : "right"
+	);
 	const [isEdgeHovered, setIsEdgeHovered] = useState(false);
 
 	useSettingsSync({
 		"bloom-alttab-shadow-enabled": (v) => setShadowEnabled(v !== false),
 		"bloom-alttab-shadow-intensity": (v) => setShadowIntensity(Number(v)),
 		"bloom-alttab-shadow-spread": (v) => setShadowSpread(parseInt(String(v), 10) || 0),
-		"bloom-alttab-edge-trigger": (v) => setEdgeTriggerEnabled(v === "true" || v === true)
+		"bloom-alttab-edge-trigger": (v) => setEdgeTriggerEnabled(v === "true" || v === true),
+		"bloom-alttab-position": (v) => setPosition(v === "left" ? "left" : "right")
 	});
 
 	const inputRef = useRef<HTMLInputElement>(null);
@@ -131,6 +135,10 @@ export function AltTab() {
 
 	const isPinnedRef = useRef(isPinned);
 	isPinnedRef.current = isPinned;
+
+	useEffect(() => {
+		onOpenChange?.(isOpen);
+	}, [isOpen, onOpenChange]);
 
 	const pendingConfirmRef = useRef(false);
 
@@ -492,10 +500,10 @@ export function AltTab() {
 
 	return (
 		<>
-			{/* Right edge trigger marker bar */}
+			{/* Selected edge trigger marker bar */}
 			{edgeTriggerEnabled && !isOpen && (
 				<motion.div
-					className={`alttab-edge-bar ${isEdgeHovered ? "hovered" : ""}`}
+					className={`alttab-edge-bar alttab-edge-bar--${position} ${isEdgeHovered ? "hovered" : ""}`}
 					initial={{ opacity: 0, scaleY: 0.6 }}
 					animate={{ opacity: 1, scaleY: 1 }}
 					exit={{ opacity: 0, scaleY: 0.6 }}
@@ -516,10 +524,10 @@ export function AltTab() {
 						onClick={handleClose}
 					/>
 
-					{/* Notch container attached to right edge */}
+					{/* Drawer attached to the selected screen edge */}
 					<motion.div
-						className="alttab-wrapper"
-						style={{ transformOrigin: "right center", y: "-50%" }}
+						className={`alttab-wrapper alttab-wrapper--${position}`}
+						style={{ transformOrigin: `${position} center`, y: "-50%" }}
 						initial={{ scaleX: 0, opacity: 0, y: "-50%" }}
 						animate={{ scaleX: 1, opacity: 1, y: "-50%" }}
 						exit={{
@@ -539,7 +547,7 @@ export function AltTab() {
 							className="alttab-drawer"
 							style={{
 								boxShadow: shadowEnabled
-									? `-14px 0 40px ${shadowSpread}px rgba(0, 0, 0, ${(shadowIntensity * 0.8).toFixed(3)})`
+									? `${position === "right" ? "-" : ""}14px 0 40px ${shadowSpread}px rgba(0, 0, 0, ${(shadowIntensity * 0.8).toFixed(3)})`
 									: "none"
 							}}
 							onClick={(e) => e.stopPropagation()}

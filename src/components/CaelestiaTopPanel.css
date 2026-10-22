@@ -31,6 +31,11 @@
 	font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
 }
 
+.caelestia-notch-wrapper[data-position="bottom"] {
+	top: auto;
+	bottom: 0;
+}
+
 .caelestia-notch-edge-trigger {
 	position: fixed;
 	top: 0;
@@ -40,6 +45,11 @@
 	height: 12px;
 	pointer-events: auto;
 	z-index: 99999;
+}
+
+.caelestia-notch-edge-trigger[data-position="bottom"] {
+	top: auto;
+	bottom: 0;
 }
 
 @property --ear {
@@ -88,6 +98,22 @@
 	width: var(--notch-w);
 	border-radius: 0 0 16px 16px;
 	box-shadow: var(--caelestia-notch-collapsed-shadow, 0 4px 16px rgba(0, 0, 0, 0.45));
+}
+
+.caelestia-notch[data-position="bottom"] {
+	top: auto;
+	bottom: 0;
+	border-top: 1px solid var(--c-border, rgba(255, 255, 255, 0.08));
+	border-bottom: none;
+	border-radius: 28px 28px 0 0;
+}
+
+.caelestia-notch[data-position="bottom"][data-collapsed="true"] {
+	border-radius: 16px 16px 0 0;
+}
+
+.caelestia-notch[data-position="bottom"][data-collapsed="true"].is-hover-expanded {
+	border-radius: 24px 24px 0 0;
 }
 
 .caelestia-notch[data-collapsed="true"].is-hover-expanded {
@@ -145,6 +171,10 @@
 	--ear: 0px;
 }
 
+.caelestia-notch[data-position="bottom"][data-hidden="true"] {
+	transform: translate(-50%, 120%);
+}
+
 /* Concave ears */
 .caelestia-notch-ear {
 	position: absolute;
@@ -159,6 +189,11 @@
 		right var(--morph);
 }
 
+.caelestia-notch[data-position="bottom"] .caelestia-notch-ear {
+	top: auto;
+	bottom: 0;
+}
+
 .caelestia-notch-ear--left {
 	left: calc(-1 * var(--ear));
 	background: radial-gradient(
@@ -168,6 +203,10 @@
 	);
 }
 
+.caelestia-notch[data-position="bottom"] .caelestia-notch-ear--left {
+	background: radial-gradient(circle at 0 0, transparent var(--ear), var(--surface) calc(var(--ear) + 0.5px));
+}
+
 .caelestia-notch-ear--right {
 	right: calc(-1 * var(--ear));
 	background: radial-gradient(
@@ -175,6 +214,10 @@
 		transparent var(--ear),
 		var(--surface) calc(var(--ear) + 0.5px)
 	);
+}
+
+.caelestia-notch[data-position="bottom"] .caelestia-notch-ear--right {
+	background: radial-gradient(circle at 100% 0, transparent var(--ear), var(--surface) calc(var(--ear) + 0.5px));
 }
 
 /* Shell: grid 2 rows [label | body] */
@@ -192,20 +235,22 @@
 
 /* Notch Label (collapsed button) */
 .caelestia-notch-label {
+	position: relative;
 	display: flex;
 	align-items: center;
 	justify-content: center;
 	gap: 6px;
+	width: 100%;
+	height: 100%;
 	min-height: 0;
 	overflow: hidden;
-	white-space: nowrap;
 	color: var(--c-accent, #e2869b);
 	font-size: 11px;
 	font-weight: 600;
 	cursor: pointer;
 	background: none;
 	border: 0;
-	padding: 0 14px;
+	padding: 0;
 	opacity: 0;
 	visibility: hidden;
 	transition: opacity 0.15s ease, visibility 0s 0.15s;
@@ -218,12 +263,6 @@
 }
 
 .caelestia-notch[data-collapsed="true"].is-hover-expanded .caelestia-notch-label {
-	white-space: normal;
-	padding: 12px 18px 14px 18px;
-	height: 100%;
-	width: 100%;
-	box-sizing: border-box;
-	display: block;
 	cursor: default;
 }
 
@@ -373,9 +412,9 @@
 .caelestia-handle-content {
 	display: inline-flex;
 	align-items: center;
-	gap: 6px;
+	gap: 8px;
 	width: max-content;
-	max-width: 250px;
+	max-width: 340px;
 	font-size: 11px;
 	font-weight: 600;
 	font-family: "JetBrains Mono", Consolas, monospace;
@@ -460,14 +499,96 @@
 	gap: 6px;
 }
 
+.caelestia-handle-notification-button {
+	position: relative;
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	width: 17px;
+	height: 17px;
+	padding: 0;
+	border: 0;
+	background: transparent;
+	color: var(--c-accent);
+	cursor: pointer;
+	flex-shrink: 0;
+	margin-left: 2px;
+	margin-right: 2px;
+}
+
+.caelestia-handle-notification-button:hover {
+	color: #ffffff;
+}
+
+.caelestia-handle-notification-button:disabled {
+	opacity: 0.6;
+	cursor: default;
+}
+
+.caelestia-handle-notification-count {
+	position: absolute;
+	top: -6px;
+	right: -2px;
+	min-width: 13px;
+	height: 13px;
+	padding: 0 3px;
+	border: 1px solid var(--c-panel-bg);
+	border-radius: 8px;
+	background: #ef4444;
+	color: #ffffff;
+	font-family: "Inter", sans-serif;
+	font-size: 8px;
+	font-weight: 700;
+	line-height: 12px;
+	text-align: center;
+	box-sizing: border-box;
+	z-index: 1;
+}
+
 /* Dynamic notification banner in handle */
 .notch-notification-banner {
 	display: inline-flex;
 	align-items: center;
-	gap: 9px;
+	gap: 7px;
 	padding: 0 2px;
-	max-width: 440px;
+	max-width: 360px;
 	user-select: none;
+}
+
+.notch-notification-banner.is-toast .notch-notification-text span {
+	width: max-content;
+	max-width: 220px;
+	animation: toast-message-marquee 4.5s ease-in-out 1;
+}
+
+.notch-notification-banner.is-toast .notch-notification-text {
+	align-items: flex-start;
+	flex-direction: column;
+	justify-content: center;
+	gap: 1px;
+	line-height: 12px;
+}
+
+.notch-notification-banner.is-toast .notch-notification-text strong {
+	max-width: 220px;
+	flex-shrink: 1;
+	line-height: 13px;
+	overflow: hidden;
+	text-overflow: ellipsis;
+}
+
+.notch-notification-banner.is-toast .notch-notification-text span {
+	min-height: 12px;
+	line-height: 12px;
+}
+
+@keyframes toast-message-marquee {
+	0%, 12% {
+		transform: translateX(0);
+	}
+	88%, 100% {
+		transform: translateX(-35%);
+	}
 }
 
 .notch-notif-badge {
@@ -691,7 +812,7 @@
 	white-space: nowrap;
 	overflow: hidden;
 	text-overflow: ellipsis;
-	max-width: 260px;
+	max-width: 220px;
 }
 
 .notch-notif-close-btn {
@@ -847,7 +968,7 @@
    -------------------------------------------------------------------------- */
 .caelestia-tabs {
 	display: grid;
-	grid-template-columns: repeat(4, 1fr);
+	grid-template-columns: repeat(3, 1fr);
 	position: relative;
 	border-bottom: 1px solid var(--c-border);
 	padding-bottom: 10px;
@@ -908,7 +1029,7 @@
 	position: absolute;
 	bottom: -1px;
 	left: 0;
-	width: 25%;
+	width: 33.333333%;
 	height: 2.5px;
 	background: var(--c-accent);
 	box-shadow: 0 0 10px var(--c-accent-soft);
@@ -952,12 +1073,12 @@
 
 .caelestia-views-track {
 	display: flex;
-	width: 400%;
+	width: 300%;
 	transition: transform 0.65s var(--c-fluid-ease);
 }
 
 .caelestia-view {
-	width: 25%;
+	width: 33.333333%;
 	padding: 2px;
 	flex-shrink: 0;
 	box-sizing: border-box;
@@ -1592,108 +1713,9 @@
 	justify-content: center;
 }
 
-/* --------------------------------------------------------------------------
-   TAB 2: WORKSPACES PREVIEW
-   -------------------------------------------------------------------------- */
-.caelestia-ws-grid {
-	display: grid;
-	grid-template-columns: repeat(auto-fit, minmax(130px, 1fr));
-	gap: 12px;
-	height: 240px;
-	align-items: center;
-	width: 100%;
-}
-
-.caelestia-ws-active-pill {
-	margin-left: auto;
-	font-size: 9px;
-	font-weight: 700;
-	text-transform: uppercase;
-	letter-spacing: 0.05em;
-	padding: 2px 6px;
-	border-radius: 6px;
-	background: var(--c-accent-soft);
-	color: var(--c-accent);
-}
-
-.caelestia-ws-card {
-	height: 160px;
-	border-radius: 16px;
-	background: var(--c-card-bg);
-	padding: 12px;
-	display: flex;
-	flex-direction: column;
-	justify-content: space-between;
-	cursor: pointer;
-	border: 2px solid transparent;
-	transition: all 0.3s var(--c-fluid-ease);
-	box-sizing: border-box;
-}
-
-.caelestia-ws-card:hover,
-.caelestia-ws-card.active {
-	border-color: var(--c-accent);
-	background: var(--c-card-hover);
-	transform: translateY(-4px);
-}
-
-.caelestia-ws-header {
-	display: flex;
-	align-items: center;
-	gap: 6px;
-}
-
-.caelestia-ws-num {
-	width: 20px;
-	height: 20px;
-	border-radius: 50%;
-	background: var(--c-accent);
-	color: #fff;
-	font-size: 11px;
-	font-weight: 700;
-	display: flex;
-	align-items: center;
-	justify-content: center;
-}
-
-.caelestia-ws-title {
-	font-size: 12px;
-	font-weight: 700;
-	color: var(--c-text-main);
-}
-
-.caelestia-ws-mock-window {
-	flex: 1;
-	background: var(--c-frame-bg);
-	border-radius: 10px;
-	margin-top: 8px;
-	padding: 8px;
-	display: flex;
-	flex-direction: column;
-	gap: 6px;
-	border: 1px solid var(--c-border);
-}
-
-.mock-window-bar {
-	display: flex;
-	gap: 4px;
-}
-
-.mock-dot {
-	width: 6px;
-	height: 6px;
-	border-radius: 50%;
-	background: var(--c-border);
-}
-
-.mock-window-body {
-	font-size: 10px;
-	color: var(--c-text-muted);
-	margin-top: auto;
-}
 
 /* --------------------------------------------------------------------------
-   TAB 3: SHELF (Stashed files & text)
+   TAB 2: SHELF (Stashed files & text)
    -------------------------------------------------------------------------- */
 .caelestia-shelf-badge {
 	font-size: 10px;
@@ -2084,12 +2106,14 @@
 .caelestia-notch-hover-card {
 	width: 100%;
 	height: 100%;
+	padding: 10px 16px 8px 16px;
 	display: flex;
 	flex-direction: column;
 	justify-content: space-between;
-	gap: 10px;
+	gap: 6px;
 	box-sizing: border-box;
 	user-select: none;
+	cursor: default;
 }
 
 /* Row 1: Header (Date & Location + Time & Battery) */
@@ -2153,6 +2177,49 @@
 	background: rgba(255, 255, 255, 0.08);
 	padding: 2px 6px;
 	border-radius: 6px;
+}
+
+.notch-notification-button {
+	position: relative;
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	width: 24px;
+	height: 24px;
+	padding: 0;
+	border: 0;
+	border-radius: 7px;
+	background: rgba(255, 255, 255, 0.08);
+	color: rgba(255, 255, 255, 0.85);
+	cursor: pointer;
+}
+
+.notch-notification-button:hover {
+	background: var(--c-accent-soft);
+	color: #ffffff;
+}
+
+.notch-notification-button:disabled {
+	opacity: 0.6;
+	cursor: default;
+}
+
+.notch-notification-count {
+	position: absolute;
+	top: -5px;
+	right: -6px;
+	min-width: 14px;
+	height: 14px;
+	padding: 0 3px;
+	border: 1px solid var(--c-panel-bg);
+	border-radius: 8px;
+	background: #ef4444;
+	color: #ffffff;
+	font-size: 9px;
+	font-weight: 700;
+	line-height: 14px;
+	text-align: center;
+	box-sizing: border-box;
 }
 
 /* Row 2: Player Control Kecil */
@@ -2343,4 +2410,231 @@
 	text-align: right;
 	font-variant-numeric: tabular-nums;
 	flex-shrink: 0;
+}
+
+/* ==========================================================================
+   Notch Hover Card Slides (Notifications & Active Notch)
+   ========================================================================== */
+.notch-hover-slide {
+	width: 100%;
+	flex: 1;
+	min-height: 0;
+	display: flex;
+	flex-direction: column;
+}
+
+.notch-hover-slide-current {
+	justify-content: space-between;
+	gap: 8px;
+}
+
+.notch-hover-slide-notif {
+	gap: 6px;
+}
+
+/* Notification slide header */
+.notch-hover-notif-header {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	width: 100%;
+	flex-shrink: 0;
+}
+
+.notch-hover-notif-title-wrap {
+	display: flex;
+	align-items: center;
+	gap: 6px;
+}
+
+.notch-hover-notif-header-icon {
+	color: var(--c-accent, #d47a96);
+}
+
+.notch-hover-notif-heading {
+	font-size: 12px;
+	font-weight: 600;
+	color: #ffffff;
+	letter-spacing: -0.01em;
+}
+
+.notch-hover-notif-count-badge {
+	font-size: 9.5px;
+	font-weight: 700;
+	background: var(--c-accent, #d47a96);
+	color: #ffffff;
+	padding: 1px 6px;
+	border-radius: 10px;
+	line-height: 1.3;
+}
+
+.notch-hover-notif-actions {
+	display: flex;
+	align-items: center;
+	gap: 6px;
+}
+
+.notch-hover-notif-btn {
+	font-size: 10px;
+	font-weight: 500;
+	color: rgba(255, 255, 255, 0.75);
+	background: rgba(255, 255, 255, 0.08);
+	border: 1px solid rgba(255, 255, 255, 0.06);
+	border-radius: 6px;
+	padding: 2px 7px;
+	cursor: pointer;
+	transition: background 0.15s ease, color 0.15s ease;
+}
+
+.notch-hover-notif-btn:hover {
+	background: rgba(255, 255, 255, 0.16);
+	color: #ffffff;
+}
+
+/* Notification items list */
+.notch-hover-notif-list {
+	display: flex;
+	flex-direction: column;
+	gap: 5px;
+	flex: 1;
+	min-height: 0;
+	max-height: 108px;
+	overflow-y: auto;
+	padding-right: 2px;
+}
+
+.notch-hover-notif-list::-webkit-scrollbar {
+	width: 3px;
+}
+
+.notch-hover-notif-list::-webkit-scrollbar-thumb {
+	background: rgba(255, 255, 255, 0.18);
+	border-radius: 2px;
+}
+
+.notch-hover-notif-item {
+	display: flex;
+	align-items: center;
+	gap: 9px;
+	background: rgba(255, 255, 255, 0.05);
+	border: 1px solid rgba(255, 255, 255, 0.07);
+	border-radius: 9px;
+	padding: 5px 9px;
+	cursor: pointer;
+	transition: background 0.15s ease, border-color 0.15s ease, transform 0.1s ease;
+	flex-shrink: 0;
+}
+
+.notch-hover-notif-item:hover {
+	background: rgba(255, 255, 255, 0.1);
+	border-color: rgba(255, 255, 255, 0.14);
+}
+
+.notch-hover-notif-item:active {
+	transform: scale(0.99);
+}
+
+.notch-hover-notif-icon-badge {
+	width: 24px;
+	height: 24px;
+	border-radius: 7px;
+	background: rgba(255, 255, 255, 0.08);
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	flex-shrink: 0;
+}
+
+.notch-hover-notif-content {
+	display: flex;
+	flex-direction: column;
+	flex: 1;
+	min-width: 0;
+	text-align: left;
+}
+
+.notch-hover-notif-top {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: 6px;
+}
+
+.notch-hover-notif-app {
+	font-size: 11px;
+	font-weight: 600;
+	color: #ffffff;
+	white-space: nowrap;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	line-height: 1.25;
+}
+
+.notch-hover-notif-time {
+	font-size: 9.5px;
+	font-weight: 500;
+	color: rgba(255, 255, 255, 0.45);
+	font-variant-numeric: tabular-nums;
+	flex-shrink: 0;
+}
+
+.notch-hover-notif-msg {
+	font-size: 10px;
+	font-weight: 400;
+	color: rgba(255, 255, 255, 0.65);
+	white-space: nowrap;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	line-height: 1.25;
+}
+
+.notch-hover-notif-close {
+	background: none;
+	border: none;
+	color: rgba(255, 255, 255, 0.4);
+	width: 18px;
+	height: 18px;
+	border-radius: 50%;
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	cursor: pointer;
+	padding: 0;
+	flex-shrink: 0;
+	transition: color 0.15s ease, background 0.15s ease;
+}
+
+.notch-hover-notif-close:hover {
+	color: #ffffff;
+	background: rgba(255, 255, 255, 0.14);
+}
+
+/* 2-Slide dot indicators */
+.notch-hover-dots {
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	gap: 6px;
+	flex-shrink: 0;
+	padding-top: 1px;
+}
+
+.notch-hover-dot {
+	width: 6px;
+	height: 5px;
+	padding: 0;
+	border: none;
+	border-radius: 3px;
+	background: rgba(255, 255, 255, 0.25);
+	cursor: pointer;
+	transition: width 0.2s cubic-bezier(0.16, 1, 0.3, 1), background 0.2s ease;
+}
+
+.notch-hover-dot:hover {
+	background: rgba(255, 255, 255, 0.5);
+}
+
+.notch-hover-dot.active {
+	width: 16px;
+	background: var(--c-accent, #d47a96);
 }

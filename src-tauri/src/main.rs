@@ -4,6 +4,7 @@ mod bluetooth;
 mod commands;
 mod diagnostics;
 mod dock_extras;
+mod notifications;
 mod services;
 mod shelf;
 mod shelf_preview;
@@ -182,8 +183,10 @@ fn main() {
             capture_window_thumbnail,
             get_wifi_status,
             set_wifi_state,
+            wifi_toggle,
             get_bluetooth_state,
             set_bluetooth_state,
+            bluetooth_toggle,
             open_bluetooth_settings,
             open_airplane_mode_settings,
             set_brightness,
@@ -225,7 +228,13 @@ fn main() {
             set_power_preset,
             get_foreground_app_name,
             is_autostart_enabled,
-            set_autostart
+            set_autostart,
+            notifications::windows_notification_access_status,
+            notifications::request_windows_notification_access,
+            notifications::get_windows_notifications,
+            notifications::open_windows_notification_app,
+            notifications::clear_windows_notifications,
+            notifications::remove_windows_notification
         ])
         .setup(|app| {
             init_taskbar_marker(app.handle());

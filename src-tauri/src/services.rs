@@ -2751,7 +2751,15 @@ fn top_edge_dwell_ms(app_handle: &AppHandle) -> i64 {
 
 /// True when the cursor sits inside the top-edge hot band on the primary
 /// monitor. Shared by the dwell gate and top-edge hit-testing continuity.
-fn in_top_edge_band(cursor: windows::Win32::Foundation::POINT, scale: f64) -> bool {
+fn notch_at_bottom(app_handle: &AppHandle) -> bool {
+    crate::utils::get_setting_str(app_handle, "bloom-notch-position").as_deref() == Some("bottom")
+}
+
+fn in_notch_edge_band(
+    app_handle: &AppHandle,
+    cursor: windows::Win32::Foundation::POINT,
+    scale: f64,
+) -> bool {
     let (mon_x, mon_y) = MH_CACHED_MON_POS
         .lock()
         .ok()
@@ -2764,14 +2772,29 @@ fn in_top_edge_band(cursor: windows::Win32::Foundation::POINT, scale: f64) -> bo
         .map(|s| s.0 as i32)
         .unwrap_or(1920);
 
-    cursor.y <= (mon_y + (TOP_EDGE_BAND_PX * scale) as i32)
-        && cursor.x >= mon_x
+    let mon_h = MH_CACHED_MON_SIZE
+        .lock()
+        .ok()
+        .and_then(|g| *g)
+        .map(|s| s.1 as i32)
+        .unwrap_or(1080);
+    (if notch_at_bottom(app_handle) {
+        cursor.y >= mon_y + mon_h - (TOP_EDGE_BAND_PX * scale) as i32
+            && cursor.y <= mon_y + mon_h
+    } else {
+        cursor.y >= mon_y
+            && cursor.y <= mon_y + (TOP_EDGE_BAND_PX * scale) as i32
+    }) && cursor.x >= mon_x
         && cursor.x <= (mon_x + mon_w)
 }
 
 /// True when the cursor sits inside the top-edge hot band within the notch's horizontal span.
-fn in_notch_top_band(cursor: windows::Win32::Foundation::POINT, scale: f64) -> bool {
-    if !in_top_edge_band(cursor, scale) {
+fn in_notch_top_band(
+    app_handle: &AppHandle,
+    cursor: windows::Win32::Foundation::POINT,
+    scale: f64,
+) -> bool {
+    if !in_notch_edge_band(app_handle, cursor, scale) {
         return false;
     }
     let (mon_x, _) = MH_CACHED_MON_POS
@@ -2822,7 +2845,7 @@ fn top_edge_armed_for(
     now: i64,
     scale: f64,
 ) -> bool {
-    if !in_notch_top_band(cursor, scale) {
+    if !in_notch_top_band(app_handle, cursor, scale) {
         MH_TOP_EDGE_ENTER_MS.store(0, Ordering::Relaxed);
         MH_TOP_EDGE_ARMED.store(false, Ordering::Relaxed);
         return false;
@@ -2937,8 +2960,9 @@ fn update_main_interaction(
                 };
                 let rx = win_pos.x + (r.x as f64 * scale) as i32 - pad_x - hyst;
                 let rw = (r.width as f64 * scale) as i32 + (pad_x * 2) + (hyst * 2);
-                let ry_top = win_pos.y;
-                let ry_bottom = win_pos.y + (r.height as f64 * scale) as i32 + pad_y_bottom + hyst;
+                let ry_top = win_pos.y + (r.y as f64 * scale) as i32 - hyst;
+                let notch_height = (r.height as f64 * scale) as i32;
+                let ry_bottom = ry_top + notch_height + pad_y_bottom + hyst;
 
                 let in_notch_rect = cursor.x >= rx
                     && cursor.x <= (rx + rw)
@@ -2953,7 +2977,7 @@ fn update_main_interaction(
                 // the notch being on screen (or a live hover) so a hidden
                 // notch still can't swallow pass-by clicks.
                 let edge_pad = (60.0 * scale) as i32;
-                let in_top_span = in_top_edge_band(cursor, scale)
+                let in_top_span = in_notch_edge_band(app_handle, cursor, scale)
                     && cursor.x >= rx - edge_pad
                     && cursor.x <= rx + rw + edge_pad;
 
@@ -3005,8 +3029,8 @@ fn update_main_interaction(
     }
 }
 
-/// Right-edge detection for Alt+Tab window switcher drawer.
-fn in_alttab_right_band(cursor: windows::Win32::Foundation::POINT, scale: f64) -> bool {
+/// Selected-side edge detection for the Alt+Tab window switcher drawer.
+fn in_alttab_edge_band(app_handle: &AppHandle, cursor: windows::Win32::Foundation::POINT, scale: f64) -> bool {
     let (mon_x, mon_y) = MH_CACHED_MON_POS
         .lock()
         .ok()
@@ -3022,18 +3046,23 @@ fn in_alttab_right_band(cursor: windows::Win32::Foundation::POINT, scale: f64) -
     let corner_margin = (48.0 * scale) as i32;
     let right_edge_band = (BOTTOM_EDGE_BAND_PX * scale) as i32;
 
-    cursor.x >= (mon_x + mon_w - right_edge_band)
-        && cursor.x <= (mon_x + mon_w)
-        && cursor.y >= (mon_y + corner_margin)
-        && cursor.y <= (mon_y + mon_h - corner_margin)
+    let left = crate::utils::get_setting_str(app_handle, "bloom-alttab-position").as_deref()
+        == Some("left");
+    let x_inside = if left {
+        cursor.x >= mon_x && cursor.x <= mon_x + right_edge_band
+    } else {
+        cursor.x >= mon_x + mon_w - right_edge_band && cursor.x <= mon_x + mon_w
+    };
+    x_inside && cursor.y >= (mon_y + corner_margin) && cursor.y <= (mon_y + mon_h - corner_margin)
 }
 
 fn alttab_edge_armed_for(
+    app_handle: &AppHandle,
     cursor: windows::Win32::Foundation::POINT,
     now: i64,
     scale: f64,
 ) -> bool {
-    if !in_alttab_right_band(cursor, scale) {
+    if !in_alttab_edge_band(app_handle, cursor, scale) {
         MH_ALTTAB_EDGE_ENTER_MS.store(0, Ordering::Relaxed);
         MH_ALTTAB_EDGE_ARMED.store(false, Ordering::Relaxed);
         return false;
@@ -3082,7 +3111,7 @@ fn update_alttab_edge_interaction(
     }
 
     let scale = MH_CACHED_MON_SCALE.lock().unwrap().unwrap_or(1.0);
-    let in_band = in_alttab_right_band(cursor, scale);
+    let in_band = in_alttab_edge_band(app_handle, cursor, scale);
 
     let prev_hover = MH_LAST_ALTTAB_EDGE_HOVER.load(Ordering::Relaxed);
     let new_hover = if in_band { 1 } else { 0 };
@@ -3091,7 +3120,7 @@ fn update_alttab_edge_interaction(
         MH_LAST_ALTTAB_EDGE_HOVER.store(new_hover, Ordering::Relaxed);
     }
 
-    if alttab_edge_armed_for(cursor, now, scale) {
+    if alttab_edge_armed_for(app_handle, cursor, now, scale) {
         let was_active = ALT_TAB_ACTIVE.swap(true, Ordering::Relaxed);
         if !was_active {
             if MH_LAST_ALTTAB_EDGE_HOVER.swap(0, Ordering::Relaxed) != 0 {
@@ -3153,6 +3182,31 @@ fn dock_edge_dwell_ms(app_handle: &AppHandle) -> i64 {
         .clamp(0, 2000)
 }
 
+fn in_dock_edge_band(
+    app_handle: &AppHandle,
+    cursor: windows::Win32::Foundation::POINT,
+    scale: f64,
+) -> bool {
+    let (mon_x, mon_y) = MH_CACHED_MON_POS
+        .lock()
+        .ok()
+        .and_then(|g| *g)
+        .unwrap_or((0, 0));
+    let (mon_w, mon_h) = MH_CACHED_MON_SIZE
+        .lock()
+        .ok()
+        .and_then(|g| *g)
+        .map(|s| (s.0 as i32, s.1 as i32))
+        .unwrap_or((1920, 1080));
+    let band = (BOTTOM_EDGE_BAND_PX * scale) as i32;
+    match configured_dock_position(app_handle).as_str() {
+        "right" => cursor.x >= mon_x + mon_w - band && cursor.x <= mon_x + mon_w,
+        "top" => cursor.y >= mon_y && cursor.y <= mon_y + band,
+        "bottom" => cursor.y >= mon_y + mon_h - band && cursor.y <= mon_y + mon_h,
+        _ => cursor.x >= mon_x && cursor.x <= mon_x + band,
+    }
+}
+
 /// True once the cursor has stayed inside the bottom band long enough to count
 /// as a deliberate reveal. Mere contact does not arm: a pass along the bottom
 /// strip on the way to a maximized window's bottom controls must not reveal the
@@ -3167,21 +3221,7 @@ fn dock_edge_armed_for(
     now: i64,
     scale: f64,
 ) -> bool {
-    let (mon_x, mon_y) = MH_CACHED_MON_POS
-        .lock()
-        .ok()
-        .and_then(|g| *g)
-        .unwrap_or((0, 0));
-    let (_mon_w, mon_h) = MH_CACHED_MON_SIZE
-        .lock()
-        .ok()
-        .and_then(|g| *g)
-        .map(|s| (s.0 as i32, s.1 as i32))
-        .unwrap_or((1920, 1080));
-
-    let in_band = cursor.x <= (mon_x + (BOTTOM_EDGE_BAND_PX * scale) as i32)
-        && cursor.y >= mon_y
-        && cursor.y <= (mon_y + mon_h);
+    let in_band = in_dock_edge_band(app_handle, cursor, scale);
 
     if !in_band {
         MH_DOCK_EDGE_ENTER_MS.store(0, Ordering::Relaxed);
@@ -3241,18 +3281,6 @@ fn update_dock_interaction(
         return;
     }
 
-    let (mon_x, mon_y) = MH_CACHED_MON_POS
-        .lock()
-        .ok()
-        .and_then(|g| *g)
-        .unwrap_or((0, 0));
-    let (_mon_w, mon_h) = MH_CACHED_MON_SIZE
-        .lock()
-        .ok()
-        .and_then(|g| *g)
-        .map(|s| (s.0 as i32, s.1 as i32))
-        .unwrap_or((1920, 1080));
-
     let mut is_click_interactive = false;
     let mut is_hovered = false;
     let mut dock_span: Option<(i32, i32)> = None;
@@ -3292,7 +3320,11 @@ fn update_dock_interaction(
                     {
                         is_click_interactive = true;
                     }
-                    dock_span = Some((ry, ry + rh));
+                    dock_span = if matches!(configured_dock_position(app_handle).as_str(), "top" | "bottom") {
+                        Some((rx, rx + rw))
+                    } else {
+                        Some((ry, ry + rh))
+                    };
                 }
             }
 
@@ -3323,9 +3355,7 @@ fn update_dock_interaction(
     let in_dock_hover = DOCK_IS_HOVERED.load(Ordering::Relaxed);
     let scale = dock_win.scale_factor().unwrap_or(1.0);
     let edge_armed = dock_edge_armed_for(app_handle, cursor, now, scale);
-    let at_left_edge = cursor.x <= (mon_x + (BOTTOM_EDGE_BAND_PX * scale) as i32)
-        && cursor.y >= mon_y
-        && cursor.y <= (mon_y + mon_h);
+    let at_dock_edge = in_dock_edge_band(app_handle, cursor, scale);
 
     if edge_armed || in_dock_hover {
         is_hovered = true;
@@ -3336,10 +3366,12 @@ fn update_dock_interaction(
     // its vertical span, so the reveal can't be clicked through mid-animation.
     // Only an armed edge may claim the strip; the corners and a mere pass stay
     // click-through.
-    if at_left_edge && edge_armed {
-        if let Some((span_top, span_bottom)) = dock_span {
+    if at_dock_edge && edge_armed {
+        if let Some((span_start, span_end)) = dock_span {
             let edge_pad = (60.0 * scale) as i32;
-            if cursor.y >= span_top - edge_pad && cursor.y <= span_bottom + edge_pad {
+            let horizontal = matches!(configured_dock_position(app_handle).as_str(), "top" | "bottom");
+            let coord = if horizontal { cursor.x } else { cursor.y };
+            if coord >= span_start - edge_pad && coord <= span_end + edge_pad {
                 is_click_interactive = true;
             }
         }
@@ -3908,13 +3940,17 @@ pub fn register_appbar(window: tauri::WebviewWindow) {
         let hwnd = window.hwnd().unwrap();
         let scale = monitor.scale_factor();
         let bloom_scale = crate::utils::get_bloom_scale(window.app_handle());
+        let notch_bottom = crate::utils::get_setting_str(window.app_handle(), "bloom-notch-position")
+            .as_deref()
+            == Some("bottom");
         let ph = ((420.0 * bloom_scale) * scale) as i32;
-        let pr = 0; // 0px top margin - window touches the top edge of the screen
+        let pr = 0; // zero reservation keeps the selected edge flush with the screen
 
         unsafe {
             use windows::Win32::Foundation::RECT;
             use windows::Win32::UI::Shell::{
-                SHAppBarMessage, ABE_TOP, ABM_NEW, ABM_QUERYPOS, ABM_REMOVE, ABM_SETPOS, APPBARDATA,
+                SHAppBarMessage, ABE_BOTTOM, ABE_TOP, ABM_NEW, ABM_QUERYPOS, ABM_REMOVE,
+                ABM_SETPOS, APPBARDATA,
             };
             use windows::Win32::UI::WindowsAndMessaging::{
                 GetWindowLongPtrW, GetWindowRect, SetWindowLongPtrW, SetWindowPos, GWL_EXSTYLE,
@@ -3949,13 +3985,23 @@ pub fn register_appbar(window: tauri::WebviewWindow) {
             }
 
             if MAIN_APPBAR_REGISTERED.load(Ordering::Relaxed) {
-                abd.uEdge = ABE_TOP;
-                abd.rc = RECT {
-                    left: m_pos.x,
-                    top: m_pos.y,
-                    right: m_pos.x + m_size.width as i32,
-                    bottom: m_pos.y + pr,
-                };
+                if notch_bottom {
+                    abd.uEdge = ABE_BOTTOM;
+                    abd.rc = RECT {
+                        left: m_pos.x,
+                        top: m_pos.y + m_size.height as i32 - pr,
+                        right: m_pos.x + m_size.width as i32,
+                        bottom: m_pos.y + m_size.height as i32,
+                    };
+                } else {
+                    abd.uEdge = ABE_TOP;
+                    abd.rc = RECT {
+                        left: m_pos.x,
+                        top: m_pos.y,
+                        right: m_pos.x + m_size.width as i32,
+                        bottom: m_pos.y + pr,
+                    };
+                }
 
                 SHAppBarMessage(ABM_QUERYPOS, &mut abd);
                 SHAppBarMessage(ABM_SETPOS, &mut abd);
@@ -3969,6 +4015,8 @@ pub fn register_appbar(window: tauri::WebviewWindow) {
             };
             let final_top = if MAIN_APPBAR_REGISTERED.load(Ordering::Relaxed) {
                 abd.rc.top
+            } else if notch_bottom {
+                m_pos.y + m_size.height as i32 - ph
             } else {
                 m_pos.y
             };
@@ -4055,7 +4103,15 @@ fn set_main_appbar_reservation(main_win: tauri::WebviewWindow, reserve: bool) {
             let m_pos = monitor.position();
             let scale = monitor.scale_factor();
             let bloom_scale = crate::utils::get_bloom_scale(main_win.app_handle());
+            let notch_bottom = crate::utils::get_setting_str(main_win.app_handle(), "bloom-notch-position")
+                .as_deref()
+                == Some("bottom");
             let ph = ((420.0 * bloom_scale) * scale) as i32;
+            let y = if notch_bottom {
+                m_pos.y + m_size.height as i32 - ph
+            } else {
+                m_pos.y
+            };
             unsafe {
                 use windows::Win32::UI::WindowsAndMessaging::{
                     SetWindowPos, SWP_FRAMECHANGED, SWP_NOACTIVATE, SWP_NOZORDER,
@@ -4064,7 +4120,7 @@ fn set_main_appbar_reservation(main_win: tauri::WebviewWindow, reserve: bool) {
                     hwnd,
                     None,
                     m_pos.x,
-                    m_pos.y,
+                    y,
                     m_size.width as i32,
                     ph,
                     SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED,
@@ -4125,6 +4181,26 @@ pub fn disable_dock_appbar(window: tauri::WebviewWindow) {
     DOCK_APPBAR_REGISTERED.store(false, Ordering::Relaxed);
 }
 
+fn configured_dock_position(app: &AppHandle) -> String {
+    match crate::utils::get_setting_str(app, "bloom-dock-position").as_deref() {
+        Some("right") => "right".into(),
+        Some("top") => "top".into(),
+        Some("bottom") => "bottom".into(),
+        _ => "left".into(),
+    }
+}
+
+pub fn reposition_dock(app: &AppHandle, window: tauri::WebviewWindow) {
+    if !crate::utils::dock_enabled() {
+        return;
+    }
+    if get_setting_str(app, "bloom-dock-mode").as_deref() == Some("fixed") {
+        register_dock_appbar(window);
+    } else {
+        reposition_autohide_dock(app, window);
+    }
+}
+
 fn register_dock_appbar_inner(window: tauri::WebviewWindow, attempt: i32) {
     // Registration retries may outlive a settings change that disabled the dock.
     if !crate::utils::dock_enabled() {
@@ -4138,11 +4214,22 @@ fn register_dock_appbar_inner(window: tauri::WebviewWindow, attempt: i32) {
         };
         let scale = monitor.scale_factor();
         let bloom_scale = crate::utils::get_bloom_scale(window.app_handle());
+        let position = configured_dock_position(window.app_handle());
+        let horizontal = position == "top" || position == "bottom";
+        let span = (960.0 * scale).round() as u32;
+        let target_size = if horizontal {
+            tauri::PhysicalSize::new(m_size.width, span)
+        } else {
+            tauri::PhysicalSize::new(span, m_size.height)
+        };
+        if window.outer_size().ok() != Some(target_size) {
+            let _ = window.set_size(target_size);
+        }
 
-        // pw = full physical window width. outer_size() can return 0 before the
-        // window has rendered. Never guess a value — bail and let the retry wrapper handle it.
-        let pw = window.outer_size().map(|s| s.width as i32).unwrap_or(0);
-        if pw <= 10 {
+        let window_size = window.outer_size().unwrap_or_default();
+        let window_width = window_size.width as i32;
+        let window_height = window_size.height as i32;
+        if window_width <= 10 || window_height <= 10 {
             if attempt < 10 {
                 let w = window.clone();
                 tauri::async_runtime::spawn(async move {
@@ -4165,8 +4252,8 @@ fn register_dock_appbar_inner(window: tauri::WebviewWindow, attempt: i32) {
         unsafe {
             use windows::Win32::Foundation::RECT;
             use windows::Win32::UI::Shell::{
-                SHAppBarMessage, ABE_LEFT, ABM_NEW, ABM_QUERYPOS, ABM_REMOVE, ABM_SETPOS,
-                APPBARDATA,
+                SHAppBarMessage, ABE_BOTTOM, ABE_LEFT, ABE_RIGHT, ABE_TOP, ABM_NEW,
+                ABM_QUERYPOS, ABM_REMOVE, ABM_SETPOS, APPBARDATA,
             };
             use windows::Win32::UI::WindowsAndMessaging::{
                 GetWindowLongPtrW, GetWindowRect, RegisterWindowMessageW, SetWindowLongPtrW,
@@ -4213,22 +4300,59 @@ fn register_dock_appbar_inner(window: tauri::WebviewWindow, attempt: i32) {
             }
 
             if DOCK_APPBAR_REGISTERED.load(Ordering::Relaxed) {
-                abd.uEdge = ABE_LEFT;
-                abd.rc = RECT {
-                    left: m_pos.x,
-                    top: m_pos.y,
-                    right: m_pos.x + pr,
-                    bottom: m_pos.y + m_size.height as i32,
-                };
+                match position.as_str() {
+                    "right" => {
+                        abd.uEdge = ABE_RIGHT;
+                        abd.rc = RECT {
+                            left: m_pos.x + m_size.width as i32 - pr,
+                            top: m_pos.y,
+                            right: m_pos.x + m_size.width as i32,
+                            bottom: m_pos.y + m_size.height as i32,
+                        };
+                    }
+                    "top" => {
+                        abd.uEdge = ABE_TOP;
+                        abd.rc = RECT {
+                            left: m_pos.x,
+                            top: m_pos.y,
+                            right: m_pos.x + m_size.width as i32,
+                            bottom: m_pos.y + pr,
+                        };
+                    }
+                    "bottom" => {
+                        abd.uEdge = ABE_BOTTOM;
+                        abd.rc = RECT {
+                            left: m_pos.x,
+                            top: m_pos.y + m_size.height as i32 - pr,
+                            right: m_pos.x + m_size.width as i32,
+                            bottom: m_pos.y + m_size.height as i32,
+                        };
+                    }
+                    _ => {
+                        abd.uEdge = ABE_LEFT;
+                        abd.rc = RECT {
+                            left: m_pos.x,
+                            top: m_pos.y,
+                            right: m_pos.x + pr,
+                            bottom: m_pos.y + m_size.height as i32,
+                        };
+                    }
+                }
 
                 SHAppBarMessage(ABM_QUERYPOS, &mut abd);
                 SHAppBarMessage(ABM_SETPOS, &mut abd);
             }
 
-            // Force the window to the actual left of the screen:
-            let final_x = m_pos.x;
-            let final_y = m_pos.y;
-            let final_height = m_size.height as i32;
+            let final_x = if position == "right" {
+                m_pos.x + m_size.width as i32 - window_width
+            } else {
+                m_pos.x
+            };
+            let final_y = if position == "bottom" {
+                m_pos.y + m_size.height as i32 - window_height
+            } else {
+                m_pos.y
+            };
 
             let mut current_rect = RECT::default();
             let mut already_positioned = false;
@@ -4237,8 +4361,8 @@ fn register_dock_appbar_inner(window: tauri::WebviewWindow, attempt: i32) {
                 let current_height = current_rect.bottom - current_rect.top;
                 if current_rect.left == final_x
                     && current_rect.top == final_y
-                    && current_width == pw
-                    && current_height == final_height
+                    && current_width == window_width
+                    && current_height == window_height
                 {
                     already_positioned = true;
                 }
@@ -4250,8 +4374,8 @@ fn register_dock_appbar_inner(window: tauri::WebviewWindow, attempt: i32) {
                     None,
                     final_x,
                     final_y,
-                    pw,
-                    final_height,
+                    window_width,
+                    window_height,
                     SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED,
                 )
                 .is_err()
@@ -4262,8 +4386,8 @@ fn register_dock_appbar_inner(window: tauri::WebviewWindow, attempt: i32) {
             if GetWindowRect(hwnd, &mut placed).is_err()
                 || placed.left != final_x
                 || placed.top != final_y
-                || placed.right - placed.left != pw
-                || placed.bottom - placed.top != final_height
+                || placed.right - placed.left != window_width
+                || placed.bottom - placed.top != window_height
             {
                 return;
             }
@@ -4587,12 +4711,7 @@ fn reposition_all_windows(app_handle: &AppHandle) {
     // a dock that the user had previously disabled.
     if crate::utils::dock_enabled() {
         if let Some(dock_win) = app_handle.get_webview_window("dock") {
-            if get_setting_str(app_handle, "bloom-dock-mode").as_deref() == Some("fixed") {
-                register_dock_appbar(dock_win);
-            } else {
-                // Auto-hide mode: reposition dock at bottom of screen
-                reposition_autohide_dock(app_handle, dock_win);
-            }
+            reposition_dock(app_handle, dock_win);
         }
     }
     if NATIVE_TASKBAR_HIDDEN.load(Ordering::Relaxed) {
@@ -4612,7 +4731,7 @@ fn reposition_all_windows(app_handle: &AppHandle) {
     }
 }
 
-fn reposition_autohide_dock(app_handle: &AppHandle, dock_win: tauri::WebviewWindow) {
+pub fn reposition_autohide_dock(app_handle: &AppHandle, dock_win: tauri::WebviewWindow) {
     let dock_clone = dock_win.clone();
     let ah = app_handle.clone();
     tauri::async_runtime::spawn(async move {
@@ -4625,20 +4744,36 @@ fn reposition_autohide_dock(app_handle: &AppHandle, dock_win: tauri::WebviewWind
                 Ok(h) => h.0 as isize,
                 Err(_) => continue,
             };
-            let ph = match dock_clone.outer_size() {
-                Ok(s) => s.height as i32,
-                Err(_) => continue,
-            };
-            if ph <= 10 {
-                continue;
-            }
             let monitor_info = dock_clone.primary_monitor().ok().flatten().map(|m| {
                 let s = m.size();
                 let p = m.position();
-                (s.width as i32, s.height as i32, p.x, p.y)
+                (s.width, s.height, p.x, p.y, m.scale_factor())
             });
-            if let Some((m_w, m_h, m_x, m_y)) = monitor_info {
-                let final_y = m_y + m_h - ph;
+            if let Some((m_w, m_h, m_x, m_y, scale)) = monitor_info {
+                let position = configured_dock_position(&ah);
+                let horizontal = position == "top" || position == "bottom";
+                let span = (960.0 * scale).round() as u32;
+                let target_size = if horizontal {
+                    tauri::PhysicalSize::new(m_w, span)
+                } else {
+                    tauri::PhysicalSize::new(span, m_h)
+                };
+                let _ = dock_clone.set_size(target_size);
+                let (window_width, window_height) = if horizontal {
+                    (m_w as i32, span as i32)
+                } else {
+                    (span as i32, m_h as i32)
+                };
+                let final_x = if position == "right" {
+                    m_x + m_w as i32 - window_width
+                } else {
+                    m_x
+                };
+                let final_y = if position == "bottom" {
+                    m_y + m_h as i32 - window_height
+                } else {
+                    m_y
+                };
                 unsafe {
                     use windows::Win32::Foundation::HWND;
                     use windows::Win32::UI::WindowsAndMessaging::{
@@ -4647,10 +4782,10 @@ fn reposition_autohide_dock(app_handle: &AppHandle, dock_win: tauri::WebviewWind
                     let _ = SetWindowPos(
                         HWND(hwnd_val as *mut _),
                         None,
-                        m_x,
+                        final_x,
                         final_y,
-                        m_w,
-                        ph,
+                        window_width,
+                        window_height,
                         SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED,
                     );
                 }

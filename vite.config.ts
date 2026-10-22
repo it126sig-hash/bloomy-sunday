@@ -33,6 +33,9 @@ export default defineConfig(async () => ({
 
 	// Multiple HTML entry points
 	build: {
+			// Preserve the winapp loose-layout package in dist/AppX; the build
+			// script cleans only Vite-owned output before bundling.
+			emptyOutDir: false,
 		rollupOptions: {
 			input: {
 				main: "index.html",

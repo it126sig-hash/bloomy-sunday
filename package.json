@@ -1,13 +1,13 @@
 {
   "name": "bloom",
-  "version": "0.5.0",
+  "version": "0.5.5",
   "description": "Bloomy Sunday - Customized desktop shell for Windows (Fork of Bloom v3.10)",
   "private": true,
   "license": "GPL-3.0-only",
   "type": "module",
   "scripts": {
     "dev": "vite",
-    "build": "tsc && vite build",
+    "build": "tsc && bun scripts/clean-vite-output.mjs && vite build",
     "preview": "vite preview",
     "tauri": "tauri",
     "bump": "bun scripts/bump-version.mjs",

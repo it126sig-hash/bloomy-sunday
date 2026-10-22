@@ -570,6 +570,7 @@ function OverlayApp() {
 
 	type Mode = "idle" | "controls" | "splash" | "updating";
 	const [mode, setMode] = useState<Mode>("idle");
+	const [altTabOpen, setAltTabOpen] = useState(false);
 	const [updateStatus, setUpdateStatus] = useState<string>("checking");
 	const [updateProgress, setUpdateProgress] = useState(0);
 
@@ -827,7 +828,7 @@ function OverlayApp() {
 					hideWindowTimeoutRef.current = null;
 				}
 
-				if (mode === "idle") {
+				if (mode === "idle" && !altTabOpen) {
 					if (cornersEnabled) {
 						// Keep overlay visible for click-through screen corners
 						await invoke("sync_overlay_position");
@@ -856,7 +857,7 @@ function OverlayApp() {
 		return () => {
 			if (hideWindowTimeoutRef.current) clearTimeout(hideWindowTimeoutRef.current);
 		};
-	}, [mode, cornersEnabled]);
+	}, [mode, cornersEnabled, altTabOpen]);
 
 	// ── Volume Controls ──
 	const sendVolume = useTrailingThrottle((newVol: number) => {
@@ -1019,7 +1020,7 @@ function OverlayApp() {
 			{/* Alt+Tab Task Switcher */}
 			{mode !== "splash" && mode !== "updating" && (
 				<div style={{ zoom: scale }}>
-					<AltTab />
+					<AltTab onOpenChange={setAltTabOpen} />
 				</div>
 			)}
 

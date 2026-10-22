@@ -205,6 +205,8 @@ function SettingsApp() {
 						<NotchTab
 							notchMode={settings.notchMode}
 							setNotchModeValue={settings.setNotchModeValue}
+							notchPosition={settings.notchPosition}
+							setNotchPositionValue={settings.setNotchPositionValue}
 							notchEdgeDelay={settings.notchEdgeDelay}
 							handleNotchEdgeDelayChange={settings.handleNotchEdgeDelayChange}
 							notchHoverExpand={settings.notchHoverExpand}
@@ -234,6 +236,8 @@ function SettingsApp() {
 						<DockTab
 							dockEnabled={settings.dockEnabled}
 							toggleDock={settings.toggleDock}
+							dockPosition={settings.dockPosition}
+							setDockPositionValue={settings.setDockPositionValue}
 							dockMode={settings.dockMode}
 							setDockModeValue={settings.setDockModeValue}
 							dockEdgeDelay={settings.dockEdgeDelay}
@@ -246,6 +250,8 @@ function SettingsApp() {
 							toggleDockWinNumber={settings.toggleDockWinNumber}
 							alttabEnabled={settings.alttabEnabled}
 							toggleAlttab={settings.toggleAlttab}
+							alttabPosition={settings.alttabPosition}
+							setAlttabPositionValue={settings.setAlttabPositionValue}
 							alttabConfirmOnRelease={settings.alttabConfirmOnRelease}
 							toggleAlttabConfirmOnRelease={settings.toggleAlttabConfirmOnRelease}
 							alttabEdgeTrigger={settings.alttabEdgeTrigger}

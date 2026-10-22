@@ -35,7 +35,7 @@ export function useSettings() {
 	const [notchDefaultTab, setNotchDefaultTab] = useState<number>(() => {
 		const val = localStorage.getItem("bloom-notch-default-tab");
 		const parsed = val ? parseInt(val, 10) : 0;
-		return isNaN(parsed) ? 0 : parsed;
+		return isNaN(parsed) ? 0 : Math.min(parsed === 3 ? 2 : parsed, 2);
 	});
 	const [shelfPersist, setShelfPersist] = useState(
 		() => localStorage.getItem("bloom-shelf-persist") === "true"
@@ -102,6 +102,18 @@ export function useSettings() {
 	);
 	const [alttabEdgeTrigger, setAlttabEdgeTrigger] = useState(
 		() => localStorage.getItem("bloom-alttab-edge-trigger") === "true"
+	);
+	const [dockPosition, setDockPosition] = useState(
+		() => {
+			const position = localStorage.getItem("bloom-dock-position");
+			return position === "right" || position === "top" || position === "bottom" ? position : "left";
+		}
+	);
+	const [notchPosition, setNotchPosition] = useState(
+		() => (localStorage.getItem("bloom-notch-position") === "bottom" ? "bottom" : "top")
+	);
+	const [alttabPosition, setAlttabPosition] = useState(
+		() => (localStorage.getItem("bloom-alttab-position") === "left" ? "left" : "right")
 	);
 	const [dockExtrasPosition, setDockExtrasPosition] = useState(
 		() => localStorage.getItem("bloom-dock-extras-position") || "off"
@@ -267,6 +279,9 @@ export function useSettings() {
 			apply(getVal("bloom-alttab-enabled"), setAlttabEnabled, readBool);
 			apply(getVal("bloom-alttab-confirm-on-release"), setAlttabConfirmOnRelease, readBool);
 			apply(getVal("bloom-alttab-edge-trigger"), setAlttabEdgeTrigger, readBool);
+			apply(getVal("bloom-dock-position"), setDockPosition, (v) => v);
+			apply(getVal("bloom-notch-position"), setNotchPosition, (v) => v);
+			apply(getVal("bloom-alttab-position"), setAlttabPosition, (v) => v);
 			apply(getVal("bloom-dock-extras-position"), setDockExtrasPosition, (v) => v);
 			apply(getVal("bloom-dock-extras-drives"), setDockExtrasDrives, readBool);
 			apply(getVal("bloom-dock-extras-recycle-bin"), setDockExtrasRecycleBin, readBool);
@@ -403,6 +418,9 @@ export function useSettings() {
 		"bloom-alttab-enabled": setAlttabEnabled,
 		"bloom-alttab-confirm-on-release": setAlttabConfirmOnRelease,
 		"bloom-alttab-edge-trigger": setAlttabEdgeTrigger,
+		"bloom-dock-position": (v) => setDockPosition(v === "right" || v === "top" || v === "bottom" ? v : "left"),
+		"bloom-notch-position": (v) => setNotchPosition(v === "bottom" ? "bottom" : "top"),
+		"bloom-alttab-position": (v) => setAlttabPosition(v === "left" ? "left" : "right"),
 		"bloom-dock-extras-position": setDockExtrasPosition,
 		"bloom-dock-extras-drives": setDockExtrasDrives,
 		"bloom-dock-extras-recycle-bin": setDockExtrasRecycleBin,
@@ -412,8 +430,10 @@ export function useSettings() {
 		"bloom-music-mode-enabled": setMusicModeEnabled,
 		"bloom-notch-hover-expand": setNotchHoverExpand,
 		"bloom-notch-remember-tab": setNotchRememberTab,
-		"bloom-notch-default-tab": (v: unknown) =>
-			setNotchDefaultTab(parseInt(String(v), 10) || 0),
+		"bloom-notch-default-tab": (v: unknown) => {
+			const tab = parseInt(String(v), 10) || 0;
+			setNotchDefaultTab(Math.min(tab === 3 ? 2 : tab, 2));
+		},
 		"bloom-shelf-persist": setShelfPersist,
 		"bloom-corners-enabled": setCornersEnabled,
 		"bloom-corner-size": (v) => setCornerSize(parseInt(String(v), 10) || 26),
@@ -599,8 +619,9 @@ export function useSettings() {
 	};
 
 	const changeNotchDefaultTab = (tab: number) => {
-		setNotchDefaultTab(tab);
-		saveSetting("bloom-notch-default-tab", String(tab));
+		const next = Math.max(0, Math.min(tab, 2));
+		setNotchDefaultTab(next);
+		saveSetting("bloom-notch-default-tab", String(next));
 	};
 
 	const toggleShelfPersist = () => {
@@ -797,6 +818,21 @@ export function useSettings() {
 	const setNotchModeValue = (newMode: string) => {
 		setNotchMode(newMode);
 		saveSetting("bloom-notch-mode", newMode);
+	};
+
+	const setDockPositionValue = (position: string) => {
+		setDockPosition(position);
+		saveSetting("bloom-dock-position", position);
+	};
+
+	const setNotchPositionValue = (position: string) => {
+		setNotchPosition(position);
+		saveSetting("bloom-notch-position", position);
+	};
+
+	const setAlttabPositionValue = (position: string) => {
+		setAlttabPosition(position);
+		saveSetting("bloom-alttab-position", position);
 	};
 
 	const handleDockEdgeDelayChange = (val: number) => {
@@ -1110,6 +1146,8 @@ export function useSettings() {
 		// Notch
 		notchMode,
 		setNotchModeValue,
+		notchPosition,
+		setNotchPositionValue,
 		notchEdgeDelay,
 		handleNotchEdgeDelayChange,
 		musicModeEnabled,
@@ -1139,6 +1177,8 @@ export function useSettings() {
 		// Dock
 		dockEnabled,
 		toggleDock,
+		dockPosition,
+		setDockPositionValue,
 		dockMode,
 		setDockModeValue,
 		dockEdgeDelay,
@@ -1157,6 +1197,8 @@ export function useSettings() {
 		toggleAlttabConfirmOnRelease,
 		alttabEdgeTrigger,
 		toggleAlttabEdgeTrigger,
+		alttabPosition,
+		setAlttabPositionValue,
 		dockExtrasPosition,
 		handleDockExtrasPositionChange,
 		dockExtrasDrives,

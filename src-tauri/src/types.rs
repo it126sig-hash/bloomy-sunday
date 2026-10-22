@@ -111,6 +111,8 @@ pub struct WifiStatus {
     pub connected: bool,
     /// The connected network's name, for the controls tile.
     pub ssid: Option<String>,
+    pub ip: Option<String>,
+    pub vpn: Option<String>,
 }
 
 #[derive(Clone, Serialize)]

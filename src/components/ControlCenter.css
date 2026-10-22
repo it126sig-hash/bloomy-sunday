@@ -86,6 +86,21 @@
 	opacity: 0.85;
 }
 
+.cc-tile-substatus {
+	font-size: 8.5px;
+	color: rgba(255, 255, 255, 0.45);
+	white-space: nowrap;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	line-height: 1.1;
+	margin-top: 1px;
+}
+
+.cc-tile.active .cc-tile-substatus {
+	color: var(--c-accent);
+	opacity: 0.75;
+}
+
 .cc-tile-more-btn {
 	background: transparent;
 	border: none;

@@ -1,6 +1,6 @@
 [package]
 name = "bloom"
-version = "0.5.0"
+version = "0.5.5"
 description = "Bloomy Sunday - Customized desktop shell for Windows (Fork of Bloom v3.10)"
 authors = ["it126sig-hash", "sehaz"]
 edition = "2021"
@@ -14,6 +14,11 @@ license = "GPL-3.0-only"
 # This seems to be only an issue on Windows, see https://github.com/rust-lang/cargo/issues/8519
 name = "bloom_lib"
 crate-type = ["staticlib", "cdylib", "rlib"]
+
+[features]
+# Enables Tauri's asset protocol so packaged builds load the frontend from the
+# application bundle instead of the Vite dev server configured in tauri.conf.json.
+custom-protocol = ["tauri/custom-protocol"]
 
 [build-dependencies]
 tauri-build = { version = "2", features = [] }
@@ -64,12 +69,16 @@ windows = { version = "0.62", features = [
 	"Devices_Bluetooth",
 	"Devices_Enumeration",
 	"Foundation_Collections",
+	"ApplicationModel",
+	"UI_Notifications",
+	"UI_Notifications_Management",
 	"Win32_Media_KernelStreaming",
 	"System_Power",
 	"Win32_NetworkManagement_IpHelper",
 	"Win32_NetworkManagement_Ndis",
 	"Win32_NetworkManagement_WiFi",
-	"Win32_NetworkManagement_WNet"
+	"Win32_NetworkManagement_WNet",
+	"Win32_Networking_WinSock"
 ] }
 base64 = "0.22"
 tauri-plugin-autostart = "2.5.1"

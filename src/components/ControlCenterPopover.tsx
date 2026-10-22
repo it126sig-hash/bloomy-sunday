@@ -26,6 +26,8 @@ interface WifiStatus {
 	enabled: boolean;
 	connected: boolean;
 	ssid?: string;
+	ip?: string;
+	vpn?: string;
 }
 
 interface MediaInfo {
@@ -84,8 +86,8 @@ export function ControlCenterPopover({
 			// Ignore
 		}
 		try {
-			const bt = await invoke<{ enabled: boolean }>("get_bluetooth_status");
-			setBluetoothEnabled(bt.enabled);
+			const bt = await invoke<boolean>("get_bluetooth_state");
+			setBluetoothEnabled(bt);
 		} catch {
 			// Ignore
 		}
@@ -112,8 +114,8 @@ export function ControlCenterPopover({
 		});
 
 		const unlistenBt = listen("bluetooth-changed", () => {
-			void invoke<{ enabled: boolean }>("get_bluetooth_status")
-				.then((bt) => setBluetoothEnabled(bt.enabled))
+			void invoke<boolean>("get_bluetooth_state")
+				.then((bt) => setBluetoothEnabled(bt))
 				.catch(() => {});
 		});
 
@@ -143,8 +145,9 @@ export function ControlCenterPopover({
 
 	const toggleWifi = async () => {
 		try {
-			await invoke("wifi_toggle");
-			setWifiStatus((prev) => ({ ...prev, enabled: !prev.enabled }));
+			const next = !wifiStatus.enabled;
+			await invoke("set_wifi_state", { enabled: next });
+			setWifiStatus((prev) => ({ ...prev, enabled: next }));
 		} catch {
 			// Ignore
 		}
@@ -152,8 +155,9 @@ export function ControlCenterPopover({
 
 	const toggleBluetooth = async () => {
 		try {
-			await invoke("bluetooth_toggle");
-			setBluetoothEnabled((prev) => !prev);
+			const next = !bluetoothEnabled;
+			await invoke("set_bluetooth_state", { enabled: next });
+			setBluetoothEnabled(next);
 		} catch {
 			// Ignore
 		}
@@ -197,7 +201,7 @@ export function ControlCenterPopover({
 				<div
 					className={`cc-tile ${wifiStatus.enabled ? "active" : ""}`}
 					onClick={toggleWifi}
-					title="Toggle Wi-Fi"
+					title={`Toggle Wi-Fi${wifiStatus.connected ? ` (${wifiStatus.ssid || "Connected"}${wifiStatus.ip ? ` - ${wifiStatus.ip}` : ""}${wifiStatus.vpn ? ` [VPN: ${wifiStatus.vpn}]` : ""})` : ""}`}
 				>
 					<div className="cc-tile-icon-wrap">
 						{wifiStatus.enabled ? <Wifi size={16} /> : <WifiOff size={16} />}
@@ -211,6 +215,12 @@ export function ControlCenterPopover({
 									? wifiStatus.ssid || "Connected"
 									: "Disconnected"}
 						</span>
+						{wifiStatus.connected && (wifiStatus.ip || wifiStatus.vpn) && (
+							<span className="cc-tile-substatus">
+								{wifiStatus.ip}
+								{wifiStatus.vpn ? `${wifiStatus.ip ? " • " : ""}${wifiStatus.vpn}` : ""}
+							</span>
+						)}
 					</div>
 					{onOpenWifi && (
 						<button

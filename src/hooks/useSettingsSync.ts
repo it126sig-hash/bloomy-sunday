@@ -54,8 +54,17 @@ export function useSettingsSync(
 				}
 
 				const handler = handlersRef.current[key];
-				if (handler && value !== null && value !== undefined) {
-					handler(convertSettingValue(value));
+				if (handler) {
+					const positionDefaults: Record<string, string> = {
+						"bloom-dock-position": "left",
+						"bloom-notch-position": "top",
+						"bloom-alttab-position": "right"
+					};
+					if (value !== null && value !== undefined) {
+						handler(convertSettingValue(value));
+					} else if (key in positionDefaults) {
+						handler(positionDefaults[key]);
+					}
 				}
 			}
 		);

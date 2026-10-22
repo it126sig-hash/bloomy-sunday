@@ -350,3 +350,38 @@
 	font-variant-numeric: tabular-nums;
 	letter-spacing: 0.08em;
 }
+
+.qp-info-block {
+	display: flex;
+	flex-direction: column;
+	gap: 3px;
+	padding: 6px 10px;
+	margin-bottom: 6px;
+	border-radius: 6px;
+	background: var(--bloom-group-bg, rgba(255, 255, 255, 0.06));
+	font-size: 10px;
+}
+
+.qp-info-line {
+	display: flex;
+	align-items: center;
+	gap: 6px;
+	color: var(--bloom-text-muted, rgba(255, 255, 255, 0.7));
+}
+
+.qp-info-label {
+	font-weight: 600;
+	color: var(--bloom-text, white);
+	min-width: 50px;
+}
+
+.qp-vpn-pill {
+	display: inline-flex;
+	align-items: center;
+	padding: 1px 6px;
+	border-radius: 4px;
+	background: rgba(56, 189, 248, 0.15);
+	color: #38bdf8;
+	font-weight: 500;
+	font-size: 9.5px;
+}

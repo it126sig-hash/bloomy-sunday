@@ -13,6 +13,8 @@ import { SettingRow } from "./SettingRow";
 interface NotchTabProps {
 	notchMode: string;
 	setNotchModeValue: (mode: string) => void;
+	notchPosition: string;
+	setNotchPositionValue: (position: string) => void;
 	notchEdgeDelay: number;
 	handleNotchEdgeDelayChange: (val: number) => void;
 	notchHoverExpand: boolean;
@@ -46,6 +48,8 @@ interface NotchTabProps {
 export function NotchTab({
 	notchMode,
 	setNotchModeValue,
+	notchPosition,
+	setNotchPositionValue,
 	notchEdgeDelay,
 	handleNotchEdgeDelayChange,
 	notchHoverExpand,
@@ -86,14 +90,25 @@ export function NotchTab({
 					</select>
 				</SettingRow>
 
+				<SettingRow icon={PanelTop} label="Position" desc="Choose the screen edge for the notch">
+					<select
+						className="settings-select"
+						value={notchPosition}
+						onChange={(e) => setNotchPositionValue(e.target.value)}
+					>
+						<option value="top">Top</option>
+						<option value="bottom">Bottom</option>
+					</select>
+				</SettingRow>
+
 				{notchMode !== "fixed" && (
 					<SettingRow
 						icon={Timer}
 						label="Peek Delay"
 						desc={
 							notchEdgeDelay === 0
-								? "Reveal instantly on top-edge contact"
-								: `Rest on the top edge for ${notchEdgeDelay}ms to reveal`
+								? `Reveal instantly on ${notchPosition}-edge contact`
+								: `Rest on the ${notchPosition} edge for ${notchEdgeDelay}ms to reveal`
 						}
 					>
 						<input
@@ -139,8 +154,7 @@ export function NotchTab({
 						>
 							<option value={0}>Dashboard</option>
 							<option value={1}>Media</option>
-							<option value={2}>Workspaces</option>
-							<option value={3}>Shelf</option>
+							<option value={2}>Shelf</option>
 						</select>
 					</SettingRow>
 				)}
