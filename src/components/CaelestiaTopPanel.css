@@ -667,7 +667,17 @@
 	--badge-halo: rgba(226, 134, 155, 0.65);
 }
 
+.notch-notif-badge.type-usb {
+	--badge-bg: rgba(6, 182, 212, 0.2);
+	--badge-border: rgba(6, 182, 212, 0.5);
+	--badge-shadow: rgba(6, 182, 212, 0.3);
+	--badge-halo: rgba(6, 182, 212, 0.65);
+}
+
 /* Specific icon keyframe animations */
+.notif-anim-usb {
+	animation: notif-bt-pulse 1.6s ease-in-out infinite;
+}
 .notif-anim-charging {
 	animation: notif-charge-pulse 1.4s ease-in-out infinite;
 }

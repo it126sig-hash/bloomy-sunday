@@ -36,6 +36,14 @@ unsafe extern "system" fn ctrl_handler(ctrl_type: u32) -> BOOL {
 }
 
 fn main() {
+    // Configure WebView2 memory & process optimizations before any webviews are created
+    if std::env::var_os("WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS").is_none() {
+        std::env::set_var(
+            "WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS",
+            "--disable-features=CalculateNativeWinOcclusion --js-flags=--max-old-space-size=128 --enable-features=msLowFpsResourceSaver",
+        );
+    }
+
     let mut args = std::env::args_os();
     if args.nth(1).as_deref() == Some(std::ffi::OsStr::new("--taskbar-watchdog")) {
         if let (Some(pid), Some(marker)) = (args.next(), args.next()) {
@@ -108,6 +116,7 @@ fn main() {
         .invoke_handler(tauri::generate_handler![
             hide_native_osd,
             open_settings_window,
+            close_settings_window,
             open_wifi_settings,
             open_sound_settings,
             open_notification_center,
@@ -157,6 +166,7 @@ fn main() {
             remove_custom_icon,
             get_custom_icons,
             set_menu_open,
+            set_controls_overlay_visible,
             focus_window,
             focus_app_windows,
             peek_window,
@@ -191,6 +201,7 @@ fn main() {
             open_airplane_mode_settings,
             set_brightness,
             get_battery_saver_state,
+            get_system_power_status,
             open_battery_saver_settings,
             get_system_accent_color,
             get_cpu_usage,
@@ -410,9 +421,28 @@ fn main() {
                     if let tauri::WindowEvent::CloseRequested { api, .. } = event {
                         api.prevent_close();
                         let _ = win_clone.hide();
+                        tauri::async_runtime::spawn(async {
+                            tokio::time::sleep(tokio::time::Duration::from_millis(500)).await;
+                            crate::utils::trim_app_working_set();
+                        });
                     }
                 });
             }
+
+            // Startup & periodic idle memory working set trimming
+            tauri::async_runtime::spawn(async {
+                tokio::time::sleep(tokio::time::Duration::from_secs(15)).await;
+                crate::utils::trim_app_working_set();
+
+                loop {
+                    tokio::time::sleep(tokio::time::Duration::from_secs(180)).await;
+                    if !crate::state::ALT_TAB_ACTIVE.load(std::sync::atomic::Ordering::Relaxed)
+                        && !crate::state::SHUTTING_DOWN.load(std::sync::atomic::Ordering::Relaxed)
+                    {
+                        crate::utils::trim_app_working_set();
+                    }
+                }
+            });
             {
                 use tauri::menu::{Menu, MenuItem};
                 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};

@@ -818,6 +818,11 @@ function OverlayApp() {
 		if (!volumeOverlayEnabled && !brightnessOverlayEnabled && mode === "controls") setMode("idle");
 	}, [volumeOverlayEnabled, brightnessOverlayEnabled, mode]);
 
+	useEffect(() => {
+		const isControls = mode === "controls";
+		invoke("set_controls_overlay_visible", { visible: isControls }).catch(() => {});
+	}, [mode]);
+
 	// ── Window Visibility Management ──
 	useEffect(() => {
 		const syncWindow = async () => {

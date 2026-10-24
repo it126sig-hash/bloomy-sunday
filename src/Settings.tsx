@@ -66,8 +66,12 @@ function SettingsApp() {
 		e.preventDefault();
 		e.stopPropagation();
 		try {
-			await appWindow.hide();
-		} catch {}
+			await invoke("close_settings_window");
+		} catch {
+			try {
+				await appWindow.hide();
+			} catch {}
+		}
 	};
 
 	return (
@@ -145,6 +149,8 @@ function SettingsApp() {
 					)}
 					{activeTab === "appearance" && (
 						<AppearanceTab
+							performanceMode={settings.performanceMode}
+							togglePerformanceMode={settings.togglePerformanceMode}
 							themeMode={settings.themeMode}
 							handleThemeModeChange={settings.handleThemeModeChange}
 							themeColor={settings.themeColor}

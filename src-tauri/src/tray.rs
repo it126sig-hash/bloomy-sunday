@@ -818,14 +818,20 @@ pub fn interact(key: &str, context_menu: bool) -> Result<(), String> {
             if let Some(menu) = menu {
                 wait_for_menu_close(menu);
             } else {
-                let deadline = std::time::Instant::now() + std::time::Duration::from_secs(30);
+                let start = std::time::Instant::now();
+                let mut app_gained_focus = false;
+                let deadline = start + std::time::Duration::from_secs(5);
                 while std::time::Instant::now() < deadline {
                     let fg = GetForegroundWindow();
                     let mut pid = 0u32;
                     GetWindowThreadProcessId(fg, Some(&mut pid));
                     let fg_is_app = crate::commands::process_image_path(pid)
                         .is_some_and(|path| path.eq_ignore_ascii_case(&icon.path));
-                    if !fg_is_app && !crate::state::TRAY_INTERACTION_ACTIVE.load(std::sync::atomic::Ordering::Relaxed) {
+                    if fg_is_app {
+                        app_gained_focus = true;
+                    } else if app_gained_focus
+                        || std::time::Instant::now() - start > std::time::Duration::from_millis(1500)
+                    {
                         break;
                     }
                     std::thread::sleep(std::time::Duration::from_millis(100));

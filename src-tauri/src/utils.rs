@@ -1336,6 +1336,77 @@ pub fn capture_hwnd_to_base64(hwnd: HWND, max_width: u32, max_height: u32) -> Op
     }
 }
 
+/// Trims the Working Set of Bloom and its child WebView2 processes, releasing
+/// unused physical memory back to the Windows memory pool.
+pub fn trim_app_working_set() {
+    use std::collections::HashSet;
+    use windows::Win32::Foundation::CloseHandle;
+    use windows::Win32::System::Diagnostics::ToolHelp::{
+        CreateToolhelp32Snapshot, Process32FirstW, Process32NextW, PROCESSENTRY32W,
+        TH32CS_SNAPPROCESS,
+    };
+    use windows::Win32::System::Threading::SetProcessWorkingSetSize;
+    use windows::Win32::System::Threading::{
+        GetCurrentProcess, OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_SET_QUOTA,
+    };
+
+    unsafe {
+        // 1. Trim current process (Bloom.exe)
+        let _ = SetProcessWorkingSetSize(GetCurrentProcess(), usize::MAX, usize::MAX);
+
+        // 2. Discover child & grandchild processes (e.g. msedgewebview2.exe processes)
+        let Ok(snapshot) = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0) else {
+            return;
+        };
+
+        let mut entry = PROCESSENTRY32W::default();
+        entry.dwSize = std::mem::size_of::<PROCESSENTRY32W>() as u32;
+
+        let my_pid = std::process::id();
+        let mut target_pids = HashSet::new();
+        target_pids.insert(my_pid);
+
+        let mut parent_map: Vec<(u32, u32)> = Vec::new();
+
+        if Process32FirstW(snapshot, &mut entry).is_ok() {
+            loop {
+                parent_map.push((entry.th32ProcessID, entry.th32ParentProcessID));
+                if Process32NextW(snapshot, &mut entry).is_err() {
+                    break;
+                }
+            }
+        }
+        let _ = CloseHandle(snapshot);
+
+        // Transitively expand child processes (Bloom -> WebView2 browser -> renderers/gpu/etc.)
+        let mut changed = true;
+        while changed {
+            changed = false;
+            for &(pid, parent_pid) in &parent_map {
+                if target_pids.contains(&parent_pid) && !target_pids.contains(&pid) {
+                    target_pids.insert(pid);
+                    changed = true;
+                }
+            }
+        }
+
+        // 3. Trim all child WebView2 processes
+        for &pid in &target_pids {
+            if pid == my_pid || pid == 0 {
+                continue;
+            }
+            if let Ok(handle) = OpenProcess(
+                PROCESS_SET_QUOTA | PROCESS_QUERY_LIMITED_INFORMATION,
+                false,
+                pid,
+            ) {
+                let _ = SetProcessWorkingSetSize(handle, usize::MAX, usize::MAX);
+                let _ = CloseHandle(handle);
+            }
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::{

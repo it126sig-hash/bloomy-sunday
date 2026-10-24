@@ -269,6 +269,7 @@ const Dock = memo(function Dock() {
 		extra?: DockExtra | null;
 	} | null>(null);
 	const [activeSubmenu, setActiveSubmenu] = useState<string | null>(null);
+	const submenuCloseTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 	const [activeOrder, setActiveOrder] = useState<string[]>([]);
 	const observedTrayPathsRef = useRef(new Set<string>());
 	const [isDragging, setIsDragging] = useState(false);
@@ -513,6 +514,22 @@ const Dock = memo(function Dock() {
 			window.removeEventListener("blur", handleBlur);
 		};
 	}, [activePopout]);
+
+	useEffect(() => {
+		let unlisten: (() => void) | undefined;
+		listen("dock-outside-click", () => {
+			if (activePopout) setActivePopout(null);
+			if (hoveredAppPopover) setHoveredAppPopover(null);
+			if (startMenuOpen) setStartMenuOpen(false);
+			if (contextMenu) setContextMenu(null);
+			if (showAddPopup) setShowAddPopup(false);
+		}).then((un) => {
+			unlisten = un;
+		});
+		return () => {
+			unlisten?.();
+		};
+	}, [activePopout, hoveredAppPopover, startMenuOpen, contextMenu, showAddPopup]);
 
 	// Smooth morph animation for systray popover when active content or size changes
 	useLayoutEffect(() => {
@@ -805,9 +822,10 @@ const Dock = memo(function Dock() {
 	useEffect(() => {
 		if (!hoveredAppPopover) {
 			invoke("unpeek_window", { source: "dock" }).catch(() => {});
-			if (!hoveredAppRef.current && !isPreviewHoveredRef.current) {
-				setPreviewData(null);
-			}
+			isPreviewHoveredRef.current = false;
+			hoveredAppRef.current = null;
+			setHoveredApp(null);
+			setPreviewData(null);
 		}
 	}, [hoveredAppPopover]);
 
@@ -895,22 +913,11 @@ const Dock = memo(function Dock() {
 		const updateRect = () => {
 			if (dockRef.current) {
 				const rect = dockRef.current.getBoundingClientRect();
-				const hasPreview = !!previewData;
-				const hasPopout = !!activePopout || !!hoveredAppPopover || !!startMenuOpen;
-				const hasMenu = !!contextMenu || showAddPopup;
-
-				let extraWidth = 0;
-				if (hasPopout || hasPreview) {
-					extraWidth = 360;
-				} else if (hasMenu) {
-					extraWidth = 240;
-				}
-
 				invoke("update_dock_rect", {
 					rect: {
 						x: Math.round(rect.x),
 						y: Math.round(rect.y),
-						width: Math.round(rect.width) + extraWidth,
+						width: Math.round(rect.width),
 						height: Math.round(rect.height)
 					}
 				}).catch(() => {});
@@ -930,12 +937,6 @@ const Dock = memo(function Dock() {
 		pinnedApps,
 		activeApps,
 		isHidden,
-		previewData,
-		activePopout,
-		hoveredAppPopover,
-		startMenuOpen,
-		contextMenu,
-		showAddPopup,
 		scale
 	]);
 
@@ -1438,7 +1439,29 @@ const Dock = memo(function Dock() {
 		});
 	}, [contextMenu, scale]);
 
+	const handleSubmenuEnter = (name: string) => {
+		if (submenuCloseTimer.current) {
+			clearTimeout(submenuCloseTimer.current);
+			submenuCloseTimer.current = null;
+		}
+		setActiveSubmenu(name);
+	};
+
+	const handleSubmenuLeave = () => {
+		if (submenuCloseTimer.current) {
+			clearTimeout(submenuCloseTimer.current);
+		}
+		submenuCloseTimer.current = setTimeout(() => {
+			setActiveSubmenu(null);
+			submenuCloseTimer.current = null;
+		}, 280);
+	};
+
 	const closeMenu = () => {
+		if (submenuCloseTimer.current) {
+			clearTimeout(submenuCloseTimer.current);
+			submenuCloseTimer.current = null;
+		}
 		setContextMenu(null);
 		setActiveSubmenu(null);
 		invoke("set_menu_open", { open: false, rect: null }).catch(() => {});
@@ -1462,31 +1485,72 @@ const Dock = memo(function Dock() {
 		let open = false;
 		let rect = null;
 
-		if (contextMenu && menuRef.current) {
-			const r = menuRef.current.getBoundingClientRect();
+		if (activePopout) {
+			const sidebarW = dockRef.current?.offsetWidth || 48;
+			const popHeight = trayPopoverRef.current?.offsetHeight || 520;
 			rect = {
-				x: Math.round(r.x),
-				y: Math.round(r.y),
-				width: Math.round(r.width + (activeSubmenu ? 160 : 0)),
-				height: Math.round(r.height)
+				x: Math.max(0, sidebarW - 6),
+				y: Math.max(0, window.innerHeight - popHeight - 24),
+				width: 360,
+				height: popHeight + 32
+			};
+			open = true;
+		} else if (hoveredAppPopover) {
+			const sidebarW = dockRef.current?.offsetWidth || 48;
+			const popHeight = appPopoverRef.current?.offsetHeight || 380;
+			const top = hoveredAppPopover.top !== undefined ? hoveredAppPopover.top : 100;
+			rect = {
+				x: Math.max(0, sidebarW - 6),
+				y: Math.max(0, top - 20),
+				width: 320,
+				height: popHeight + 40
+			};
+			open = true;
+		} else if (startMenuOpen) {
+			const sidebarW = dockRef.current?.offsetWidth || 48;
+			const popHeight = startMenuRef.current?.offsetHeight || 340;
+			const top = startMenuRef.current ? Math.round(startMenuRef.current.getBoundingClientRect().y) : 0;
+			rect = {
+				x: Math.max(0, sidebarW - 6),
+				y: Math.max(0, top - 15),
+				width: 260,
+				height: popHeight + 30
+			};
+			open = true;
+		} else if (contextMenu && menuRef.current) {
+			const r = menuRef.current.getBoundingClientRect();
+			let minX = r.x;
+			let minY = r.y;
+			let maxX = r.right;
+			let maxY = r.bottom;
+
+			if (activeSubmenu) {
+				const subEl = menuRef.current.querySelector(".submenu") as HTMLElement | null;
+				if (subEl) {
+					const subR = subEl.getBoundingClientRect();
+					minX = Math.min(minX, subR.x);
+					minY = Math.min(minY, subR.y);
+					maxX = Math.max(maxX, subR.right);
+					maxY = Math.max(maxY, subR.bottom);
+				} else {
+					maxX += 170;
+				}
+			}
+
+			rect = {
+				x: Math.max(0, Math.round(minX) - 10),
+				y: Math.max(0, Math.round(minY) - 10),
+				width: Math.round(maxX - minX) + 20,
+				height: Math.round(maxY - minY) + 20
 			};
 			open = true;
 		} else if (showAddPopup && popupRef.current) {
 			const r = popupRef.current.getBoundingClientRect();
 			rect = {
-				x: Math.round(r.x),
-				y: Math.round(r.y),
-				width: Math.round(r.width),
-				height: Math.round(r.height)
-			};
-			open = true;
-		} else if (startMenuOpen && startMenuRef.current) {
-			const r = startMenuRef.current.getBoundingClientRect();
-			rect = {
-				x: Math.round(r.x),
-				y: Math.round(r.y),
-				width: Math.round(r.width),
-				height: Math.round(r.height)
+				x: Math.max(0, Math.round(r.x) - 10),
+				y: Math.max(0, Math.round(r.y) - 10),
+				width: Math.round(r.width) + 20,
+				height: Math.round(r.height) + 20
 			};
 			open = true;
 		}
@@ -1500,7 +1564,9 @@ const Dock = memo(function Dock() {
 		activeApps,
 		activeSubmenu,
 		scale,
-		startMenuOpen
+		startMenuOpen,
+		activePopout,
+		hoveredAppPopover
 	]);
 
 	const dockItems = useMemo(() => {
@@ -2998,6 +3064,8 @@ const Dock = memo(function Dock() {
 															setHoveredAppPopover(null);
 														}}
 														onMouseEnter={async () => {
+															isPreviewHoveredRef.current = true;
+															if (appHoverTimerRef.current) clearTimeout(appHoverTimerRef.current);
 															await invoke("peek_window", { hwnd: h, source: "dock" }).catch(() => {});
 														}}
 														onMouseLeave={async () => {
@@ -3249,13 +3317,17 @@ const Dock = memo(function Dock() {
 								Add App to Dock...
 							</div>
 							<div
-								className="menu-item has-submenu"
-								onMouseEnter={() => setActiveSubmenu("bloom")}
-								onMouseLeave={() => setActiveSubmenu(null)}
+								className={`menu-item has-submenu ${activeSubmenu === "bloom" ? "open" : ""}`}
+								onMouseEnter={() => handleSubmenuEnter("bloom")}
+								onMouseLeave={handleSubmenuLeave}
 							>
 								Bloom Options
 								<span className="submenu-arrow">▶</span>
-								<div className="submenu">
+								<div
+									className="submenu"
+									onMouseEnter={() => handleSubmenuEnter("bloom")}
+									onMouseLeave={handleSubmenuLeave}
+								>
 									<div
 										className="menu-item"
 										onClick={() => {
@@ -3348,13 +3420,17 @@ const Dock = memo(function Dock() {
 								Add App to Dock...
 							</div>
 							<div
-								className="menu-item has-submenu"
-								onMouseEnter={() => setActiveSubmenu("bloom")}
-								onMouseLeave={() => setActiveSubmenu(null)}
+								className={`menu-item has-submenu ${activeSubmenu === "bloom" ? "open" : ""}`}
+								onMouseEnter={() => handleSubmenuEnter("bloom")}
+								onMouseLeave={handleSubmenuLeave}
 							>
 								Bloom Options
 								<span className="submenu-arrow">▶</span>
-								<div className="submenu">
+								<div
+									className="submenu"
+									onMouseEnter={() => handleSubmenuEnter("bloom")}
+									onMouseLeave={handleSubmenuLeave}
+								>
 									<div
 										className="menu-item"
 										onClick={() => {

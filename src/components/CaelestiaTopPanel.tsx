@@ -28,14 +28,15 @@ import {
 	Sparkles,
 	Volume2,
 	VolumeX,
-	MapPin
+	MapPin,
+	Usb
 } from "lucide-react";
 import { ShelfTypeIcon } from "./ShelfTypeIcon";
 import "./CaelestiaTopPanel.css";
 
 export interface SystemNotification {
 	id: string;
-	type: "wifi" | "bluetooth" | "battery" | "charging" | "update" | "system" | "toast";
+	type: "wifi" | "bluetooth" | "battery" | "charging" | "update" | "system" | "toast" | "usb";
 	title: string;
 	message: string;
 	timestamp: number;
@@ -307,6 +308,15 @@ export function CaelestiaTopPanel({
 			setIsHandleHovered(false);
 		}
 	}, [isHovered]);
+
+	useEffect(() => {
+		if (!isOpen) {
+			if (hoverTimeoutRef.current) clearTimeout(hoverTimeoutRef.current);
+			setHoverSlide(0);
+			setIsHandleHovered(false);
+			onHoverChange?.(false);
+		}
+	}, [isOpen, onHoverChange]);
 
 	useEffect(() => {
 		import("@tauri-apps/api/event").then(({ listen }) => {
@@ -617,6 +627,8 @@ export function CaelestiaTopPanel({
 				return <BatteryWarning size={13} className={animated ? "notif-anim-battery" : ""} style={{ color: "#ff453a" }} />;
 			case "update":
 				return <Sparkles size={13} className={animated ? "notif-anim-update" : ""} style={{ color: "#c084fc" }} />;
+			case "usb":
+				return <Usb size={13} className={animated ? "notif-anim-usb" : ""} style={{ color: "#06b6d4" }} />;
 			case "system":
 			case "toast":
 			default:
@@ -682,6 +694,9 @@ export function CaelestiaTopPanel({
 					data-position={position}
 					onMouseEnter={() => {
 						onHoverChange?.(true);
+					}}
+					onMouseLeave={() => {
+						onHoverChange?.(false);
 					}}
 				/>
 			)}

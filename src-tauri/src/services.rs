@@ -236,11 +236,19 @@ unsafe extern "system" fn keyboard_hook_proc(
                         let is_shift = (unsafe { GetAsyncKeyState(VK_SHIFT.0 as i32) } as u16 & 0x8000) != 0;
                         let direction: i32 = if is_shift { -1 } else { 1 };
                         let is_same_app = vk_code == VK_OEM_3;
-                        let was_active = ALT_TAB_ACTIVE.swap(true, Ordering::Relaxed);
+                        let was_active = ALT_TAB_ACTIVE.swap(true, Ordering::SeqCst);
                         if !was_active {
                             send_start_menu_mask();
                         }
                         if let Some(app) = KEYBOARD_HOOK_APP_HANDLE.get().cloned() {
+                            let confirm_on_release = crate::utils::get_setting_str(&app, "bloom-alttab-confirm-on-release")
+                                .map(|v| v == "true")
+                                .unwrap_or(false);
+                            let pinned = !confirm_on_release;
+                            if !was_active {
+                                ALT_TAB_PINNED.store(pinned, Ordering::SeqCst);
+                            }
+                            let session_seq = crate::state::ALT_TAB_SESSION_SEQ.fetch_add(1, Ordering::SeqCst) + 1;
                             let active_hwnd = if !was_active {
                                 unsafe {
                                     use windows::Win32::UI::WindowsAndMessaging::{GetAncestor, GetForegroundWindow, GA_ROOTOWNER};
@@ -253,13 +261,14 @@ unsafe extern "system" fn keyboard_hook_proc(
                             };
                             tauri::async_runtime::spawn(async move {
                                 if !was_active {
+                                    if crate::state::ALT_TAB_SESSION_SEQ.load(Ordering::SeqCst) != session_seq
+                                        || !ALT_TAB_ACTIVE.load(Ordering::SeqCst)
+                                    {
+                                        return;
+                                    }
                                     if active_hwnd != 0 {
                                         ALT_TAB_PREV_FOREGROUND.store(active_hwnd, Ordering::Relaxed);
                                     }
-                                    let confirm_on_release = crate::utils::get_setting_str(&app, "bloom-alttab-confirm-on-release")
-                                        .map(|v| v == "true")
-                                        .unwrap_or(false);
-                                    let pinned = !confirm_on_release;
                                     crate::commands::set_alttab_active(app.clone(), true, pinned);
                                     let mode = if is_same_app { "same_app" } else { "all" };
                                     let _ = app.emit_to(
@@ -285,19 +294,19 @@ unsafe extern "system" fn keyboard_hook_proc(
                 if ALT_TAB_ACTIVE.load(Ordering::Relaxed) {
                     if is_down {
                         if vk_code == VK_ESCAPE {
-                            ALT_TAB_ACTIVE.store(false, Ordering::Relaxed);
-                            ALT_TAB_PINNED.store(false, Ordering::Relaxed);
+                            ALT_TAB_ACTIVE.store(false, Ordering::SeqCst);
+                            ALT_TAB_PINNED.store(false, Ordering::SeqCst);
+                            crate::state::ALT_TAB_SESSION_SEQ.fetch_add(1, Ordering::SeqCst);
                             if let Some(app) = KEYBOARD_HOOK_APP_HANDLE.get().cloned() {
                                 tauri::async_runtime::spawn(async move {
-                                    if let Some(ov_win) = app.get_webview_window("overlay") {
-                                        let _ = ov_win.set_ignore_cursor_events(true);
-                                    }
+                                    set_overlay_ignore_cursor_events(&app, true);
                                     let _ = app.emit_to("overlay", "alt-tab-close", ());
                                 });
                             }
                             return windows::Win32::Foundation::LRESULT(1);
                         } else if vk_code == VK_RETURN && !ALT_TAB_PINNED.load(Ordering::Relaxed) {
-                            ALT_TAB_ACTIVE.store(false, Ordering::Relaxed);
+                            ALT_TAB_ACTIVE.store(false, Ordering::SeqCst);
+                            crate::state::ALT_TAB_SESSION_SEQ.fetch_add(1, Ordering::SeqCst);
                             if let Some(app) = KEYBOARD_HOOK_APP_HANDLE.get().cloned() {
                                 tauri::async_runtime::spawn(async move {
                                     let _ = app.emit_to("overlay", "alt-tab-confirm", ());
@@ -317,7 +326,8 @@ unsafe extern "system" fn keyboard_hook_proc(
                         && (vk_code == VK_MENU || vk_code == VK_LMENU || vk_code == VK_RMENU)
                         && !ALT_TAB_PINNED.load(Ordering::Relaxed)
                     {
-                        ALT_TAB_ACTIVE.store(false, Ordering::Relaxed);
+                        ALT_TAB_ACTIVE.store(false, Ordering::SeqCst);
+                        crate::state::ALT_TAB_SESSION_SEQ.fetch_add(1, Ordering::SeqCst);
                         if let Some(app) = KEYBOARD_HOOK_APP_HANDLE.get().cloned() {
                             tauri::async_runtime::spawn(async move {
                                 let _ = app.emit_to("overlay", "alt-tab-confirm", ());
@@ -668,7 +678,15 @@ unsafe extern "system" fn focus_event_proc(
 
 static THUMB_CAPTURE_IN_FLIGHT: AtomicBool = AtomicBool::new(false);
 
-const MAX_CACHED_THUMBNAILS: usize = 15;
+const MAX_CACHED_THUMBNAILS: usize = 8;
+
+pub fn clear_thumbnail_cache() {
+    if let Some(cache) = crate::state::THUMBNAIL_CACHE.get() {
+        if let Ok(mut guard) = cache.lock() {
+            guard.clear();
+        }
+    }
+}
 
 fn trim_thumbnail_cache(
     cache: &mut std::collections::HashMap<isize, (String, i64)>,
@@ -2383,6 +2401,41 @@ static MH_LAST_EDGE_HOVER: AtomicI32 = AtomicI32::new(-1);
 static MH_LAST_TOP_EDGE_HOVER: AtomicI32 = AtomicI32::new(-1);
 static MH_LAST_LEFT_EDGE_HOVER: AtomicI32 = AtomicI32::new(-1);
 static MH_LAST_RIGHT_EDGE_HOVER: AtomicI32 = AtomicI32::new(-1);
+
+pub fn sync_overlay_ignore_state(ignore: bool) {
+    MH_LAST_OV_IGNORE.store(if ignore { 1 } else { 0 }, Ordering::Relaxed);
+}
+
+pub fn sync_dock_ignore_state(ignore: bool) {
+    MH_LAST_DOCK_IGNORE.store(if ignore { 1 } else { 0 }, Ordering::Relaxed);
+}
+
+pub fn sync_main_ignore_state(ignore: bool) {
+    MH_LAST_MAIN_IGNORE.store(if ignore { 1 } else { 0 }, Ordering::Relaxed);
+}
+
+pub fn set_overlay_ignore_cursor_events(app: &AppHandle, ignore: bool) {
+    if let Some(ov_win) = app.get_webview_window("overlay") {
+        let _ = ov_win.set_ignore_cursor_events(ignore);
+        MH_LAST_OV_IGNORE.store(if ignore { 1 } else { 0 }, Ordering::Relaxed);
+    }
+}
+
+#[allow(dead_code)]
+pub fn set_dock_ignore_cursor_events(app: &AppHandle, ignore: bool) {
+    if let Some(dock_win) = app.get_webview_window("dock") {
+        let _ = dock_win.set_ignore_cursor_events(ignore);
+        MH_LAST_DOCK_IGNORE.store(if ignore { 1 } else { 0 }, Ordering::Relaxed);
+    }
+}
+
+#[allow(dead_code)]
+pub fn set_main_ignore_cursor_events(app: &AppHandle, ignore: bool) {
+    if let Some(main_win) = app.get_webview_window("main") {
+        let _ = main_win.set_ignore_cursor_events(ignore);
+        MH_LAST_MAIN_IGNORE.store(if ignore { 1 } else { 0 }, Ordering::Relaxed);
+    }
+}
 static MH_DOCK_EXPIRY_MS: AtomicI64 = AtomicI64::new(0);
 static MH_TOPBAR_EXPIRY_MS: AtomicI64 = AtomicI64::new(0);
 #[allow(dead_code)]
@@ -3385,7 +3438,7 @@ fn update_dock_interaction(
         MH_LAST_EDGE_HOVER.store(new_val, Ordering::Relaxed);
     }
 
-    let should_ignore = !is_click_interactive && !MENU_IS_OPEN.load(Ordering::Relaxed);
+    let should_ignore = !is_click_interactive;
     let prev_ignore = MH_LAST_DOCK_IGNORE.load(Ordering::Relaxed);
     let new_ignore = if should_ignore { 1 } else { 0 };
     if prev_ignore != new_ignore {
@@ -3443,6 +3496,50 @@ fn is_cursor_in_notch(cursor: windows::Win32::Foundation::POINT) -> bool {
     false
 }
 
+fn is_cursor_in_dock_or_menu(cursor: windows::Win32::Foundation::POINT) -> bool {
+    let app = match MOUSE_HOOK_APP_HANDLE.get() {
+        Some(a) => a,
+        None => return false,
+    };
+    let dock_win = match app.get_webview_window("dock") {
+        Some(w) => w,
+        None => return false,
+    };
+    let scale = dock_win.scale_factor().unwrap_or(1.0);
+    let win_pos = match dock_win.outer_position() {
+        Ok(p) => p,
+        Err(_) => return false,
+    };
+
+    if let Ok(guard) = crate::state::DOCK_RECT.try_lock() {
+        if let Some(r) = *guard {
+            let pad = (10.0 * scale) as i32;
+            let rx = win_pos.x + (r.x as f64 * scale) as i32 - pad;
+            let ry = win_pos.y + (r.y as f64 * scale) as i32 - pad;
+            let rw = (r.width as f64 * scale) as i32 + (pad * 2);
+            let rh = (r.height as f64 * scale) as i32 + (pad * 2);
+            if cursor.x >= rx && cursor.x <= (rx + rw) && cursor.y >= ry && cursor.y <= (ry + rh) {
+                return true;
+            }
+        }
+    }
+
+    if let Ok(rect) = crate::state::MENU_RECT.try_lock() {
+        if let Some(r) = *rect {
+            let pad = (10.0 * scale) as i32;
+            let rx = win_pos.x + (r.x as f64 * scale) as i32 - pad;
+            let ry = win_pos.y + (r.y as f64 * scale) as i32 - pad;
+            let rw = (r.width as f64 * scale) as i32 + (pad * 2);
+            let rh = (r.height as f64 * scale) as i32 + (pad * 2);
+            if cursor.x >= rx && cursor.x <= (rx + rw) && cursor.y >= ry && cursor.y <= (ry + rh) {
+                return true;
+            }
+        }
+    }
+
+    false
+}
+
 unsafe extern "system" fn mouse_hook_proc(
     code: i32,
     wparam: WPARAM,
@@ -3460,13 +3557,16 @@ unsafe extern "system" fn mouse_hook_proc(
             || msg == WM_NCLBUTTONDOWN
             || msg == WM_NCRBUTTONDOWN
         {
-            if crate::state::NOTCH_IS_OPEN.load(Ordering::Relaxed) {
-                let cursor = (*(lparam.0 as *const MSLLHOOKSTRUCT)).pt;
-                if !is_cursor_in_notch(cursor) {
-                    crate::state::NOTCH_IS_OPEN.store(false, Ordering::Relaxed);
-                    if let Some(app) = MOUSE_HOOK_APP_HANDLE.get() {
-                        let _ = app.emit("notch-close", ());
-                    }
+            let cursor = (*(lparam.0 as *const MSLLHOOKSTRUCT)).pt;
+            if crate::state::NOTCH_IS_OPEN.load(Ordering::Relaxed) && !is_cursor_in_notch(cursor) {
+                crate::state::NOTCH_IS_OPEN.store(false, Ordering::Relaxed);
+                if let Some(app) = MOUSE_HOOK_APP_HANDLE.get() {
+                    let _ = app.emit("notch-close", ());
+                }
+            }
+            if crate::state::MENU_IS_OPEN.load(Ordering::Relaxed) && !is_cursor_in_dock_or_menu(cursor) {
+                if let Some(app) = MOUSE_HOOK_APP_HANDLE.get() {
+                    let _ = app.emit("dock-outside-click", ());
                 }
             }
         }
@@ -3611,7 +3711,8 @@ fn process_mouse_position(app_handle: &AppHandle, cursor: windows::Win32::Founda
             } else {
                 let over_right = alt_tab_active
                     || in_mixer
-                    || (cursor.x >= nx && cursor.x <= nx + nw && cursor.y >= ny && cursor.y <= ny + nh);
+                    || (crate::state::CONTROLS_OVERLAY_VISIBLE.load(Ordering::Relaxed)
+                        && cursor.x >= nx && cursor.x <= nx + nw && cursor.y >= ny && cursor.y <= ny + nh);
 
                 let should_ignore = !over_right;
                 let prev = MH_LAST_OV_IGNORE.load(Ordering::Relaxed);
@@ -4853,6 +4954,28 @@ pub fn setup_display_change_monitor(app_handle: AppHandle) {
             Err(_) => return,
         };
 
+        #[repr(C)]
+        struct DevBroadcastDeviceInterfaceW {
+            dbcc_size: u32,
+            dbcc_devicetype: u32,
+            dbcc_reserved: u32,
+            dbcc_classguid: windows::core::GUID,
+            dbcc_name: [u16; 1],
+        }
+
+        let filter = DevBroadcastDeviceInterfaceW {
+            dbcc_size: std::mem::size_of::<DevBroadcastDeviceInterfaceW>() as u32,
+            dbcc_devicetype: 0x00000005, // DBT_DEVTYP_DEVICEINTERFACE
+            dbcc_reserved: 0,
+            dbcc_classguid: windows::core::GUID::zeroed(),
+            dbcc_name: [0],
+        };
+        let _ = RegisterDeviceNotificationW(
+            windows::Win32::Foundation::HANDLE(hwnd.0),
+            &filter as *const _ as *const std::ffi::c_void,
+            REGISTER_NOTIFICATION_FLAGS(0x00000000 | 0x00000004), // DEVICE_NOTIFY_WINDOW_HANDLE | DEVICE_NOTIFY_ALL_INTERFACE_CLASSES
+        );
+
         let mut msg = MSG::default();
         while GetMessageW(&mut msg, Some(hwnd), 0, 0).as_bool() {
             let _ = TranslateMessage(&msg);
@@ -4876,6 +4999,7 @@ unsafe extern "system" fn display_monitor_proc(
     const PBT_APMRESUMESUSPEND: u32 = 0x0007;
     const WM_DWMCOLORIZATIONCOLORCHANGED: u32 = 0x0320;
     const WM_SETTINGCHANGE: u32 = 0x001A;
+    const WM_DEVICECHANGE: u32 = 0x0219;
 
     if msg != 0 && msg == TASKBAR_CREATED_MESSAGE.load(Ordering::Relaxed) {
         // Explorer has rebuilt its AppBar list. A primary-monitor DPI change
@@ -4917,6 +5041,28 @@ unsafe extern "system" fn display_monitor_proc(
         WM_POWERBROADCAST => {
             let pw = wparam.0 as u32;
             if pw == PBT_APMPOWERSTATUSCHANGE || pw == PBT_APMRESUMESUSPEND {
+                if let Some(app_handle) = DISPLAY_MONITOR_HANDLE.get() {
+                    use windows::Win32::System::Power::{GetSystemPowerStatus, SYSTEM_POWER_STATUS};
+                    let mut status = SYSTEM_POWER_STATUS::default();
+                    if unsafe { GetSystemPowerStatus(&mut status).is_ok() } {
+                        let is_charging = status.ACLineStatus == 1;
+                        let has_battery = status.BatteryFlag != 128 && status.BatteryFlag != 255;
+                        let battery_level = if status.BatteryLifePercent <= 100 {
+                            status.BatteryLifePercent
+                        } else {
+                            100
+                        };
+                        let _ = app_handle.emit(
+                            "power-status-changed",
+                            crate::commands::SystemPowerStatusPayload {
+                                is_charging,
+                                has_battery,
+                                battery_level,
+                                ac_status: status.ACLineStatus,
+                            },
+                        );
+                    }
+                }
                 let now = get_now_ms();
                 let last = LAST_DISPLAY_CHANGE_MS.load(Ordering::Relaxed);
                 if now - last > 1000 {
@@ -4933,6 +5079,80 @@ unsafe extern "system" fn display_monitor_proc(
                 }
             }
             LRESULT(0)
+        }
+        WM_DEVICECHANGE => {
+            const DBT_DEVICEARRIVAL: usize = 0x8000;
+            const DBT_DEVICEREMOVECOMPLETE: usize = 0x8004;
+            const DBT_DEVTYP_VOLUME: u32 = 0x00000002;
+            const DBT_DEVTYP_DEVICEINTERFACE: u32 = 0x00000005;
+
+            let event_type = wparam.0;
+            if (event_type == DBT_DEVICEARRIVAL || event_type == DBT_DEVICEREMOVECOMPLETE)
+                && lparam.0 != 0
+            {
+                let is_arrival = event_type == DBT_DEVICEARRIVAL;
+                #[repr(C)]
+                struct DevBroadcastHdr {
+                    dbch_size: u32,
+                    dbch_devicetype: u32,
+                    dbch_reserved: u32,
+                }
+                #[repr(C)]
+                struct DevBroadcastVolume {
+                    dbcv_size: u32,
+                    dbcv_devicetype: u32,
+                    dbcv_reserved: u32,
+                    dbcv_unitmask: u32,
+                    dbcv_flags: u16,
+                }
+
+                let hdr = lparam.0 as *const DevBroadcastHdr;
+                let dev_type = unsafe { (*hdr).dbch_devicetype };
+
+                if dev_type == DBT_DEVTYP_VOLUME {
+                    let vol = lparam.0 as *const DevBroadcastVolume;
+                    let mask = unsafe { (*vol).dbcv_unitmask };
+                    let mut letters = Vec::new();
+                    for i in 0..26 {
+                        if (mask & (1 << i)) != 0 {
+                            letters.push(format!("{}:", (b'A' + i as u8) as char));
+                        }
+                    }
+                    let drive_name = if letters.is_empty() {
+                        "USB Drive".to_string()
+                    } else {
+                        format!("USB Drive ({})", letters.join(", "))
+                    };
+                    if let Some(app_handle) = DISPLAY_MONITOR_HANDLE.get() {
+                        let _ = app_handle.emit(
+                            "system-device-changed",
+                            serde_json::json!({
+                                "action": if is_arrival { "connected" } else { "disconnected" },
+                                "name": drive_name,
+                                "kind": "volume"
+                            }),
+                        );
+                    }
+                } else if dev_type == DBT_DEVTYP_DEVICEINTERFACE {
+                    static LAST_DEV_EVENT_MS: AtomicI64 = AtomicI64::new(0);
+                    let now = get_now_ms();
+                    let last = LAST_DEV_EVENT_MS.load(Ordering::Relaxed);
+                    if now - last > 1200 {
+                        LAST_DEV_EVENT_MS.store(now, Ordering::Relaxed);
+                        if let Some(app_handle) = DISPLAY_MONITOR_HANDLE.get() {
+                            let _ = app_handle.emit(
+                                "system-device-changed",
+                                serde_json::json!({
+                                    "action": if is_arrival { "connected" } else { "disconnected" },
+                                    "name": "USB Device",
+                                    "kind": "usb"
+                                }),
+                            );
+                        }
+                    }
+                }
+            }
+            DefWindowProcW(hwnd, msg, wparam, lparam)
         }
         WM_DWMCOLORIZATIONCOLORCHANGED | WM_SETTINGCHANGE => {
             if let Some(app_handle) = DISPLAY_MONITOR_HANDLE.get() {
@@ -5052,13 +5272,14 @@ mod tests {
 
     #[test]
     fn thumbnail_cache_evicts_oldest_live_windows() {
+        use super::MAX_CACHED_THUMBNAILS;
         let mut cache = (0..20)
             .map(|key| (key, (String::new(), key as i64)))
             .collect();
         trim_thumbnail_cache(&mut cache, 19, |_| true);
-        assert_eq!(cache.len(), 15);
+        assert_eq!(cache.len(), MAX_CACHED_THUMBNAILS);
         assert!(cache.contains_key(&19));
-        assert!((0..5).all(|key| !cache.contains_key(&key)));
+        assert!((0..(20 - MAX_CACHED_THUMBNAILS) as isize).all(|key| !cache.contains_key(&key)));
     }
 
     #[test]

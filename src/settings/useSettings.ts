@@ -37,6 +37,9 @@ export function useSettings() {
 		const parsed = val ? parseInt(val, 10) : 0;
 		return isNaN(parsed) ? 0 : Math.min(parsed === 3 ? 2 : parsed, 2);
 	});
+	const [performanceMode, setPerformanceMode] = useState(
+		() => localStorage.getItem("bloom-performance-mode") === "true"
+	);
 	const [shelfPersist, setShelfPersist] = useState(
 		() => localStorage.getItem("bloom-shelf-persist") === "true"
 	);
@@ -257,6 +260,7 @@ export function useSettings() {
 			apply(getVal("bloom-notch-remember-tab"), setNotchRememberTab, readBool);
 			apply(getVal("bloom-notch-default-tab"), setNotchDefaultTab, (v) => parseInt(v, 10) || 0);
 			apply(getVal("bloom-shelf-persist"), setShelfPersist, readBool);
+			apply(getVal("bloom-performance-mode"), setPerformanceMode, readBool);
 			apply(getVal("bloom-volume-overlay-enabled"), setVolumeOverlayEnabled, readBool);
 			apply(getVal("bloom-brightness-overlay-enabled"), setBrightnessOverlayEnabled, readBool);
 			apply(getVal("bloom-corners-enabled"), setCornersEnabled, readBool);
@@ -435,6 +439,7 @@ export function useSettings() {
 			setNotchDefaultTab(Math.min(tab === 3 ? 2 : tab, 2));
 		},
 		"bloom-shelf-persist": setShelfPersist,
+		"bloom-performance-mode": setPerformanceMode,
 		"bloom-corners-enabled": setCornersEnabled,
 		"bloom-corner-size": (v) => setCornerSize(parseInt(String(v), 10) || 26),
 		"bloom-screen-border-enabled": setScreenBorderEnabled,
@@ -622,6 +627,12 @@ export function useSettings() {
 		const next = Math.max(0, Math.min(tab, 2));
 		setNotchDefaultTab(next);
 		saveSetting("bloom-notch-default-tab", String(next));
+	};
+
+	const togglePerformanceMode = () => {
+		const next = !performanceMode;
+		setPerformanceMode(next);
+		saveSetting("bloom-performance-mode", String(next));
 	};
 
 	const toggleShelfPersist = () => {
@@ -1160,6 +1171,8 @@ export function useSettings() {
 		changeNotchDefaultTab,
 		shelfPersist,
 		toggleShelfPersist,
+		performanceMode,
+		togglePerformanceMode,
 
 		// Weather
 		weatherEnabled,

@@ -141,6 +141,7 @@ export function AltTab({ onOpenChange }: { onOpenChange?: (open: boolean) => voi
 	}, [isOpen, onOpenChange]);
 
 	const pendingConfirmRef = useRef(false);
+	const openSeqRef = useRef(0);
 
 	const selectedIndexRef = useRef(selectedIndex);
 	selectedIndexRef.current = selectedIndex;
@@ -190,6 +191,8 @@ export function AltTab({ onOpenChange }: { onOpenChange?: (open: boolean) => voi
 	}, [handleUnpeek]);
 
 	const handleClose = useCallback(() => {
+		openSeqRef.current++;
+		pendingConfirmRef.current = false;
 		handleUnpeek();
 		setIsOpen(false);
 		setIsPinned(false);
@@ -220,6 +223,7 @@ export function AltTab({ onOpenChange }: { onOpenChange?: (open: boolean) => voi
 
 		listen<number | AltTabOpenPayload>("alt-tab-open", async (event) => {
 			if (!active) return;
+			const seq = ++openSeqRef.current;
 			pendingConfirmRef.current = false;
 			const payload = event.payload;
 			const direction = typeof payload === "number" ? payload : (payload?.direction ?? 1);
@@ -231,7 +235,10 @@ export function AltTab({ onOpenChange }: { onOpenChange?: (open: boolean) => voi
 
 			try {
 				const fullList = await invoke<AltTabWindowInfo[]>("get_alttab_windows");
-				if (!active) return;
+				if (!active || openSeqRef.current !== seq) {
+					handleClose();
+					return;
+				}
 				let list = fullList;
 				let currentName = "";
 
@@ -272,6 +279,7 @@ export function AltTab({ onOpenChange }: { onOpenChange?: (open: boolean) => voi
 				setContextMenu(null);
 			} catch (e) {
 				console.error("Failed to fetch Alt+Tab windows", e);
+				handleClose();
 			}
 		}).then((un) => {
 			if (!active) un();
@@ -310,6 +318,7 @@ export function AltTab({ onOpenChange }: { onOpenChange?: (open: boolean) => voi
 
 		listen("alt-tab-close", () => {
 			if (!active) return;
+			openSeqRef.current++;
 			handleClose();
 		}).then((un) => {
 			if (!active) un();

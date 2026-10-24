@@ -117,6 +117,10 @@ export async function applyTheme(
 	accentColor?: string
 ) {
 	const root = document.documentElement;
+	const isPerformance = localStorage.getItem("bloom-performance-mode") === "true";
+	document.body.classList.toggle("performance-mode", isPerformance);
+	document.documentElement.classList.toggle("performance-mode", isPerformance);
+	root.classList.toggle("performance-mode", isPerformance);
 
 	if (opacity === undefined || opacity === null) {
 		const cachedOpacity = localStorage.getItem("bloom-theme-opacity");
@@ -141,16 +145,16 @@ export async function applyTheme(
 		accentColor = localStorage.getItem("bloom-theme-accent-color") || "#e2869b";
 	}
 
-	const op = opacity;
-	const opExpanded = Math.min(1.0, opacity + 0.12);
+	const op = isPerformance ? 0.98 : opacity;
+	const opExpanded = isPerformance ? 1.0 : Math.min(1.0, opacity + 0.12);
 
 	if (mode === "light") {
 		const resolvedText = textColor || "#1c1c1e";
 		const resolvedTextMuted = textColor
 			? (textColor.startsWith("#") ? hexToRgba(textColor, 0.65) : textColor)
 			: "rgba(28, 28, 30, 0.65)";
-		const bg = `rgba(255, 255, 255, ${op})`;
-		const bgExpanded = `rgba(245, 245, 247, ${opExpanded})`;
+		const bg = isPerformance ? "rgba(245, 245, 247, 0.98)" : `rgba(255, 255, 255, ${op})`;
+		const bgExpanded = isPerformance ? "rgba(255, 255, 255, 1.0)" : `rgba(245, 245, 247, ${opExpanded})`;
 		const border = "rgba(0, 0, 0, 0.12)";
 		const groupBg = "rgba(0, 0, 0, 0.04)";
 		const accent = accentColor || "#e2869b";
@@ -287,8 +291,8 @@ export async function applyTheme(
 			? (textColor.startsWith("#") ? hexToRgba(textColor, 0.65) : textColor)
 			: "rgba(255, 255, 255, 0.6)";
 
-		const bg = `rgba(0, 0, 0, ${op})`;
-		const bgExpanded = `rgba(0, 0, 0, ${opExpanded})`;
+		const bg = isPerformance ? "rgba(22, 22, 26, 0.98)" : `rgba(0, 0, 0, ${op})`;
+		const bgExpanded = isPerformance ? "rgba(28, 28, 34, 1.0)" : `rgba(0, 0, 0, ${opExpanded})`;
 		const border = "rgba(255, 255, 255, 0.1)";
 		const groupBg = "rgba(255, 255, 255, 0.04)";
 		const accent = accentColor || "#e2869b";
@@ -329,6 +333,10 @@ export function initTheme() {
 	const syncBrightness = syncBrightnessVal !== null ? parseFloat(syncBrightnessVal) : 0.15;
 	const syncTextColor = localStorage.getItem("bloom-theme-text-color") || "";
 	const syncAccentColor = localStorage.getItem("bloom-theme-accent-color") || "#e2869b";
+
+	const isPerformance = localStorage.getItem("bloom-performance-mode") === "true";
+	document.body.classList.toggle("performance-mode", isPerformance);
+	document.documentElement.classList.toggle("performance-mode", isPerformance);
 
 	// Fast synchronous draw using cached localStorage
 	applyTheme(syncMode, syncColor, syncOpacity, syncSaturation, syncBrightness, syncTextColor, syncAccentColor);
@@ -398,7 +406,8 @@ export function initTheme() {
 		"bloom-theme-accent-color",
 		"bloom-theme-opacity",
 		"bloom-theme-saturation",
-		"bloom-theme-brightness"
+		"bloom-theme-brightness",
+		"bloom-performance-mode"
 	];
 
 	// Listen to setting changes broadcasted from settings window

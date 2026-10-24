@@ -20,8 +20,13 @@ use std::collections::HashMap;
 pub async fn set_menu_open(open: bool, rect: Option<IntRect>) {
     MENU_IS_OPEN.store(open, Ordering::Relaxed);
     if let Ok(mut r) = MENU_RECT.lock() {
-        *r = rect;
+        *r = if open { rect } else { None };
     }
+}
+
+#[tauri::command]
+pub fn set_controls_overlay_visible(visible: bool) {
+    crate::state::CONTROLS_OVERLAY_VISIBLE.store(visible, Ordering::Relaxed);
 }
 
 #[tauri::command]
@@ -160,6 +165,14 @@ pub fn resize_settings_window(app: AppHandle, width: f64, height: f64) {
 
 #[tauri::command]
 pub fn set_ignore_cursor_events(window: Window, ignore: bool) {
+    let label = window.label();
+    if label == "overlay" {
+        crate::services::sync_overlay_ignore_state(ignore);
+    } else if label == "dock" {
+        crate::services::sync_dock_ignore_state(ignore);
+    } else if label == "main" {
+        crate::services::sync_main_ignore_state(ignore);
+    }
     let _ = window.set_ignore_cursor_events(ignore);
 }
 
@@ -955,17 +968,83 @@ pub async fn focus_app_windows(hwnds: Vec<isize>) {
 }
 
 static PEEK_REQUEST_SEQ: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+static PEEK_EXEC_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+pub fn unpeek_window_sync(app: &AppHandle, source: Option<&str>) {
+    let seq = PEEK_REQUEST_SEQ.fetch_add(1, Ordering::SeqCst) + 1;
+    let _guard = PEEK_EXEC_LOCK.lock().unwrap();
+    if PEEK_REQUEST_SEQ.load(Ordering::SeqCst) != seq {
+        return;
+    }
+    let dock_isize = app
+        .get_webview_window("dock")
+        .and_then(|window| window.hwnd().ok())
+        .map(|h| h.0 as isize)
+        .unwrap_or(0);
+    let overlay_isize = app
+        .get_webview_window("overlay")
+        .and_then(|window| window.hwnd().ok())
+        .map(|h| h.0 as isize)
+        .unwrap_or(0);
+
+    unsafe {
+        use windows::Win32::Foundation::HWND;
+        use windows::Win32::System::LibraryLoader::{GetProcAddress, LoadLibraryW};
+        use windows::core::{w, PCSTR, BOOL, HRESULT};
+
+        let Ok(hmod) = LoadLibraryW(w!("dwmapi.dll")) else {
+            return;
+        };
+
+        type FnDwmpActivateLivePreview = unsafe extern "system" fn(
+            peek_on: BOOL,
+            h_peek_window: HWND,
+            h_topmost_window: HWND,
+            peek_type: u32,
+            extra_param: usize,
+        ) -> HRESULT;
+
+        let dock_hwnd = HWND(dock_isize as *mut _);
+        let overlay_hwnd = HWND(overlay_isize as *mut _);
+        let is_alttab = crate::state::ALT_TAB_ACTIVE.load(Ordering::Relaxed);
+        let top_hwnd = match source {
+            Some("dock") => {
+                if !dock_hwnd.0.is_null() {
+                    dock_hwnd
+                } else {
+                    overlay_hwnd
+                }
+            }
+            Some("overlay") | Some("alttab") => {
+                if !overlay_hwnd.0.is_null() {
+                    overlay_hwnd
+                } else {
+                    dock_hwnd
+                }
+            }
+            _ => {
+                if is_alttab && !overlay_hwnd.0.is_null() {
+                    overlay_hwnd
+                } else if !dock_hwnd.0.is_null() {
+                    dock_hwnd
+                } else {
+                    overlay_hwnd
+                }
+            }
+        };
+
+        if let Some(proc) = GetProcAddress(hmod, PCSTR(113 as *const u8)) {
+            let func: FnDwmpActivateLivePreview = std::mem::transmute(proc);
+            let _ = func(BOOL::from(false), HWND(std::ptr::null_mut()), top_hwnd, 3, 0);
+        }
+    }
+}
 
 #[tauri::command]
 pub async fn peek_window(app: AppHandle, hwnd: isize, source: Option<String>) {
     let seq = PEEK_REQUEST_SEQ.fetch_add(1, Ordering::SeqCst) + 1;
     let dock_isize = app
         .get_webview_window("dock")
-        .and_then(|window| window.hwnd().ok())
-        .map(|h| h.0 as isize)
-        .unwrap_or(0);
-    let main_isize = app
-        .get_webview_window("main")
         .and_then(|window| window.hwnd().ok())
         .map(|h| h.0 as isize)
         .unwrap_or(0);
@@ -976,6 +1055,7 @@ pub async fn peek_window(app: AppHandle, hwnd: isize, source: Option<String>) {
         .unwrap_or(0);
 
     tauri::async_runtime::spawn_blocking(move || unsafe {
+        let _guard = PEEK_EXEC_LOCK.lock().unwrap();
         if PEEK_REQUEST_SEQ.load(Ordering::SeqCst) != seq {
             return;
         }
@@ -984,21 +1064,10 @@ pub async fn peek_window(app: AppHandle, hwnd: isize, source: Option<String>) {
         use windows::core::{w, PCSTR, BOOL, HRESULT};
 
         let dock_hwnd = HWND(dock_isize as *mut _);
-        let main_hwnd = HWND(main_isize as *mut _);
         let overlay_hwnd = HWND(overlay_isize as *mut _);
         let target_hwnd = HWND(hwnd as *mut _);
         if !windows::Win32::UI::WindowsAndMessaging::IsWindow(Some(target_hwnd)).as_bool() {
             return;
-        }
-
-        if !dock_hwnd.0.is_null() {
-            crate::utils::re_assert_topmost(dock_hwnd);
-        }
-        if !main_hwnd.0.is_null() {
-            crate::utils::re_assert_topmost(main_hwnd);
-        }
-        if !overlay_hwnd.0.is_null() {
-            crate::utils::re_assert_topmost(overlay_hwnd);
         }
 
         let Ok(hmod) = LoadLibraryW(w!("dwmapi.dll")) else {
@@ -1040,6 +1109,10 @@ pub async fn peek_window(app: AppHandle, hwnd: isize, source: Option<String>) {
             }
         };
 
+        if !top_hwnd.0.is_null() {
+            crate::utils::re_assert_topmost(top_hwnd);
+        }
+
         if let Some(proc) = GetProcAddress(hmod, PCSTR(113 as *const u8)) {
             let func: FnDwmpActivateLivePreview = std::mem::transmute(proc);
             let _ = func(BOOL::from(true), target_hwnd, top_hwnd, 3, 0);
@@ -1067,7 +1140,7 @@ pub async fn unpeek_window(app: AppHandle, source: Option<String>) {
         .unwrap_or(0);
 
     tauri::async_runtime::spawn_blocking(move || unsafe {
-        std::thread::sleep(std::time::Duration::from_millis(16));
+        let _guard = PEEK_EXEC_LOCK.lock().unwrap();
         if PEEK_REQUEST_SEQ.load(Ordering::SeqCst) != seq {
             return;
         }
@@ -1119,9 +1192,6 @@ pub async fn unpeek_window(app: AppHandle, source: Option<String>) {
         if let Some(proc) = GetProcAddress(hmod, PCSTR(113 as *const u8)) {
             let func: FnDwmpActivateLivePreview = std::mem::transmute(proc);
             let _ = func(BOOL::from(false), HWND(std::ptr::null_mut()), top_hwnd, 3, 0);
-            if !top_hwnd.0.is_null() {
-                crate::utils::re_assert_topmost(top_hwnd);
-            }
         }
     })
     .await
@@ -2260,6 +2330,47 @@ pub fn open_settings_window(app: AppHandle) {
                 let _ = SetForegroundWindow(hwnd);
             }
         }
+        return;
+    }
+
+    let app_clone = app.clone();
+    let _ = app.run_on_main_thread(move || {
+        let builder = tauri::WebviewWindowBuilder::new(
+            &app_clone,
+            "settings",
+            tauri::WebviewUrl::App("settings.html".into()),
+        )
+        .title("Settings")
+        .inner_size(620.0, 480.0)
+        .decorations(false)
+        .transparent(true)
+        .resizable(true)
+        .maximizable(false)
+        .minimizable(false)
+        .always_on_top(false)
+        .skip_taskbar(false)
+        .shadow(true)
+        .center();
+
+        if let Ok(win) = builder.build() {
+            #[cfg(target_os = "windows")]
+            {
+                let _ = window_vibrancy::apply_mica(&win, None);
+            }
+            let _ = win.show();
+            let _ = win.set_focus();
+        }
+    });
+}
+
+#[tauri::command]
+pub fn close_settings_window(app: AppHandle) {
+    if let Some(win) = app.get_webview_window("settings") {
+        let _ = win.hide();
+        tauri::async_runtime::spawn(async {
+            tokio::time::sleep(tokio::time::Duration::from_millis(500)).await;
+            crate::utils::trim_app_working_set();
+        });
     }
 }
 
@@ -2267,6 +2378,11 @@ pub fn open_settings_window(app: AppHandle) {
 pub fn hide_overlay(app: AppHandle) {
     if let Some(win) = app.get_webview_window("overlay") {
         let _ = win.hide();
+        crate::services::clear_thumbnail_cache();
+        tauri::async_runtime::spawn(async {
+            tokio::time::sleep(tokio::time::Duration::from_millis(500)).await;
+            crate::utils::trim_app_working_set();
+        });
     }
 }
 
@@ -3641,6 +3757,36 @@ pub fn set_brightness(app: AppHandle, brightness: u32) {
     if let Some(tx) = crate::state::BRIGHTNESS_SENDER.get() {
         let _ = tx.send(val);
     }
+}
+
+#[derive(Clone, serde::Serialize)]
+pub struct SystemPowerStatusPayload {
+    pub is_charging: bool,
+    pub has_battery: bool,
+    pub battery_level: u8,
+    pub ac_status: u8,
+}
+
+#[tauri::command]
+pub fn get_system_power_status() -> Result<SystemPowerStatusPayload, String> {
+    use windows::Win32::System::Power::{GetSystemPowerStatus, SYSTEM_POWER_STATUS};
+    let mut status = SYSTEM_POWER_STATUS::default();
+    unsafe {
+        GetSystemPowerStatus(&mut status).map_err(|e| e.to_string())?;
+    }
+    let is_charging = status.ACLineStatus == 1;
+    let has_battery = status.BatteryFlag != 128 && status.BatteryFlag != 255;
+    let battery_level = if status.BatteryLifePercent <= 100 {
+        status.BatteryLifePercent
+    } else {
+        100
+    };
+    Ok(SystemPowerStatusPayload {
+        is_charging,
+        has_battery,
+        battery_level,
+        ac_status: status.ACLineStatus,
+    })
 }
 
 #[tauri::command]
@@ -5578,10 +5724,14 @@ pub async fn switch_to_window(hwnd: isize) -> bool {
 
 #[tauri::command]
 pub fn set_alttab_active(app: AppHandle, active: bool, pinned: bool) {
-    crate::state::ALT_TAB_ACTIVE.store(active, Ordering::Relaxed);
-    crate::state::ALT_TAB_PINNED.store(pinned, Ordering::Relaxed);
+    crate::state::ALT_TAB_ACTIVE.store(active, Ordering::SeqCst);
+    crate::state::ALT_TAB_PINNED.store(pinned, Ordering::SeqCst);
+    if !active {
+        crate::state::ALT_TAB_SESSION_SEQ.fetch_add(1, Ordering::SeqCst);
+        unpeek_window_sync(&app, Some("alttab"));
+    }
+    crate::services::set_overlay_ignore_cursor_events(&app, !active);
     if let Some(ov_win) = app.get_webview_window("overlay") {
-        let _ = ov_win.set_ignore_cursor_events(!active);
         if let Ok(ov_hwnd) = ov_win.hwnd() {
             unsafe {
                 use windows::Win32::UI::WindowsAndMessaging::{GetForegroundWindow, SetForegroundWindow};

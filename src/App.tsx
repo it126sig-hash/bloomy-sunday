@@ -92,6 +92,7 @@ function App() {
 
 	const [batteryLevel, setBatteryLevel] = useState(100);
 	const [isCharging, setIsCharging] = useState(false);
+	const [hasBattery, setHasBattery] = useState(true);
 	const [lowBatteryThreshold, setLowBatteryThreshold] = useState(() =>
 		parseInt(localStorage.getItem("bloom-low-battery-threshold") || "20")
 	);
@@ -199,12 +200,9 @@ function App() {
 				message,
 				timestamp: Date.now()
 			};
-			setActiveNotification(notif);
+			toastQueueRef.current.push(notif);
 			if (notchMode === "peek") triggerEventPeek(5000);
-			if (activeNotifTimerRef.current) clearTimeout(activeNotifTimerRef.current);
-			activeNotifTimerRef.current = setTimeout(() => {
-				setActiveNotification(null);
-			}, 4500);
+			if (!showingToastRef.current) advanceToastRef.current();
 		},
 		[notchMode, triggerEventPeek]
 	);
@@ -273,7 +271,7 @@ function App() {
 	}, [triggerEventPeek]);
 
 	useEffect(() => {
-		if (isReady && prevChargingRef.current !== null && prevChargingRef.current !== isCharging) {
+		if (isReady && hasBattery && prevChargingRef.current !== null && prevChargingRef.current !== isCharging) {
 			if (notchMode === "peek") triggerEventPeek(4000);
 
 			if (isCharging) {
@@ -283,12 +281,13 @@ function App() {
 			}
 		}
 		prevChargingRef.current = isCharging;
-	}, [isCharging, isReady, notchMode, triggerEventPeek, batteryLevel, addNotification]);
+	}, [isCharging, isReady, hasBattery, notchMode, triggerEventPeek, batteryLevel, addNotification]);
 
 	useEffect(() => {
 		// Trigger notification when dropping below threshold while discharging
 		if (
 			isReady &&
+			hasBattery &&
 			batteryLevel <= lowBatteryThreshold &&
 			!isCharging &&
 			!lowBatteryPulseShownRef.current
@@ -306,7 +305,7 @@ function App() {
 		if (isCharging || batteryLevel > lowBatteryThreshold) {
 			lowBatteryPulseShownRef.current = false;
 		}
-	}, [batteryLevel, isCharging, lowBatteryThreshold, isReady, notchMode, triggerEventPeek, addNotification]);
+	}, [batteryLevel, isCharging, hasBattery, lowBatteryThreshold, isReady, notchMode, triggerEventPeek, addNotification]);
 
 	// Media state
 	const [isPlaying, setIsPlaying] = useState(false);
@@ -534,7 +533,7 @@ function App() {
 							height: panelHeight
 						}
 					}).catch(() => {});
-				} else if (isNotchHovered) {
+				} else if (isNotchHovered && notchHoverExpand) {
 					const hoverWidth = 440;
 					const hoverHeight = 185;
 					const x = Math.round(((window.innerWidth || 1920) - hoverWidth) / 2);
@@ -568,7 +567,7 @@ function App() {
 		return () => {
 			window.removeEventListener("resize", updateRect);
 		};
-	}, [isOpen, windowLabel, activeNotification, isNotchHovered]);
+	}, [isOpen, windowLabel, activeNotification, isNotchHovered, notchHoverExpand]);
 
 	useEffect(() => {
 		if (!windowLabel) return;
@@ -775,6 +774,8 @@ function App() {
 
 		const unlistenNotchClose = listen("notch-close", () => {
 			setIsOpen(false);
+			setIsHovered(false);
+			setIsNotchHovered(false);
 		});
 
 		return () => {
@@ -1280,35 +1281,202 @@ function App() {
 		};
 	}, [timeFormat24h]);
 
-	// Battery API
+	// Power & Battery Status (Native Win32 + fallback)
 	useEffect(() => {
-		let battery: any = null;
+		if (windowLabel !== "main") return;
 
-		const initBattery = async () => {
-			try {
-				battery = await (navigator as any).getBattery();
+		let disposed = false;
+		let unlisten: (() => void) | undefined;
 
-				const updateBattery = () => {
-					setBatteryLevel(Math.round(battery.level * 100));
-					setIsCharging(battery.charging);
-				};
-
-				updateBattery();
-
-				battery.addEventListener("levelchange", updateBattery);
-				battery.addEventListener("chargingchange", updateBattery);
-
-				return () => {
-					battery.removeEventListener("levelchange", updateBattery);
-					battery.removeEventListener("chargingchange", updateBattery);
-				};
-			} catch (e) {
-				// Battery API not supported
-			}
+		const applyPowerStatus = (status: {
+			is_charging: boolean;
+			has_battery: boolean;
+			battery_level: number;
+			ac_status: number;
+		}) => {
+			if (disposed) return;
+			setHasBattery(status.has_battery);
+			setBatteryLevel(status.battery_level);
+			setIsCharging(status.is_charging);
 		};
 
-		initBattery();
-	}, []);
+		invoke<{
+			is_charging: boolean;
+			has_battery: boolean;
+			battery_level: number;
+			ac_status: number;
+		}>("get_system_power_status")
+			.then(applyPowerStatus)
+			.catch(() => {});
+
+		listen<{
+			is_charging: boolean;
+			has_battery: boolean;
+			battery_level: number;
+			ac_status: number;
+		}>("power-status-changed", (event) => {
+			applyPowerStatus(event.payload);
+		}).then((fn) => {
+			if (disposed) fn();
+			else unlisten = fn;
+		});
+
+		if ("getBattery" in navigator) {
+			(navigator as any).getBattery().then((b: any) => {
+				if (disposed) return;
+				const update = () => {
+					setBatteryLevel(Math.round(b.level * 100));
+					setIsCharging(b.charging);
+				};
+				b.addEventListener("levelchange", update);
+				b.addEventListener("chargingchange", update);
+			}).catch(() => {});
+		}
+
+		return () => {
+			disposed = true;
+			unlisten?.();
+		};
+	}, [windowLabel]);
+
+	// Wi-Fi Connection Monitoring
+	const prevWifiConnectedRef = useRef<boolean | null>(null);
+	const prevWifiSsidRef = useRef<string | null>(null);
+
+	const checkWifiStatus = useCallback(async () => {
+		try {
+			const status = await invoke<{
+				enabled: boolean;
+				connected: boolean;
+				ssid?: string;
+			}>("get_wifi_status");
+
+			if (prevWifiConnectedRef.current !== null) {
+				const wasConnected = prevWifiConnectedRef.current;
+				const prevSsid = prevWifiSsidRef.current;
+				if (!wasConnected && status.connected) {
+					addNotification(
+						"wifi",
+						"Wi-Fi Connected",
+						status.ssid ? `Connected to ${status.ssid}` : "Connected to network"
+					);
+				} else if (wasConnected && !status.connected) {
+					addNotification("wifi", "Wi-Fi Disconnected", "Network connection lost");
+				} else if (status.connected && status.ssid && prevSsid && status.ssid !== prevSsid) {
+					addNotification("wifi", "Wi-Fi Network Changed", `Connected to ${status.ssid}`);
+				}
+			}
+			prevWifiConnectedRef.current = status.connected;
+			prevWifiSsidRef.current = status.ssid ?? null;
+		} catch {
+			// Wi-Fi not supported or query error
+		}
+	}, [addNotification]);
+
+	useEffect(() => {
+		if (windowLabel !== "main") return;
+
+		void checkWifiStatus();
+		let unlisten: (() => void) | undefined;
+		let disposed = false;
+
+		listen("wifi-changed", () => void checkWifiStatus()).then((fn) => {
+			if (disposed) fn();
+			else unlisten = fn;
+		});
+
+		const interval = setInterval(checkWifiStatus, 5000);
+
+		return () => {
+			disposed = true;
+			clearInterval(interval);
+			unlisten?.();
+		};
+	}, [windowLabel, checkWifiStatus]);
+
+	// Bluetooth Connection Monitoring
+	const prevBtConnectedNamesRef = useRef<string[] | null>(null);
+
+	const checkBluetoothStatus = useCallback(async () => {
+		try {
+			const enabled = await invoke<boolean>("get_bluetooth_state");
+			if (!enabled) {
+				if (prevBtConnectedNamesRef.current && prevBtConnectedNamesRef.current.length > 0) {
+					prevBtConnectedNamesRef.current.forEach((name) => {
+						addNotification("bluetooth", "Bluetooth Disconnected", `${name} disconnected`);
+					});
+				}
+				prevBtConnectedNamesRef.current = [];
+				return;
+			}
+			const devices = await invoke<{ name: string; connected: boolean }[]>("bluetooth_list_devices");
+			const connectedNames = devices.filter((d) => d.connected).map((d) => d.name);
+
+			if (prevBtConnectedNamesRef.current !== null) {
+				const prev = prevBtConnectedNamesRef.current;
+				const newlyConnected = connectedNames.filter((name) => !prev.includes(name));
+				newlyConnected.forEach((name) => {
+					addNotification("bluetooth", "Bluetooth Connected", `${name} connected`);
+				});
+				const newlyDisconnected = prev.filter((name) => !connectedNames.includes(name));
+				newlyDisconnected.forEach((name) => {
+					addNotification("bluetooth", "Bluetooth Disconnected", `${name} disconnected`);
+				});
+			}
+			prevBtConnectedNamesRef.current = connectedNames;
+		} catch {
+			// Bluetooth not supported or disabled
+		}
+	}, [addNotification]);
+
+	useEffect(() => {
+		if (windowLabel !== "main") return;
+
+		void checkBluetoothStatus();
+		let unlisten: (() => void) | undefined;
+		let disposed = false;
+
+		listen("bluetooth-changed", () => void checkBluetoothStatus()).then((fn) => {
+			if (disposed) fn();
+			else unlisten = fn;
+		});
+
+		const interval = setInterval(checkBluetoothStatus, 5000);
+
+		return () => {
+			disposed = true;
+			clearInterval(interval);
+			unlisten?.();
+		};
+	}, [windowLabel, checkBluetoothStatus]);
+
+	// USB / External Device Monitoring
+	useEffect(() => {
+		if (windowLabel !== "main") return;
+
+		let unlisten: (() => void) | undefined;
+		let disposed = false;
+
+		listen<{ action: "connected" | "disconnected"; name: string; kind: string }>(
+			"system-device-changed",
+			(event) => {
+				const { action, name } = event.payload;
+				if (action === "connected") {
+					addNotification("usb", "Device Connected", name);
+				} else {
+					addNotification("usb", "Device Disconnected", name);
+				}
+			}
+		).then((fn) => {
+			if (disposed) fn();
+			else unlisten = fn;
+		});
+
+		return () => {
+			disposed = true;
+			unlisten?.();
+		};
+	}, [windowLabel, addNotification]);
 
 	// Listen for Volume Changes
 	useEffect(() => {
@@ -1543,10 +1711,9 @@ function App() {
 				onDismissWindowsNotification={dismissWindowsNotification}
 				onClearAllNotifications={clearAllNotifications}
 				onDismissActiveNotification={() => {
-					const wasToast = activeNotification?.type === "toast";
 					setActiveNotification(null);
 					if (activeNotifTimerRef.current) clearTimeout(activeNotifTimerRef.current);
-					if (wasToast) advanceToastRef.current();
+					advanceToastRef.current();
 				}}
 				isHidden={isHidden}
 				shadowEnabled={notchShadowEnabled}

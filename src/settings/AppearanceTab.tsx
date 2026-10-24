@@ -2,6 +2,8 @@ import { Palette, Droplet, Contrast, Droplets, Sun, Square, Maximize2, Frame, Ty
 import { SettingRow } from "./SettingRow";
 
 interface AppearanceTabProps {
+	performanceMode: boolean;
+	togglePerformanceMode: () => void;
 	themeMode: string;
 	handleThemeModeChange: (mode: string) => void;
 	themeColor: string;
@@ -59,6 +61,8 @@ interface AppearanceTabProps {
 }
 
 export function AppearanceTab({
+	performanceMode,
+	togglePerformanceMode,
 	themeMode,
 	handleThemeModeChange,
 	themeColor,
@@ -121,6 +125,21 @@ export function AppearanceTab({
 		<>
 			<div className="setting-group-label">Theme</div>
 			<div className="setting-group">
+								<SettingRow
+					icon={Layers}
+					label="Performance Mode (Flat UI)"
+					desc="Disable blur and heavy glassmorphism to save GPU and battery"
+				>
+					<label className="toggle-switch">
+						<input
+							type="checkbox"
+							checked={performanceMode}
+							onChange={togglePerformanceMode}
+						/>
+						<span className="slider"></span>
+					</label>
+				</SettingRow>
+
 				<SettingRow icon={Palette} label="Theme Mode" desc="Configure visual styling">
 					<select
 						className="settings-select"
@@ -191,7 +210,11 @@ export function AppearanceTab({
 				<SettingRow
 					icon={Contrast}
 					label="Background Opacity"
-					desc={`Adjust theme transparency (${Math.round(themeOpacity * 100)}%)`}
+					desc={
+						performanceMode
+							? "Locked to solid flat in Performance Mode"
+							: `Adjust theme transparency (${Math.round(themeOpacity * 100)}%)`
+					}
 					divider={showAdvancedSliders}
 				>
 					<input
@@ -199,9 +222,10 @@ export function AppearanceTab({
 						min="0.1"
 						max="1.0"
 						step="0.05"
-						value={themeOpacity}
+						value={performanceMode ? 1.0 : themeOpacity}
+						disabled={performanceMode}
 						onChange={(e) => handleOpacityChange(parseFloat(e.target.value))}
-						className="settings-slider"
+						className={`settings-slider ${performanceMode ? "opacity-50 cursor-not-allowed" : ""}`}
 					/>
 				</SettingRow>
 

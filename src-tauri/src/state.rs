@@ -2,7 +2,7 @@ use crate::types::{AppInfo, IntRect, SystemCommand};
 use std::collections::HashMap;
 use std::sync::mpsc::Sender;
 use std::sync::{
-    atomic::{AtomicBool, AtomicI32, AtomicI64, AtomicIsize, AtomicU32},
+    atomic::{AtomicBool, AtomicI32, AtomicI64, AtomicIsize, AtomicU32, AtomicU64},
     Mutex, OnceLock,
 };
 use tauri::{AppHandle, PhysicalPosition, PhysicalSize};
@@ -50,6 +50,8 @@ pub static CURRENT_FOREGROUND_MAXIMIZED: AtomicBool = AtomicBool::new(false);
 pub static ALT_TAB_ACTIVE: AtomicBool = AtomicBool::new(false);
 pub static ALT_TAB_PINNED: AtomicBool = AtomicBool::new(false);
 pub static ALT_TAB_PREV_FOREGROUND: AtomicIsize = AtomicIsize::new(0);
+pub static ALT_TAB_SESSION_SEQ: AtomicU64 = AtomicU64::new(0);
+pub static CONTROLS_OVERLAY_VISIBLE: AtomicBool = AtomicBool::new(false);
 
 pub static SINGLE_INSTANCE_MUTEX_HANDLE: OnceLock<isize> = OnceLock::new();
 pub static SINGLE_INSTANCE_EVENT_HANDLE: OnceLock<isize> = OnceLock::new();

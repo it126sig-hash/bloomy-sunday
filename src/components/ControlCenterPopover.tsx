@@ -208,19 +208,13 @@ export function ControlCenterPopover({
 					</div>
 					<div className="cc-tile-text">
 						<span className="cc-tile-title">Wi-Fi</span>
-						<span className="cc-tile-status">
+						<span className="cc-tile-status" title={wifiStatus.connected ? (wifiStatus.ssid || "Connected") : undefined}>
 							{!wifiStatus.enabled
 								? "Off"
 								: wifiStatus.connected
 									? wifiStatus.ssid || "Connected"
 									: "Disconnected"}
 						</span>
-						{wifiStatus.connected && (wifiStatus.ip || wifiStatus.vpn) && (
-							<span className="cc-tile-substatus">
-								{wifiStatus.ip}
-								{wifiStatus.vpn ? `${wifiStatus.ip ? " • " : ""}${wifiStatus.vpn}` : ""}
-							</span>
-						)}
 					</div>
 					{onOpenWifi && (
 						<button
