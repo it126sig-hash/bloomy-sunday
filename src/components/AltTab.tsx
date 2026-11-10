@@ -231,7 +231,7 @@ export function AltTab({ onOpenChange }: { onOpenChange?: (open: boolean) => voi
 			const activeHwnd = typeof payload === "object" ? payload.active_hwnd : undefined;
 			const pinned = typeof payload === "object" && typeof payload.pinned === "boolean"
 				? payload.pinned
-				: true;
+				: false;
 
 			try {
 				const fullList = await invoke<AltTabWindowInfo[]>("get_alttab_windows");
@@ -524,14 +524,6 @@ export function AltTab({ onOpenChange }: { onOpenChange?: (open: boolean) => voi
 			<AnimatePresence>
 				{isOpen && (
 					<>
-					{/* Transparent backdrop to catch clicks outside the drawer */}
-					<motion.div
-						className="alttab-backdrop"
-						initial={{ opacity: 0 }}
-						animate={{ opacity: 1 }}
-						exit={{ opacity: 0 }}
-						onClick={handleClose}
-					/>
 
 					{/* Drawer attached to the selected screen edge */}
 					<motion.div

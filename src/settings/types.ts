@@ -1,5 +1,14 @@
 import type { ComponentType, SVGProps } from "react";
 
+export interface MonitorPayload {
+	id: string;
+	name: string;
+	is_primary: boolean;
+	width: number;
+	height: number;
+	scale_factor: number;
+}
+
 export interface WidgetConfig {
 	left: string[];
 	right: string[];

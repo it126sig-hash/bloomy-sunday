@@ -237,6 +237,9 @@ const Dock = memo(function Dock() {
 			return position === "right" || position === "top" || position === "bottom" ? position : "left";
 		}
 	);
+	const [dockEnabled, setDockEnabled] = useState(
+		() => localStorage.getItem("bloom-dock-enabled") !== "false"
+	);
 	const [dockPreviewEnabled, setDockPreviewEnabled] = useState(
 		() => localStorage.getItem("bloom-dock-preview-enabled") !== "false"
 	);
@@ -1051,6 +1054,7 @@ const Dock = memo(function Dock() {
 		"bloom-dock-mode": setDockMode,
 		"bloom-dock-position": (value: any) =>
 			setDockPosition(value === "right" || value === "top" || value === "bottom" ? value : "left"),
+		"bloom-dock-enabled": (val: any) => setDockEnabled(val !== "false" && val !== false),
 		"bloom-dock-preview-enabled": setDockPreviewEnabled,
 		"bloom-dock-separator-enabled": setDockSeparatorEnabled,
 		"bloom-start-icon": setStartIcon,
@@ -1909,6 +1913,8 @@ const Dock = memo(function Dock() {
 			</motion.div>
 		</motion.div>
 	);
+
+	if (!dockEnabled) return null;
 
 	return (
 		<div

@@ -1,11 +1,7 @@
 /* ─── Alt+Tab Task Switcher Notch (Right Edge) ────────────────────────── */
 
 .alttab-backdrop {
-	position: fixed;
-	inset: 0;
-	background: transparent;
-	z-index: 998;
-	pointer-events: auto;
+	display: none;
 }
 
 .alttab-wrapper {
@@ -421,7 +417,7 @@ body.performance-mode .alttab-context-menu {
 
 body.performance-mode .alttab-ear--top {
 	background: radial-gradient(
-		circle at 100% 0%,
+		circle at 0% 0%,
 		transparent calc(var(--ear, 20px) - 1px),
 		var(--bloom-border, rgba(255, 255, 255, 0.1)) calc(var(--ear, 20px) - 1px),
 		var(--bloom-border, rgba(255, 255, 255, 0.1)) var(--ear, 20px),
@@ -430,6 +426,26 @@ body.performance-mode .alttab-ear--top {
 }
 
 body.performance-mode .alttab-ear--bottom {
+	background: radial-gradient(
+		circle at 0% 100%,
+		transparent calc(var(--ear, 20px) - 1px),
+		var(--bloom-border, rgba(255, 255, 255, 0.1)) calc(var(--ear, 20px) - 1px),
+		var(--bloom-border, rgba(255, 255, 255, 0.1)) var(--ear, 20px),
+		var(--c-frame-bg, rgba(22, 22, 26, 0.98)) calc(var(--ear, 20px) + 0.5px)
+	) !important;
+}
+
+body.performance-mode .alttab-wrapper--left .alttab-ear--top {
+	background: radial-gradient(
+		circle at 100% 0%,
+		transparent calc(var(--ear, 20px) - 1px),
+		var(--bloom-border, rgba(255, 255, 255, 0.1)) calc(var(--ear, 20px) - 1px),
+		var(--bloom-border, rgba(255, 255, 255, 0.1)) var(--ear, 20px),
+		var(--c-frame-bg, rgba(22, 22, 26, 0.98)) calc(var(--ear, 20px) + 0.5px)
+	) !important;
+}
+
+body.performance-mode .alttab-wrapper--left .alttab-ear--bottom {
 	background: radial-gradient(
 		circle at 100% 100%,
 		transparent calc(var(--ear, 20px) - 1px),

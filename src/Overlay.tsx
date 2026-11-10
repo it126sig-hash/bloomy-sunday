@@ -615,6 +615,12 @@ function OverlayApp() {
 	const [dockEnabled, setDockEnabled] = useState(
 		() => localStorage.getItem("bloom-dock-enabled") !== "false"
 	);
+	const [dockDisplay, setDockDisplay] = useState(
+		() => localStorage.getItem("bloom-dock-display") || "primary"
+	);
+	const [overlayDisplay, setOverlayDisplay] = useState(
+		() => localStorage.getItem("bloom-overlay-display") || "primary"
+	);
 
 	// Shared state
 	const [scale, setScale] = useState(() =>
@@ -806,6 +812,8 @@ function OverlayApp() {
 		"bloom-corners-enabled": (val: any) => setCornersEnabled(val !== "false" && val !== false),
 		"bloom-corner-size": (val: any) => setCornerSize(parseInt(String(val), 10) || 26),
 		"bloom-dock-enabled": (val: any) => setDockEnabled(val !== "false" && val !== false),
+		"bloom-dock-display": (val: any) => setDockDisplay(String(val || "primary")),
+		"bloom-overlay-display": (val: any) => setOverlayDisplay(String(val || "primary")),
 		"bloom-overlay-shadow-enabled": (val: any) => setOverlayShadowEnabled(val !== "false" && val !== false),
 		"bloom-overlay-shadow-intensity": (val: any) => setOverlayShadowIntensity(parseFloat(String(val)) || 0.5),
 		"bloom-overlay-shadow-spread": (val: any) => setOverlayShadowSpread(parseInt(String(val), 10) || 0),
@@ -926,6 +934,12 @@ function OverlayApp() {
 		[resetHideTimeout, sendBrightness]
 	);
 
+	const dockOnThisDisplay = dockEnabled && (
+		dockDisplay === overlayDisplay ||
+		(dockDisplay === "primary" && (!overlayDisplay || overlayDisplay === "primary")) ||
+		(overlayDisplay === "primary" && (!dockDisplay || dockDisplay === "primary"))
+	);
+
 	return (
 		<div className="overlay-container">
 			{/* Splash Screen */}
@@ -1024,7 +1038,7 @@ function OverlayApp() {
 
 			{/* Alt+Tab Task Switcher */}
 			{mode !== "splash" && mode !== "updating" && (
-				<div style={{ zoom: scale }}>
+				<div style={{ position: "absolute", inset: 0, pointerEvents: "none", zoom: scale }}>
 					<AltTab onOpenChange={setAltTabOpen} />
 				</div>
 			)}
@@ -1035,8 +1049,8 @@ function OverlayApp() {
 					className="screen-corners-layer"
 					style={{ "--corner-size": `${cornerSize}px` } as React.CSSProperties}
 				>
-					{/* When dock is enabled, the outer left edge is covered by the sidebar; render inner corners adjacent to dock */}
-					{dockEnabled ? (
+					{/* When dock is enabled on this display, the outer left edge is covered by the sidebar; render inner corners adjacent to dock */}
+					{dockOnThisDisplay ? (
 						<>
 							<div className="corner-screen corner-inner-tl" />
 							<div className="corner-screen corner-inner-bl" />

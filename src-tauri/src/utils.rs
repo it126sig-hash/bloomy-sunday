@@ -281,14 +281,21 @@ pub fn secondary_taskbar_windows() -> Vec<windows::Win32::Foundation::HWND> {
 }
 
 pub fn any_native_taskbar_visible() -> bool {
-    use windows::Win32::UI::WindowsAndMessaging::{FindWindowA, IsWindowVisible};
+    use windows::Win32::UI::WindowsAndMessaging::{FindWindowA, GetWindowRect, IsWindowVisible};
     unsafe {
+        let is_visible_and_placed = |hwnd| {
+            if !IsWindowVisible(hwnd).as_bool() {
+                return false;
+            }
+            let mut rect = windows::Win32::Foundation::RECT::default();
+            GetWindowRect(hwnd, &mut rect).is_ok() && is_placed_rect(&rect)
+        };
         let primary = windows::core::PCSTR(c"Shell_TrayWnd".as_ptr() as *const u8);
         FindWindowA(primary, windows::core::PCSTR::null())
-            .is_ok_and(|hwnd| IsWindowVisible(hwnd).as_bool())
+            .is_ok_and(is_visible_and_placed)
             || secondary_taskbar_windows()
                 .into_iter()
-                .any(|hwnd| IsWindowVisible(hwnd).as_bool())
+                .any(is_visible_and_placed)
     }
 }
 
@@ -341,7 +348,7 @@ fn placed_taskbar_rect(
     is_placed_rect(&rect).then_some(rect)
 }
 
-fn is_placed_rect(rect: &windows::Win32::Foundation::RECT) -> bool {
+pub(crate) fn is_placed_rect(rect: &windows::Win32::Foundation::RECT) -> bool {
     rect.right > rect.left && rect.bottom > rect.top && rect.left > -9000 && rect.top > -9000
 }
 
@@ -530,17 +537,23 @@ pub fn set_taskbar_visibility(visible: bool, always_on_top: bool) -> bool {
                         *guard = placed_taskbar_rect(tray_hwnd);
                     }
                 }
-                let _ = ShowWindow(tray_hwnd, SW_HIDE);
-                // Move it far off-screen to prevent any "thin line" artifacts or flashes
-                let _ = SetWindowPos(
-                    tray_hwnd,
-                    None,
-                    -10000,
-                    -10000,
-                    0,
-                    0,
-                    SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE,
-                );
+                let mut rect = windows::Win32::Foundation::RECT::default();
+                let already_offscreen = GetWindowRect(tray_hwnd, &mut rect).is_ok()
+                    && rect.left <= -9000
+                    && rect.top <= -9000;
+                if !already_offscreen {
+                    let _ = ShowWindow(tray_hwnd, SW_HIDE);
+                    // Move it far off-screen to prevent any "thin line" artifacts or flashes
+                    let _ = SetWindowPos(
+                        tray_hwnd,
+                        None,
+                        -10000,
+                        -10000,
+                        0,
+                        0,
+                        SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE,
+                    );
+                }
             }
         }
 
@@ -570,16 +583,22 @@ pub fn set_taskbar_visibility(visible: bool, always_on_top: bool) -> bool {
                 }
                 let _ = ShowWindow(secondary_tray_hwnd, SW_SHOW);
             } else {
-                let _ = ShowWindow(secondary_tray_hwnd, SW_HIDE);
-                let _ = SetWindowPos(
-                    secondary_tray_hwnd,
-                    None,
-                    -10000,
-                    -10000,
-                    0,
-                    0,
-                    SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE,
-                );
+                let mut rect = windows::Win32::Foundation::RECT::default();
+                let already_offscreen = GetWindowRect(secondary_tray_hwnd, &mut rect).is_ok()
+                    && rect.left <= -9000
+                    && rect.top <= -9000;
+                if !already_offscreen {
+                    let _ = ShowWindow(secondary_tray_hwnd, SW_HIDE);
+                    let _ = SetWindowPos(
+                        secondary_tray_hwnd,
+                        None,
+                        -10000,
+                        -10000,
+                        0,
+                        0,
+                        SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE,
+                    );
+                }
             }
         }
         let on_screen = |hwnd| {
@@ -1604,5 +1623,59 @@ mod tests {
         assert!(!dock_setting_enabled(Some(&serde_json::json!("false"))));
         assert!(!dock_setting_enabled(Some(&serde_json::json!("invalid"))));
         assert!(!dock_setting_enabled(Some(&serde_json::json!(true))));
+    }
+
+    #[test]
+    fn is_placed_rect_distinguishes_onscreen_and_parked_coordinates() {
+        use super::is_placed_rect;
+        use windows::Win32::Foundation::RECT;
+
+        // Standard primary monitor taskbar: placed on screen
+        assert!(is_placed_rect(&RECT {
+            left: 0,
+            top: 1040,
+            right: 1920,
+            bottom: 1080,
+        }));
+
+        // Secondary monitor taskbar on negative virtual desktop coordinates (e.g. monitor placed left)
+        assert!(is_placed_rect(&RECT {
+            left: -1920,
+            top: 1040,
+            right: 0,
+            bottom: 1080,
+        }));
+
+        // Secondary monitor placed above primary (negative top)
+        assert!(is_placed_rect(&RECT {
+            left: 0,
+            top: -1080,
+            right: 1920,
+            bottom: -1040,
+        }));
+
+        // Parked off-screen taskbars (e.g. at -10000, -10000)
+        assert!(!is_placed_rect(&RECT {
+            left: -10000,
+            top: -10000,
+            right: -9500,
+            bottom: -9960,
+        }));
+
+        // Boundary: exactly -9000 or lower is parked
+        assert!(!is_placed_rect(&RECT {
+            left: -9000,
+            top: 0,
+            right: -7080,
+            bottom: 40,
+        }));
+
+        // Inverted or empty rect
+        assert!(!is_placed_rect(&RECT {
+            left: 100,
+            top: 100,
+            right: 100,
+            bottom: 100,
+        }));
     }
 }

@@ -209,12 +209,21 @@ function SettingsApp() {
 					)}
 					{activeTab === "notch" && (
 						<NotchTab
+							monitors={settings.monitors}
+							notchDisplay={settings.notchDisplay}
+							setNotchDisplayValue={settings.setNotchDisplayValue}
 							notchMode={settings.notchMode}
 							setNotchModeValue={settings.setNotchModeValue}
 							notchPosition={settings.notchPosition}
 							setNotchPositionValue={settings.setNotchPositionValue}
 							notchEdgeDelay={settings.notchEdgeDelay}
 							handleNotchEdgeDelayChange={settings.handleNotchEdgeDelayChange}
+							notchTriggerIndicator={settings.notchTriggerIndicator}
+							toggleNotchTriggerIndicator={settings.toggleNotchTriggerIndicator}
+							notchTriggerWidth={settings.notchTriggerWidth}
+							handleNotchTriggerWidthChange={settings.handleNotchTriggerWidthChange}
+							notchTriggerHeight={settings.notchTriggerHeight}
+							handleNotchTriggerHeightChange={settings.handleNotchTriggerHeightChange}
 							notchHoverExpand={settings.notchHoverExpand}
 							toggleNotchHoverExpand={settings.toggleNotchHoverExpand}
 							notchRememberTab={settings.notchRememberTab}
@@ -240,6 +249,9 @@ function SettingsApp() {
 					)}
 					{activeTab === "dock" && (
 						<DockTab
+							monitors={settings.monitors}
+							dockDisplay={settings.dockDisplay}
+							setDockDisplayValue={settings.setDockDisplayValue}
 							dockEnabled={settings.dockEnabled}
 							toggleDock={settings.toggleDock}
 							dockPosition={settings.dockPosition}
@@ -279,6 +291,9 @@ function SettingsApp() {
 					)}
 					{activeTab === "overlays" && (
 						<OverlaysTab
+							monitors={settings.monitors}
+							overlayDisplay={settings.overlayDisplay}
+							setOverlayDisplayValue={settings.setOverlayDisplayValue}
 							volumeOverlayEnabled={settings.volumeOverlayEnabled}
 							toggleVolumeOverlay={settings.toggleVolumeOverlay}
 							volumeEdgeEnabled={settings.volumeEdgeEnabled}

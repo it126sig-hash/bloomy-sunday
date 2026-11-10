@@ -25,6 +25,7 @@ Edit `settings.json` with any text editor while Bloom is running. Changes are ap
 | Key                                | Type                             | Default       | Description                                                                                                                                                                      |
 | ---------------------------------- | -------------------------------- | ------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `bloom-dock-enabled`               | `"true"` / `"false"`             | `"true"`      | Show or hide the Bloom Dock (taskbar replacement).                                                                                                                               |
+| `bloom-dock-display`               | `"primary"` / monitor name / index | `"primary"`   | Target display/monitor for the dock in multiple display setups.                                                                                                                   |
 | `bloom-dock-mode`                  | `"fixed"` / `"smart"` / `"peek"` | `"smart"`     | Dock visibility behavior. **fixed** = always visible as AppBar. **smart** = auto-hide when overlapped by fullscreen apps. **peek** = hidden until cursor approaches its configured screen edge. |
 | `bloom-dock-position`              | `"left"` / `"right"` / `"top"` / `"bottom"` | `"left"` | Screen edge for the dock. Side positions use a vertical layout; top/bottom use a horizontal layout. |
 | `bloom-dock-edge-delay`            | milliseconds `"0"`–`"2000"`      | `"200"`       | In smart/peek mode, how long the cursor must rest against the dock's configured screen edge before it appears. `"0"` reveals instantly.                                               |
@@ -35,7 +36,7 @@ Edit `settings.json` with any text editor while Bloom is running. Changes are ap
 | `bloom-alttab-enabled`             | `"true"` / `"false"`             | `"true"`      | Replace Windows native Alt+Tab with Bloom's vertical task switcher drawer.                                                                                                       |
 | `bloom-alttab-position`            | `"left"` / `"right"`              | `"right"`     | Screen edge for the Alt+Tab task switcher drawer and its edge trigger.                                                                                                           |
 | `bloom-alttab-edge-trigger`        | `"true"` / `"false"`             | `"false"`     | Reveal the Alt+Tab task switcher drawer when the cursor touches and dwells at its configured screen edge.                                                                         |
-| `bloom-alttab-confirm-on-release`  | `"true"` / `"false"`             | `"false"`     | When using the Alt+Tab shortcut, automatically switch to the selected window when releasing Alt instead of requiring Enter or click.                                             |
+| `bloom-alttab-confirm-on-release`  | `"true"` / `"false"`             | `"true"`      | When using the Alt+Tab shortcut, automatically switch to the selected window when releasing Alt instead of requiring Enter or click.                                             |
 | `bloom-dock-extras-position`       | `"off"` / `"left"` / `"right"`   | `"off"`       | Show a dock extras section with drives, folders and the Recycle Bin beside the app icons, on the left or right side of the dock.                                                 |
 | `bloom-dock-extras-drives`         | `"true"` / `"false"`             | `"true"`      | Show fixed, removable (with media) and connected mapped network drives in the dock extras. Empty card readers and unloaded discs are hidden.                                     |
 | `bloom-dock-extras-recycle-bin`    | `"true"` / `"false"`             | `"true"`      | Show the Recycle Bin in the dock extras. The icon reflects whether the bin holds anything.                                                                                       |
@@ -50,10 +51,14 @@ Edit `settings.json` with any text editor while Bloom is running. Changes are ap
 | ---------------------------- | -------------------------------- | --------- | ------------------------------------------------------------------------------------------------------------------------------ |
 | `bloom-notch-mode`           | `"fixed"` / `"smart"` / `"peek"` | `"fixed"` | Notch visibility behavior. Same modes as dock. **peek** shows the notch briefly on media events and notifications.   |
 | `bloom-notch-position`       | `"top"` / `"bottom"`              | `"top"`   | Screen edge for the notch. The notch stays horizontal and its edge hover trigger follows the selected edge.                    |
+| `bloom-notch-display`        | `"primary"` / monitor name / index | `"primary"` | Target display/monitor for the notch in multiple display setups.                                                               |
 | `bloom-notch-edge-delay`     | milliseconds `"0"`–`"2000"`      | `"200"`   | In smart/peek mode, how long the cursor must rest against the notch's configured screen edge before it peeks. `"0"` reveals instantly. |
 | `bloom-notch-hover-expand`   | `"true"` / `"false"`             | `"true"`  | Expand mini handle preview on hover before clicking to open full panel.                                                        |
 | `bloom-notch-remember-tab`   | `"true"` / `"false"`             | `"true"`  | Remember the active Caelestia tab across opens.                                                                                |
 | `bloom-notch-default-tab`    | integer `"0"`–`"2"`              | `"0"`     | Default tab opened when tab memory is disabled (0 = Dashboard, 1 = Media, 2 = Shelf).                          |
+| `bloom-notch-trigger-indicator` | `"true"` / `"false"`             | `"true"`  | Show indicator marker line at screen edge when notch is inactive/hidden.                                                       |
+| `bloom-notch-trigger-indicator-width` | integer string `"40"`–`"400"`   | `"120"`   | Width in pixels of the notch trigger indicator line.                                                                           |
+| `bloom-notch-trigger-indicator-height` | integer string `"2"`–`"8"`     | `"3"`     | Thickness in pixels of the notch trigger indicator line.                                                                       |
 
 ### Weather
 
@@ -101,6 +106,7 @@ Edit `settings.json` with any text editor while Bloom is running. Changes are ap
 | `bloom-volume-edge-enabled`        | `"true"` / `"false"` | `"true"` | Trigger volume HUD by hovering the left screen edge.                     |
 | `bloom-brightness-overlay-enabled` | `"true"` / `"false"` | `"true"` | Show Bloom brightness HUD when brightness changes.                       |
 | `bloom-brightness-edge-enabled`    | `"true"` / `"false"` | `"true"` | Trigger brightness HUD by hovering the right screen edge.                |
+| `bloom-overlay-display`            | `"primary"` / monitor name / index | `"primary"` | Target display/monitor for HUD overlays in multiple display setups.       |
 
 ### Appearance
 

@@ -3,6 +3,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { listen, emit } from "@tauri-apps/api/event";
 import { getVersion } from "@tauri-apps/api/app";
 import type { UpdateCheckResult } from "../updater";
+import type { MonitorPayload } from "./types";
 import { useSettingsSync } from "../hooks/useSettingsSync";
 import { reloadIfMirrorWasStale } from "../hooks/settingsMirror";
 import { hexToHsl } from "../theme";
@@ -29,6 +30,17 @@ export function useSettings() {
 	const [notchHoverExpand, setNotchHoverExpand] = useState(
 		() => localStorage.getItem("bloom-notch-hover-expand") !== "false"
 	);
+	const [notchTriggerIndicator, setNotchTriggerIndicator] = useState(
+		() => localStorage.getItem("bloom-notch-trigger-indicator") !== "false"
+	);
+	const [notchTriggerWidth, setNotchTriggerWidth] = useState(() => {
+		const val = localStorage.getItem("bloom-notch-trigger-indicator-width");
+		return val !== null ? parseInt(val, 10) : 120;
+	});
+	const [notchTriggerHeight, setNotchTriggerHeight] = useState(() => {
+		const val = localStorage.getItem("bloom-notch-trigger-indicator-height");
+		return val !== null ? parseInt(val, 10) : 3;
+	});
 	const [notchRememberTab, setNotchRememberTab] = useState(
 		() => localStorage.getItem("bloom-notch-remember-tab") !== "false"
 	);
@@ -101,7 +113,7 @@ export function useSettings() {
 		() => localStorage.getItem("bloom-alttab-enabled") !== "false"
 	);
 	const [alttabConfirmOnRelease, setAlttabConfirmOnRelease] = useState(
-		() => localStorage.getItem("bloom-alttab-confirm-on-release") === "true"
+		() => localStorage.getItem("bloom-alttab-confirm-on-release") !== "false"
 	);
 	const [alttabEdgeTrigger, setAlttabEdgeTrigger] = useState(
 		() => localStorage.getItem("bloom-alttab-edge-trigger") === "true"
@@ -114,6 +126,16 @@ export function useSettings() {
 	);
 	const [notchPosition, setNotchPosition] = useState(
 		() => (localStorage.getItem("bloom-notch-position") === "bottom" ? "bottom" : "top")
+	);
+	const [monitors, setMonitors] = useState<MonitorPayload[]>([]);
+	const [notchDisplay, setNotchDisplay] = useState(
+		() => localStorage.getItem("bloom-notch-display") || "primary"
+	);
+	const [dockDisplay, setDockDisplay] = useState(
+		() => localStorage.getItem("bloom-dock-display") || "primary"
+	);
+	const [overlayDisplay, setOverlayDisplay] = useState(
+		() => localStorage.getItem("bloom-overlay-display") || "primary"
 	);
 	const [alttabPosition, setAlttabPosition] = useState(
 		() => (localStorage.getItem("bloom-alttab-position") === "left" ? "left" : "right")
@@ -257,6 +279,9 @@ export function useSettings() {
 			apply(getVal("bloom-weather-enabled"), setWeatherEnabled, readBool);
 			apply(getVal("bloom-music-mode-enabled"), setMusicModeEnabled, readBool);
 			apply(getVal("bloom-notch-hover-expand"), setNotchHoverExpand, readBool);
+			apply(getVal("bloom-notch-trigger-indicator"), setNotchTriggerIndicator, readBool);
+			apply(getVal("bloom-notch-trigger-indicator-width"), setNotchTriggerWidth, (v) => parseInt(v, 10) || 120);
+			apply(getVal("bloom-notch-trigger-indicator-height"), setNotchTriggerHeight, (v) => parseInt(v, 10) || 3);
 			apply(getVal("bloom-notch-remember-tab"), setNotchRememberTab, readBool);
 			apply(getVal("bloom-notch-default-tab"), setNotchDefaultTab, (v) => parseInt(v, 10) || 0);
 			apply(getVal("bloom-shelf-persist"), setShelfPersist, readBool);
@@ -406,6 +431,17 @@ export function useSettings() {
 			.catch(() => setAppVersion("3.1.2"));
 
 		checkForUpdates(false);
+
+		const fetchMonitors = () => {
+			invoke<MonitorPayload[]>("get_available_monitors")
+				.then(setMonitors)
+				.catch(() => {});
+		};
+		fetchMonitors();
+		window.addEventListener("focus", fetchMonitors);
+		return () => {
+			window.removeEventListener("focus", fetchMonitors);
+		};
 	}, []);
 
 	// ── Sync settings from other windows ──
@@ -414,6 +450,9 @@ export function useSettings() {
 		"bloom-dock-edge-delay": setDockEdgeDelay,
 		"bloom-notch-mode": setNotchMode,
 		"bloom-notch-edge-delay": setNotchEdgeDelay,
+		"bloom-notch-trigger-indicator": setNotchTriggerIndicator,
+		"bloom-notch-trigger-indicator-width": setNotchTriggerWidth,
+		"bloom-notch-trigger-indicator-height": setNotchTriggerHeight,
 		"bloom-dock-enabled": setDockEnabled,
 		"bloom-dock-separator-enabled": setDockSeparatorEnabled,
 		"bloom-start-icon": setStartIcon,
@@ -424,6 +463,9 @@ export function useSettings() {
 		"bloom-alttab-edge-trigger": setAlttabEdgeTrigger,
 		"bloom-dock-position": (v) => setDockPosition(v === "right" || v === "top" || v === "bottom" ? v : "left"),
 		"bloom-notch-position": (v) => setNotchPosition(v === "bottom" ? "bottom" : "top"),
+		"bloom-notch-display": (v: unknown) => setNotchDisplay(String(v || "primary")),
+		"bloom-dock-display": (v: unknown) => setDockDisplay(String(v || "primary")),
+		"bloom-overlay-display": (v: unknown) => setOverlayDisplay(String(v || "primary")),
 		"bloom-alttab-position": (v) => setAlttabPosition(v === "left" ? "left" : "right"),
 		"bloom-dock-extras-position": setDockExtrasPosition,
 		"bloom-dock-extras-drives": setDockExtrasDrives,
@@ -841,6 +883,21 @@ export function useSettings() {
 		saveSetting("bloom-notch-position", position);
 	};
 
+	const setNotchDisplayValue = (display: string) => {
+		setNotchDisplay(display);
+		saveSetting("bloom-notch-display", display);
+	};
+
+	const setDockDisplayValue = (display: string) => {
+		setDockDisplay(display);
+		saveSetting("bloom-dock-display", display);
+	};
+
+	const setOverlayDisplayValue = (display: string) => {
+		setOverlayDisplay(display);
+		saveSetting("bloom-overlay-display", display);
+	};
+
 	const setAlttabPositionValue = (position: string) => {
 		setAlttabPosition(position);
 		saveSetting("bloom-alttab-position", position);
@@ -854,6 +911,22 @@ export function useSettings() {
 	const handleNotchEdgeDelayChange = (val: number) => {
 		setNotchEdgeDelay(val);
 		saveSetting("bloom-notch-edge-delay", val.toString());
+	};
+
+	const toggleNotchTriggerIndicator = () => {
+		const next = !notchTriggerIndicator;
+		setNotchTriggerIndicator(next);
+		saveSetting("bloom-notch-trigger-indicator", String(next));
+	};
+
+	const handleNotchTriggerWidthChange = (val: number) => {
+		setNotchTriggerWidth(val);
+		saveSetting("bloom-notch-trigger-indicator-width", val.toString());
+	};
+
+	const handleNotchTriggerHeightChange = (val: number) => {
+		setNotchTriggerHeight(val);
+		saveSetting("bloom-notch-trigger-indicator-height", val.toString());
 	};
 
 	const handleThresholdChange = (val: number) => {
@@ -1161,6 +1234,12 @@ export function useSettings() {
 		setNotchPositionValue,
 		notchEdgeDelay,
 		handleNotchEdgeDelayChange,
+		notchTriggerIndicator,
+		toggleNotchTriggerIndicator,
+		notchTriggerWidth,
+		handleNotchTriggerWidthChange,
+		notchTriggerHeight,
+		handleNotchTriggerHeightChange,
 		musicModeEnabled,
 		toggleMusicMode,
 		notchHoverExpand,
@@ -1186,6 +1265,14 @@ export function useSettings() {
 		setShowCityDropdown,
 		selectCity,
 		handleCityClear,
+
+		monitors,
+		notchDisplay,
+		setNotchDisplayValue,
+		dockDisplay,
+		setDockDisplayValue,
+		overlayDisplay,
+		setOverlayDisplayValue,
 
 		// Dock
 		dockEnabled,

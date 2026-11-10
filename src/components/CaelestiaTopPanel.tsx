@@ -3,7 +3,6 @@ import { motion, AnimatePresence } from "framer-motion";
 import { invoke } from "@tauri-apps/api/core";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import {
-	Calendar as CalendarIcon,
 	Disc,
 	Bell,
 	Sun,
@@ -29,7 +28,8 @@ import {
 	Volume2,
 	VolumeX,
 	MapPin,
-	Usb
+	Usb,
+	ArrowLeft
 } from "lucide-react";
 import { ShelfTypeIcon } from "./ShelfTypeIcon";
 import "./CaelestiaTopPanel.css";
@@ -153,6 +153,10 @@ export interface CaelestiaTopPanelProps {
 	onBrightnessChange?: (brightness: number) => void;
 	isHovered?: boolean;
 	hoverExpandEnabled?: boolean;
+	triggerIndicatorEnabled?: boolean;
+	triggerIndicatorWidth?: number;
+	triggerIndicatorHeight?: number;
+	isEdgeHovered?: boolean;
 }
 
 function formatNotifTime(timestamp: number): string {
@@ -218,12 +222,24 @@ export function CaelestiaTopPanel({
 	brightness = 50,
 	onBrightnessChange,
 	isHovered,
-	hoverExpandEnabled = true
+	hoverExpandEnabled = true,
+	triggerIndicatorEnabled = true,
+	triggerIndicatorWidth = 120,
+	triggerIndicatorHeight = 3,
+	isEdgeHovered = false
 }: CaelestiaTopPanelProps) {
 	const [isHandleHovered, setIsHandleHovered] = useState(false);
 	const [hoverSlide, setHoverSlide] = useState<number>(0);
+	const [isClearingNotifications, setIsClearingNotifications] = useState(false);
+	const isBackToHoverRef = useRef(false);
 	const isHoverExpanded = hoverExpandEnabled && isHandleHovered && !isOpen;
 	const hoverTimeoutRef = useRef<any>(null);
+
+	const handleBackToHover = useCallback((e?: React.MouseEvent) => {
+		e?.stopPropagation();
+		isBackToHoverRef.current = true;
+		onClose();
+	}, [onClose]);
 
 	const activeNotificationsList = useMemo(() => {
 		const list: Array<{
@@ -311,6 +327,12 @@ export function CaelestiaTopPanel({
 
 	useEffect(() => {
 		if (!isOpen) {
+			if (isBackToHoverRef.current) {
+				isBackToHoverRef.current = false;
+				setIsHandleHovered(true);
+				onHoverChange?.(true);
+				return;
+			}
 			if (hoverTimeoutRef.current) clearTimeout(hoverTimeoutRef.current);
 			setHoverSlide(0);
 			setIsHandleHovered(false);
@@ -580,6 +602,55 @@ export function CaelestiaTopPanel({
 		? selectedAudioItem.name
 		: mediaInfo.source_name;
 
+	const candidateAudioSources = useMemo(() => {
+		const playing = combinedSources.filter((s) => s.isPlaying);
+		return playing.length > 1 ? playing : combinedSources;
+	}, [combinedSources]);
+	const hasMultipleAudios = candidateAudioSources.length > 1;
+
+	const hoverTrackTitle = selectedAudioItem
+		? selectedAudioItem.title && selectedAudioItem.title !== "Audio"
+			? selectedAudioItem.title
+			: selectedAudioItem.name
+		: mediaInfo?.title || "No media playing";
+
+	const hoverTrackArtist = selectedAudioItem
+		? selectedAudioItem.isPlaying
+			? "Playing system audio"
+			: "Muted audio"
+		: mediaInfo?.artist || mediaInfo?.source_name || (isAudioActive ? "Playing audio" : "Ready to play");
+
+	const lastHoverPlayerWheelTimeRef = useRef(0);
+	const handleHoverPlayerWheel = useCallback(
+		(e: React.WheelEvent) => {
+			e.stopPropagation();
+
+			if (candidateAudioSources.length <= 1) return;
+
+			const delta = Math.abs(e.deltaY) > Math.abs(e.deltaX) ? e.deltaY : e.deltaX;
+			if (Math.abs(delta) < 15) return;
+
+			const now = Date.now();
+			if (now - lastHoverPlayerWheelTimeRef.current < 220) return;
+
+			const curIdx = candidateAudioSources.findIndex(
+				(s) => s.isSelected || (selectedSourceId && s.id === selectedSourceId)
+			);
+			let nextIdx = curIdx >= 0 ? curIdx : 0;
+			if (delta > 0) {
+				nextIdx = (nextIdx + 1) % candidateAudioSources.length;
+			} else {
+				nextIdx = (nextIdx - 1 + candidateAudioSources.length) % candidateAudioSources.length;
+			}
+
+			if (nextIdx !== curIdx && candidateAudioSources[nextIdx]) {
+				lastHoverPlayerWheelTimeRef.current = now;
+				handleSelectSource(candidateAudioSources[nextIdx].id);
+			}
+		},
+		[candidateAudioSources, selectedSourceId, handleSelectSource]
+	);
+
 	const handleMediaPlayPause = useCallback(() => {
 		if (selectedAudioItem) {
 			const pid = parseInt(selectedAudioItem.id.replace("audio:", ""), 10);
@@ -668,8 +739,8 @@ export function CaelestiaTopPanel({
 	const notchCollapsedWidth = useMemo(() => {
 		if (activeNotification) {
 			return measuredContentWidth > 0
-				? Math.max(190, Math.min(measuredContentWidth + 32, 400))
-				: 240;
+				? Math.max(190, Math.min(measuredContentWidth + 36, 420))
+				: 220;
 		}
 		if (measuredContentWidth > 0) {
 			return Math.max(150, Math.min(measuredContentWidth + 36, 340));
@@ -690,15 +761,33 @@ export function CaelestiaTopPanel({
 			{/* Edge trigger zone when notch is hidden in smart/peek mode */}
 			{isHidden && !isOpen && (
 				<div
-					className="caelestia-notch-edge-trigger"
+					className={`caelestia-notch-edge-trigger ${isEdgeHovered ? "hovered" : ""}`}
 					data-position={position}
+					style={{
+						minWidth: `${Math.max(380, triggerIndicatorWidth)}px`
+					}}
+					onClick={(e) => {
+						e.stopPropagation();
+						onToggle();
+					}}
 					onMouseEnter={() => {
 						onHoverChange?.(true);
 					}}
 					onMouseLeave={() => {
 						onHoverChange?.(false);
 					}}
-				/>
+					title="Open Notch"
+				>
+					{triggerIndicatorEnabled && (
+						<div
+							className="caelestia-notch-trigger-bar"
+							style={{
+								width: `${triggerIndicatorWidth}px`,
+								height: `${triggerIndicatorHeight}px`
+							}}
+						/>
+					)}
+				</div>
 			)}
 
 			<header
@@ -708,7 +797,7 @@ export function CaelestiaTopPanel({
 				data-position={position}
 				style={{
 					"--notch-w": isHoverExpanded ? "430px" : `${notchCollapsedWidth}px`,
-					"--notch-h": isHoverExpanded ? "170px" : activeNotification?.type === "toast" ? "54px" : activeNotification ? "36px" : "30px",
+					"--notch-h": isHoverExpanded ? "170px" : activeNotification ? "50px" : "30px",
 					"--caelestia-notch-shadow": shadowEnabled
 						? `0 20px 50px ${shadowSpread - 10}px rgba(0, 0, 0, ${(shadowIntensity * 0.75).toFixed(3)}), 0 8px 20px ${Math.round(shadowSpread / 2) - 6}px rgba(0, 0, 0, ${(shadowIntensity * 0.5).toFixed(3)})`
 						: "none",
@@ -731,7 +820,11 @@ export function CaelestiaTopPanel({
 						className="caelestia-notch-label"
 						onClick={(e) => {
 							e.stopPropagation();
-							if (!isOpen) onToggle();
+							if (!isOpen) {
+								onToggle();
+							} else {
+								handleBackToHover(e);
+							}
 						}}
 						aria-expanded={isOpen}
 						title={
@@ -776,10 +869,15 @@ export function CaelestiaTopPanel({
 															type="button"
 															className="notch-hover-notif-btn"
 															title="Clear all active notifications"
+															disabled={isClearingNotifications}
 															onClick={(e) => {
 																e.stopPropagation();
-																setHoverSlide(1);
-																onClearAllNotifications();
+																if (isClearingNotifications) return;
+																setIsClearingNotifications(true);
+																setTimeout(() => {
+																	onClearAllNotifications();
+																	setIsClearingNotifications(false);
+																}, 280);
 															}}
 														>
 															Clear all
@@ -788,53 +886,93 @@ export function CaelestiaTopPanel({
 												</div>
 											</div>
 
-											<div className="notch-hover-notif-list">
-												{activeNotificationsList.map((item) => (
-													<div
-														key={item.id}
-														className="notch-hover-notif-item"
-														onClick={(e) => {
-															e.stopPropagation();
-															if (item.appId) {
-																onOpenWindowsNotificationApp?.(item.appId);
-															} else {
-																onOpenWindowsNotificationCenter?.();
+											<div
+												className="notch-hover-notif-list"
+												onWheel={(e) => {
+													if (Math.abs(e.deltaY) >= Math.abs(e.deltaX)) {
+														e.stopPropagation();
+													}
+												}}
+											>
+												<AnimatePresence initial={false}>
+													{activeNotificationsList.map((item, idx) => (
+														<motion.div
+															key={item.id}
+															layout
+															className={`notch-hover-notif-item ${isClearingNotifications ? "is-clearing" : ""}`}
+															initial={{ opacity: 0, y: -6, scale: 0.96 }}
+															animate={
+																isClearingNotifications
+																	? {
+																			opacity: 0,
+																			x: 48,
+																			scale: 0.92,
+																			height: 0,
+																			marginBottom: 0,
+																			paddingTop: 0,
+																			paddingBottom: 0
+																	  }
+																	: { opacity: 1, y: 0, scale: 1 }
 															}
-															if (activeNotification && activeNotification.id === item.id) {
-																onDismissActiveNotification?.();
+															exit={{
+																opacity: 0,
+																x: 36,
+																scale: 0.92,
+																height: 0,
+																marginBottom: 0,
+																paddingTop: 0,
+																paddingBottom: 0,
+																overflow: "hidden",
+																transition: { duration: 0.22, ease: "easeOut" }
+															}}
+															transition={
+																isClearingNotifications
+																	? { duration: 0.22, delay: idx * 0.035, ease: "easeIn" }
+																	: { layout: { duration: 0.22, ease: "easeOut" } }
 															}
-															onDismissWindowsNotification?.(item.id);
-														}}
-														title="Click to open notification"
-													>
-														<div className={`notch-hover-notif-icon-badge ${item.type ? `type-${item.type}` : ""}`}>
-															{renderNotificationIcon(item.type || "toast")}
-														</div>
-														<div className="notch-hover-notif-content">
-															<div className="notch-hover-notif-top">
-																<span className="notch-hover-notif-app">{item.title || item.appName}</span>
-																{item.timestamp ? (
-																	<span className="notch-hover-notif-time">{formatNotifTime(item.timestamp)}</span>
-																) : null}
-															</div>
-															<div className="notch-hover-notif-msg">{item.message}</div>
-														</div>
-														<button
-															type="button"
-															className="notch-hover-notif-close"
-															title="Dismiss"
 															onClick={(e) => {
 																e.stopPropagation();
+																if (item.appId) {
+																	onOpenWindowsNotificationApp?.(item.appId);
+																} else {
+																	onOpenWindowsNotificationCenter?.();
+																}
 																if (activeNotification && activeNotification.id === item.id) {
 																	onDismissActiveNotification?.();
 																}
 																onDismissWindowsNotification?.(item.id);
 															}}
+															title="Click to open notification"
 														>
-															<X size={11} />
-														</button>
-													</div>
-												))}
+															<div className={`notch-hover-notif-icon-badge ${item.type ? `type-${item.type}` : ""}`}>
+																{renderNotificationIcon(item.type || "toast")}
+															</div>
+															<div className="notch-hover-notif-content">
+																<div className="notch-hover-notif-top">
+																	<span className="notch-hover-notif-app">{item.title || item.appName}</span>
+																	{item.timestamp ? (
+																		<span className="notch-hover-notif-time">{formatNotifTime(item.timestamp)}</span>
+																	) : null}
+																</div>
+																<div className="notch-hover-notif-msg">{item.message}</div>
+															</div>
+															<button
+																type="button"
+																className="notch-hover-notif-close"
+																title="Dismiss"
+																onClick={(e) => {
+																	e.stopPropagation();
+																	if (activeNotification && activeNotification.id === item.id) {
+																		onDismissActiveNotification?.();
+																	}
+																	onDismissWindowsNotification?.(item.id);
+																}}
+															>
+																<X size={11} />
+															</button>
+														</motion.div>
+													))}
+												</AnimatePresence>
 											</div>
 										</div>
 									) : (
@@ -870,22 +1008,35 @@ export function CaelestiaTopPanel({
 											</div>
 
 											{/* Row 2: Player control kecil */}
-											<div className="notch-hover-player" onClick={(e) => e.stopPropagation()}>
+											<div
+												className={`notch-hover-player ${hasMultipleAudios ? "has-multiple-sources" : ""}`}
+												onClick={(e) => e.stopPropagation()}
+												onWheel={handleHoverPlayerWheel}
+												title={hasMultipleAudios ? "Scroll over player to switch audio" : undefined}
+											>
 												<div className="notch-hover-player-art">
 													{albumArtUrl ? (
 														<img src={albumArtUrl} alt="Album Art" className="notch-hover-art-img" />
 													) : (
-														<div className={`notch-hover-art-placeholder ${isPlaying ? "spinning" : ""}`}>
+														<div className={`notch-hover-art-placeholder ${activeMediaPlaying ? "spinning" : ""}`}>
 															<Disc size={18} />
 														</div>
 													)}
 												</div>
 												<div className="notch-hover-player-info">
-													<div className="notch-hover-track-title" title={mediaInfo?.title || "No media playing"}>
-														{mediaInfo?.title || "No media playing"}
+													<div className="notch-hover-track-title" title={hoverTrackTitle}>
+														{hoverTrackTitle}
 													</div>
-													<div className="notch-hover-track-artist" title={mediaInfo?.artist || ""}>
-														{mediaInfo?.artist || (isAudioActive ? "Playing audio" : "Ready to play")}
+													<div className="notch-hover-track-artist" title={hoverTrackArtist}>
+														<span>{hoverTrackArtist}</span>
+														{hasMultipleAudios && (
+															<span
+																className="notch-hover-audio-count-pill"
+																title="Multiple audios active. Scroll to switch."
+															>
+																{candidateAudioSources.findIndex((s) => s.isSelected || (selectedSourceId && s.id === selectedSourceId)) + 1}/{candidateAudioSources.length}
+															</span>
+														)}
 													</div>
 												</div>
 												<div className="notch-hover-player-controls">
@@ -903,13 +1054,13 @@ export function CaelestiaTopPanel({
 													<button
 														type="button"
 														className="notch-hover-btn notch-hover-play-btn"
-														title={isPlaying ? "Pause" : "Play"}
+														title={activeMediaPlaying ? "Pause" : "Play"}
 														onClick={(e) => {
 															e.stopPropagation();
-															onTogglePlay();
+															handleMediaPlayPause();
 														}}
 													>
-														{isPlaying ? <Pause size={13} /> : <Play size={13} style={{ marginLeft: 1 }} />}
+														{activeMediaPlaying ? <Pause size={13} /> : <Play size={13} style={{ marginLeft: 1 }} />}
 													</button>
 													<button
 														type="button"
@@ -1030,78 +1181,90 @@ export function CaelestiaTopPanel({
 									exit={{ opacity: 0 }}
 									transition={{ duration: 0.12, ease: "easeInOut" }}
 								>
-									{activeNotification ? (
-										<motion.span
-											key={`notif-${activeNotification.id}`}
-											className={`notch-notification-banner ${activeNotification.type === "toast" ? "is-toast" : ""}`}
-											layout="position"
-											onClick={() => activeNotification.appId && onOpenWindowsNotificationApp?.(activeNotification.appId)}
-											style={{ cursor: activeNotification.appId ? "pointer" : undefined }}
-											initial={{ opacity: 0, scale: 0.97, x: 8 }}
-											animate={{ opacity: 1, scale: 1, x: 0 }}
-											exit={{ opacity: 0, scale: 0.98, x: -6 }}
-											transition={{ type: "spring", stiffness: 360, damping: 32, mass: 0.75 }}
-										>
-											<div className={`notch-notif-badge type-${activeNotification.type}`}>
-												<span className="notch-notif-badge-halo" />
-												{renderNotificationIcon(activeNotification.type, true)}
-											</div>
-											<span className="notch-notification-text">
-												<strong>{activeNotification.title}</strong>
-												<span>{activeNotification.message}</span>
-											</span>
-											{onDismissActiveNotification && (
-												<span
-													className="notch-notif-close-btn"
-													role="button"
-													tabIndex={0}
-													title="Dismiss"
-													onClick={(e) => {
-														e.stopPropagation();
-														onDismissActiveNotification();
-													}}
-												>
-													<X size={10} />
-												</span>
-											)}
-										</motion.span>
-									) : (
-										<span
-											key="notch-status-content"
-											className="caelestia-handle-status-wrap"
-										>
-											{isAudioActive && (
-												<span
-													className="notch-media-indicator"
-													title={
-														mediaInfo?.title
-															? `${mediaInfo.title} • ${mediaInfo.artist || ""}`
-															: "Playing audio"
-													}
-												>
-													<Disc size={13} className="notch-media-disc spinning" />
-													<span className="notch-eq-bars">
-														<span className="notch-eq-bar b1" />
-														<span className="notch-eq-bar b2" />
-														<span className="notch-eq-bar b3" />
+									<AnimatePresence mode="wait" initial={false}>
+										{activeNotification ? (
+											<motion.div
+												key={`notif-${activeNotification.id}`}
+												className={`notch-notification-banner ${activeNotification.type === "toast" ? "is-toast" : ""}`}
+												layout="position"
+												onClick={() => activeNotification.appId && onOpenWindowsNotificationApp?.(activeNotification.appId)}
+												style={{ cursor: activeNotification.appId ? "pointer" : undefined }}
+												initial={{ opacity: 0, y: position === "bottom" ? 6 : -6 }}
+												animate={{ opacity: 1, y: 0 }}
+												exit={{
+													opacity: 0,
+													scale: 0.9,
+													y: position === "bottom" ? 6 : -6,
+													filter: "blur(4px)",
+													transition: { duration: 0.2, ease: "easeInOut" }
+												}}
+												transition={{ type: "spring", stiffness: 360, damping: 28, mass: 0.75 }}
+											>
+												<div className={`notch-notif-badge type-${activeNotification.type}`}>
+													<span className="notch-notif-badge-halo" />
+													{renderNotificationIcon(activeNotification.type, true)}
+												</div>
+												<div className="notch-notification-text">
+													<strong className="notch-notification-title">{activeNotification.title}</strong>
+													<span className="notch-notification-body">{activeNotification.message}</span>
+												</div>
+												{onDismissActiveNotification && (
+													<span
+														className="notch-notif-close-btn"
+														role="button"
+														tabIndex={0}
+														title="Dismiss"
+														onClick={(e) => {
+															e.stopPropagation();
+															onDismissActiveNotification();
+														}}
+													>
+														<X size={11} />
+													</span>
+												)}
+											</motion.div>
+										) : (
+											<motion.span
+												key="notch-status-content"
+												className="caelestia-handle-status-wrap"
+												initial={{ opacity: 0 }}
+												animate={{ opacity: 1 }}
+												exit={{ opacity: 0 }}
+												transition={{ duration: 0.15 }}
+											>
+												{isAudioActive && (
+													<span
+														className="notch-media-indicator"
+														title={
+															mediaInfo?.title
+																? `${mediaInfo.title} • ${mediaInfo.artist || ""}`
+																: "Playing audio"
+														}
+													>
+														<Disc size={13} className="notch-media-disc spinning" />
+														<span className="notch-eq-bars">
+															<span className="notch-eq-bar b1" />
+															<span className="notch-eq-bar b2" />
+															<span className="notch-eq-bar b3" />
+														</span>
+													</span>
+												)}
+												{shelfItems && shelfItems.length > 0 && (
+													<span className="caelestia-handle-shelf" title={`${shelfItems.length} items in shelf`}>
+														<Inbox size={11} />
+														<span>{shelfItems.length}</span>
+													</span>
+												)}
+												<span className="caelestia-handle-datetime">
+													<ChevronDown size={13} className="caelestia-handle-chevron" />
+													<span className="caelestia-handle-text">
+														{dateStr ? `${dateStr} • ${time || ""}` : time || ""}
 													</span>
 												</span>
-											)}
-											{shelfItems && shelfItems.length > 0 && (
-												<span className="caelestia-handle-shelf" title={`${shelfItems.length} items in shelf`}>
-													<Inbox size={11} />
-													<span>{shelfItems.length}</span>
-												</span>
-											)}
-											<span className="caelestia-handle-datetime">
-												<ChevronDown size={13} className="caelestia-handle-chevron" />
-												<span className="caelestia-handle-text">
-													{dateStr ? `${dateStr} • ${time || ""}` : time || ""}
-												</span>
-											</span>
-										</span>
-									)}
-									{unreadNotificationCount > 0 && (
+											</motion.span>
+										)}
+									</AnimatePresence>
+									{unreadNotificationCount > 0 && !activeNotification && (
 										<button
 											type="button"
 											className="caelestia-handle-notification-button"
@@ -1123,59 +1286,25 @@ export function CaelestiaTopPanel({
 
 					<div className="caelestia-notch-body">
 						<div className="caelestia-notch-body-inner">
-							{/* Top Tabs */}
-							<nav
-								className="caelestia-tabs"
-								onWheel={(e) => {
-									e.stopPropagation();
-									handleNotchWheel(e);
-								}}
+							<button
+								type="button"
+								className="caelestia-panel-back-btn"
+								onClick={handleBackToHover}
+								title="Back to notch hover"
 							>
-					<button
-						type="button"
-						className={`caelestia-tab-btn ${activeTab === 0 ? "active" : ""}`}
-						onClick={() => onTabChange(0)}
-					>
-						<CalendarIcon size={14} />
-						<span>Dashboard</span>
-					</button>
+								<ArrowLeft size={14} />
+							</button>
 
-					<button
-						type="button"
-						className={`caelestia-tab-btn ${activeTab === 1 ? "active" : ""}`}
-						onClick={() => onTabChange(1)}
-					>
-						<Disc size={14} />
-						<span>Media</span>
-					</button>
+							<button
+								type="button"
+								className="caelestia-panel-close-btn"
+								onClick={onClose}
+								title="Close panel"
+							>
+								<X size={14} />
+							</button>
 
-					<button
-						type="button"
-						className={`caelestia-tab-btn ${activeTab === 2 ? "active" : ""} ${isDragHovering ? "drag-hover" : ""}`}
-						onClick={() => onTabChange(2)}
-					>
-						<Inbox size={14} className={isDragHovering ? "drag-pulse-icon" : ""} />
-						<span>Shelf</span>
-						{shelfItems && shelfItems.length > 0 && (
-							<span className="caelestia-shelf-badge">{shelfItems.length}</span>
-						)}
-					</button>
-					<div
-						className="caelestia-tab-underline"
-						style={{ transform: `translateX(${activeTab * 100}%)` }}
-					/>
-
-					<button
-						type="button"
-						className="caelestia-panel-close-btn"
-						onClick={onClose}
-						title="Close panel"
-					>
-						<X size={14} />
-					</button>
-				</nav>
-
-				{/* Sliding Views Track */}
+							{/* Sliding Views Track */}
 				<div
 					ref={viewsWrapperRef}
 					className="caelestia-views-wrapper"
@@ -1634,6 +1763,33 @@ export function CaelestiaTopPanel({
 							</div>
 						</div>
 
+					</div>
+				</div>
+
+				{/* Bottom Tab Indicators */}
+				<div
+					className="caelestia-tabs-bottom"
+					onWheel={(e) => {
+						e.stopPropagation();
+						handleNotchWheel(e);
+					}}
+				>
+					<div className="caelestia-tab-dots">
+						{[0, 1, 2].map((idx) => {
+							const isShelf = idx === 2;
+							const shelfCount = shelfItems ? shelfItems.length : 0;
+							const label = idx === 0 ? "Dashboard" : idx === 1 ? "Media" : `Shelf${shelfCount > 0 ? ` (${shelfCount})` : ""}`;
+							return (
+								<button
+									key={idx}
+									type="button"
+									className={`caelestia-tab-dot ${activeTab === idx ? "active" : ""} ${isShelf && isDragHovering ? "drag-hover" : ""}`}
+									onClick={() => onTabChange(idx)}
+									aria-label={label}
+									title={label}
+								/>
+							);
+						})}
 					</div>
 				</div>
 			</div>

@@ -1,4 +1,6 @@
+import type { MonitorPayload } from "./types";
 import {
+	Monitor,
 	PanelTop,
 	Eye,
 	LayoutGrid,
@@ -6,17 +8,28 @@ import {
 	CloudSun,
 	Timer,
 	Archive,
+	Minus,
+	Sliders,
 	X
 } from "lucide-react";
 import { SettingRow } from "./SettingRow";
 
 interface NotchTabProps {
+	monitors?: MonitorPayload[];
+	notchDisplay?: string;
+	setNotchDisplayValue?: (display: string) => void;
 	notchMode: string;
 	setNotchModeValue: (mode: string) => void;
 	notchPosition: string;
 	setNotchPositionValue: (position: string) => void;
 	notchEdgeDelay: number;
 	handleNotchEdgeDelayChange: (val: number) => void;
+	notchTriggerIndicator: boolean;
+	toggleNotchTriggerIndicator: () => void;
+	notchTriggerWidth: number;
+	handleNotchTriggerWidthChange: (val: number) => void;
+	notchTriggerHeight: number;
+	handleNotchTriggerHeightChange: (val: number) => void;
 	notchHoverExpand: boolean;
 	toggleNotchHoverExpand: () => void;
 	notchRememberTab: boolean;
@@ -46,12 +59,21 @@ interface NotchTabProps {
 }
 
 export function NotchTab({
+	monitors,
+	notchDisplay,
+	setNotchDisplayValue,
 	notchMode,
 	setNotchModeValue,
 	notchPosition,
 	setNotchPositionValue,
 	notchEdgeDelay,
 	handleNotchEdgeDelayChange,
+	notchTriggerIndicator,
+	toggleNotchTriggerIndicator,
+	notchTriggerWidth,
+	handleNotchTriggerWidthChange,
+	notchTriggerHeight,
+	handleNotchTriggerHeightChange,
 	notchHoverExpand,
 	toggleNotchHoverExpand,
 	notchRememberTab,
@@ -101,6 +123,23 @@ export function NotchTab({
 					</select>
 				</SettingRow>
 
+				{monitors && monitors.length > 1 && setNotchDisplayValue && (
+					<SettingRow icon={Monitor} label="Display" desc="Select which monitor displays the notch">
+						<select
+							className="settings-select"
+							value={notchDisplay || "primary"}
+							onChange={(e) => setNotchDisplayValue(e.target.value)}
+						>
+							<option value="primary">Primary Display</option>
+							{monitors.map((m, idx) => (
+								<option key={m.id || idx} value={m.name || m.id}>
+									{m.name} {m.is_primary ? "(Primary)" : `(${m.width}x${m.height})`}
+								</option>
+							))}
+						</select>
+					</SettingRow>
+				)}
+
 				{notchMode !== "fixed" && (
 					<SettingRow
 						icon={Timer}
@@ -121,6 +160,61 @@ export function NotchTab({
 							className="settings-slider"
 						/>
 					</SettingRow>
+				)}
+
+				<SettingRow
+					icon={Minus}
+					label="Trigger Indicator"
+					desc="Show marker line on screen edge to trigger notch when inactive"
+				>
+					<label className="toggle-switch">
+						<input
+							type="checkbox"
+							checked={notchTriggerIndicator}
+							onChange={toggleNotchTriggerIndicator}
+						/>
+						<span className="slider"></span>
+					</label>
+				</SettingRow>
+
+				{notchTriggerIndicator && (
+					<>
+						<SettingRow
+							icon={Sliders}
+							label="Indicator Width"
+							desc={`Width of the trigger indicator line (${notchTriggerWidth}px)`}
+						>
+							<div style={{ display: "flex", flexDirection: "column", gap: "8px", width: "100%", maxWidth: "160px" }}>
+								<input
+									type="range"
+									min="40"
+									max="400"
+									step="10"
+									value={notchTriggerWidth}
+									onChange={(e) => handleNotchTriggerWidthChange(parseInt(e.target.value, 10))}
+									className="settings-slider"
+								/>
+							</div>
+						</SettingRow>
+
+						<SettingRow
+							icon={Sliders}
+							label="Indicator Height"
+							desc={`Thickness of the trigger indicator line (${notchTriggerHeight}px)`}
+						>
+							<div style={{ display: "flex", flexDirection: "column", gap: "8px", width: "100%", maxWidth: "160px" }}>
+								<input
+									type="range"
+									min="2"
+									max="8"
+									step="1"
+									value={notchTriggerHeight}
+									onChange={(e) => handleNotchTriggerHeightChange(parseInt(e.target.value, 10))}
+									className="settings-slider"
+								/>
+							</div>
+						</SettingRow>
+					</>
 				)}
 
 				<SettingRow

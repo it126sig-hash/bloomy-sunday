@@ -3162,13 +3162,9 @@ body.performance-mode *::after {
 	}
 }
 
-body.performance-mode {
-	--bloom-bg: rgba(22, 22, 26, 0.94);
-	--bloom-bg-expanded: rgba(26, 26, 32, 0.96);
-	--c-frame-bg: rgba(22, 22, 26, 0.94);
-	--c-panel-bg: rgba(26, 26, 32, 0.96);
-}
-
+body.performance-mode .caelestia-notch,
+body.performance-mode .caelestia-notch-shell,
+body.performance-mode .caelestia-top-handle,
 body.performance-mode .bloom,
 body.performance-mode .caelestia-island-pill,
 body.performance-mode .cc-popover-panel,
@@ -3177,6 +3173,5 @@ body.performance-mode .caelestia-popover,
 body.performance-mode .notification-center-drawer {
 	backdrop-filter: none !important;
 	-webkit-backdrop-filter: none !important;
-	background: var(--c-frame-bg, var(--bloom-bg, rgba(22, 22, 26, 0.98))) !important;
 	box-shadow: 0 4px 16px rgba(0, 0, 0, 0.45) !important;
 }

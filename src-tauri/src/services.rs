@@ -1,7 +1,7 @@
 use std::path::Path;
 use std::sync::mpsc::{channel, sync_channel, Sender, SyncSender};
 use std::sync::{
-    atomic::{AtomicBool, AtomicI32, AtomicI64, AtomicIsize, AtomicU32, AtomicU8, Ordering},
+    atomic::{AtomicBool, AtomicI32, AtomicI64, AtomicIsize, AtomicU32, AtomicU64, AtomicU8, Ordering},
     Mutex, OnceLock,
 };
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
@@ -23,6 +23,8 @@ use wmi::{COMLibrary, WMIConnection};
 static MOUSE_HOOK_APP_HANDLE: OnceLock<AppHandle> = OnceLock::new();
 static KEYBOARD_HOOK_APP_HANDLE: OnceLock<AppHandle> = OnceLock::new();
 static ALT_TAB_ENABLED: AtomicBool = AtomicBool::new(true);
+static ALT_KEY_DOWN: AtomicBool = AtomicBool::new(false);
+static ALT_TAB_CONFIRM_ON_RELEASE: AtomicBool = AtomicBool::new(true);
 /// Physical Win key state, tracked so Win+1-9 can be claimed while the Win key
 /// itself keeps flowing to the shell (a lone Win tap must still open Start).
 static WIN_KEY_DOWN: AtomicBool = AtomicBool::new(false);
@@ -60,6 +62,17 @@ pub fn setup_keyboard_hook(app_handle: AppHandle) {
                 if timer == 0 {
                     return;
                 }
+                let alt_tab = alttab_enabled();
+                ALT_TAB_ENABLED.store(alt_tab, Ordering::Relaxed);
+                let confirm = crate::utils::get_setting_str(&app_handle, "bloom-alttab-confirm-on-release")
+                    .map(|v| v != "false")
+                    .unwrap_or(true);
+                ALT_TAB_CONFIRM_ON_RELEASE.store(confirm, Ordering::Relaxed);
+                let wanted = (NATIVE_TASKBAR_HIDDEN.load(Ordering::Relaxed)
+                    && dock_win_number_enabled())
+                    || alt_tab;
+                set_keyboard_hook(wanted);
+
                 while GetMessageW(&mut message, None, 0, 0).0 > 0 {
                     if message.message == WM_TIMER && message.wParam.0 == timer {
                         if SHUTTING_DOWN.load(Ordering::Relaxed) {
@@ -67,6 +80,12 @@ pub fn setup_keyboard_hook(app_handle: AppHandle) {
                         }
                         let alt_tab = alttab_enabled();
                         ALT_TAB_ENABLED.store(alt_tab, Ordering::Relaxed);
+                        if let Some(app) = KEYBOARD_HOOK_APP_HANDLE.get() {
+                            let confirm = crate::utils::get_setting_str(app, "bloom-alttab-confirm-on-release")
+                                .map(|v| v != "false")
+                                .unwrap_or(true);
+                            ALT_TAB_CONFIRM_ON_RELEASE.store(confirm, Ordering::Relaxed);
+                        }
                         let wanted = (NATIVE_TASKBAR_HIDDEN.load(Ordering::Relaxed)
                             && dock_win_number_enabled())
                             || alt_tab;
@@ -225,9 +244,20 @@ unsafe extern "system" fn keyboard_hook_proc(
                     GetAsyncKeyState, VK_DOWN, VK_ESCAPE, VK_LEFT, VK_LMENU, VK_MENU, VK_OEM_3, VK_RETURN,
                     VK_RIGHT, VK_RMENU, VK_SHIFT, VK_TAB, VK_UP,
                 };
-                // LowLevelKeyboardProc runs before the async key state is
-                // updated, so use LLKHF_ALTDOWN (0x20) from this event.
-                let is_alt_down = (kb.flags.0 & 0x20) != 0;
+                let is_alt_key = vk_code == VK_MENU || vk_code == VK_LMENU || vk_code == VK_RMENU;
+                if is_alt_key {
+                    if is_down {
+                        ALT_KEY_DOWN.store(true, Ordering::Relaxed);
+                    } else if is_up {
+                        ALT_KEY_DOWN.store(false, Ordering::Relaxed);
+                    }
+                }
+
+                let is_alt_down = (kb.flags.0 & 0x20) != 0
+                    || ALT_KEY_DOWN.load(Ordering::Relaxed)
+                    || (unsafe { GetAsyncKeyState(VK_MENU.0 as i32) } as u16 & 0x8000) != 0
+                    || (unsafe { GetAsyncKeyState(VK_LMENU.0 as i32) } as u16 & 0x8000) != 0
+                    || (unsafe { GetAsyncKeyState(VK_RMENU.0 as i32) } as u16 & 0x8000) != 0;
 
                 let is_switch_key = vk_code == VK_TAB || vk_code == VK_OEM_3;
 
@@ -241,14 +271,15 @@ unsafe extern "system" fn keyboard_hook_proc(
                             send_start_menu_mask();
                         }
                         if let Some(app) = KEYBOARD_HOOK_APP_HANDLE.get().cloned() {
-                            let confirm_on_release = crate::utils::get_setting_str(&app, "bloom-alttab-confirm-on-release")
-                                .map(|v| v == "true")
-                                .unwrap_or(false);
-                            let pinned = !confirm_on_release;
+                            let confirm = crate::utils::get_setting_str(&app, "bloom-alttab-confirm-on-release")
+                                .map(|v| v != "false")
+                                .unwrap_or(true);
+                            ALT_TAB_CONFIRM_ON_RELEASE.store(confirm, Ordering::Relaxed);
+                            let pinned = !confirm;
                             if !was_active {
                                 ALT_TAB_PINNED.store(pinned, Ordering::SeqCst);
                             }
-                            let session_seq = crate::state::ALT_TAB_SESSION_SEQ.fetch_add(1, Ordering::SeqCst) + 1;
+                            crate::state::ALT_TAB_SESSION_SEQ.fetch_add(1, Ordering::SeqCst);
                             let active_hwnd = if !was_active {
                                 unsafe {
                                     use windows::Win32::UI::WindowsAndMessaging::{GetAncestor, GetForegroundWindow, GA_ROOTOWNER};
@@ -261,11 +292,6 @@ unsafe extern "system" fn keyboard_hook_proc(
                             };
                             tauri::async_runtime::spawn(async move {
                                 if !was_active {
-                                    if crate::state::ALT_TAB_SESSION_SEQ.load(Ordering::SeqCst) != session_seq
-                                        || !ALT_TAB_ACTIVE.load(Ordering::SeqCst)
-                                    {
-                                        return;
-                                    }
                                     if active_hwnd != 0 {
                                         ALT_TAB_PREV_FOREGROUND.store(active_hwnd, Ordering::Relaxed);
                                     }
@@ -304,7 +330,7 @@ unsafe extern "system" fn keyboard_hook_proc(
                                 });
                             }
                             return windows::Win32::Foundation::LRESULT(1);
-                        } else if vk_code == VK_RETURN && !ALT_TAB_PINNED.load(Ordering::Relaxed) {
+                        } else if vk_code == VK_RETURN {
                             ALT_TAB_ACTIVE.store(false, Ordering::SeqCst);
                             crate::state::ALT_TAB_SESSION_SEQ.fetch_add(1, Ordering::SeqCst);
                             if let Some(app) = KEYBOARD_HOOK_APP_HANDLE.get().cloned() {
@@ -522,6 +548,8 @@ unsafe extern "system" fn window_change_event_proc(
         let len = GetClassNameA(hwnd, &mut class_name);
         if &class_name[..len as usize] == b"NativeHWNDHost"
             || &class_name[..len as usize] == b"#32768"
+            || &class_name[..len as usize] == b"Shell_TrayWnd"
+            || &class_name[..len as usize] == b"Shell_SecondaryTrayWnd"
         {
             return;
         }
@@ -809,6 +837,9 @@ unsafe extern "system" fn thumbnail_capture_proc(
     });
 }
 
+static IS_HIDING_TASKBAR: AtomicBool = AtomicBool::new(false);
+static LAST_TASKBAR_EVENT_HIDE_MS: AtomicI64 = AtomicI64::new(0);
+
 unsafe extern "system" fn taskbar_event_proc(
     _h_win_event_hook: windows::Win32::UI::Accessibility::HWINEVENTHOOK,
     _event: u32,
@@ -818,16 +849,52 @@ unsafe extern "system" fn taskbar_event_proc(
     _dw_event_thread: u32,
     _dwms_event_time: u32,
 ) {
-    if NATIVE_TASKBAR_HIDDEN.load(Ordering::Relaxed) {
-        let mut class_name = [0u8; 256];
-        let len = windows::Win32::UI::WindowsAndMessaging::GetClassNameA(hwnd, &mut class_name);
-        let class_str = std::str::from_utf8(&class_name[..len as usize]).unwrap_or("");
+    if !NATIVE_TASKBAR_HIDDEN.load(Ordering::Relaxed) {
+        return;
+    }
 
-        if class_str == "Shell_TrayWnd" || class_str == "Shell_SecondaryTrayWnd" {
-            // Taskbar is trying to show or move: slap it back down.
-            set_taskbar_visibility(false, false);
+    let mut class_name = [0u8; 256];
+    let len = windows::Win32::UI::WindowsAndMessaging::GetClassNameA(hwnd, &mut class_name);
+    let class_str = std::str::from_utf8(&class_name[..len as usize]).unwrap_or("");
+
+    if class_str != "Shell_TrayWnd" && class_str != "Shell_SecondaryTrayWnd" {
+        return;
+    }
+
+    // If the taskbar is already parked off-screen, do not react to location change events
+    let mut rect = windows::Win32::Foundation::RECT::default();
+    if windows::Win32::UI::WindowsAndMessaging::GetWindowRect(hwnd, &mut rect).is_ok()
+        && rect.left <= -9000
+        && rect.top <= -9000
+    {
+        return;
+    }
+
+    // Reentrancy guard to prevent recursive execution from within set_taskbar_visibility
+    if IS_HIDING_TASKBAR
+        .compare_exchange(false, true, Ordering::SeqCst, Ordering::SeqCst)
+        .is_err()
+    {
+        return;
+    }
+    struct TaskbarHideGuard;
+    impl Drop for TaskbarHideGuard {
+        fn drop(&mut self) {
+            IS_HIDING_TASKBAR.store(false, Ordering::SeqCst);
         }
     }
+    let _guard = TaskbarHideGuard;
+
+    // Cooldown/debounce: require at least 500ms between WinEvent-triggered hiding calls
+    let now = crate::utils::get_now_ms();
+    let last = LAST_TASKBAR_EVENT_HIDE_MS.load(Ordering::Relaxed);
+    if now - last < 500 {
+        return;
+    }
+    LAST_TASKBAR_EVENT_HIDE_MS.store(now, Ordering::Relaxed);
+
+    // Taskbar is trying to show or move: slap it back down.
+    set_taskbar_visibility(false, false);
 }
 
 pub fn setup_audio_visualization(app_handle: AppHandle) {
@@ -1890,84 +1957,110 @@ pub fn setup_system_worker(app_handle: AppHandle) -> Sender<SystemCommand> {
                                 };
 
                                 if GetMonitorInfoA(h_monitor, &mut mi).as_bool() {
-                                    let screen_rect = mi.rcMonitor;
-                                    let is_maximized =
-                                        IsZoomed(hwnd).as_bool() || (style & WS_MAXIMIZE.0) != 0;
-                                    let is_maximized_standard =
-                                        is_maximized && (style & WS_CAPTION.0) != 0;
+                                    let is_dock_monitor = get_target_monitor(&handle_visibility, "bloom-dock-display").map(|m| {
+                                        let p = m.position();
+                                        let s = m.size();
+                                        mi.rcMonitor.left == p.x && mi.rcMonitor.top == p.y &&
+                                        (mi.rcMonitor.right - mi.rcMonitor.left) == s.width as i32 &&
+                                        (mi.rcMonitor.bottom - mi.rcMonitor.top) == s.height as i32
+                                    }).unwrap_or((mi.dwFlags & 1) != 0);
 
-                                    let mut is_client_fullscreen = false;
-                                    let mut client_rect = RECT::default();
-                                    if GetClientRect(hwnd, &mut client_rect).is_ok() {
-                                        let mut top_left = POINT {
-                                            x: client_rect.left,
-                                            y: client_rect.top,
-                                        };
-                                        let mut bottom_right = POINT {
-                                            x: client_rect.right,
-                                            y: client_rect.bottom,
-                                        };
-                                        let _ = ClientToScreen(hwnd, &mut top_left);
-                                        let _ = ClientToScreen(hwnd, &mut bottom_right);
+                                    let is_notch_monitor = get_target_monitor(&handle_visibility, "bloom-notch-display").map(|m| {
+                                        let p = m.position();
+                                        let s = m.size();
+                                        mi.rcMonitor.left == p.x && mi.rcMonitor.top == p.y &&
+                                        (mi.rcMonitor.right - mi.rcMonitor.left) == s.width as i32 &&
+                                        (mi.rcMonitor.bottom - mi.rcMonitor.top) == s.height as i32
+                                    }).unwrap_or((mi.dwFlags & 1) != 0);
 
-                                        is_client_fullscreen = top_left.x <= screen_rect.left
-                                            && top_left.y <= screen_rect.top
-                                            && bottom_right.x >= screen_rect.right
-                                            && bottom_right.y >= screen_rect.bottom;
-                                    }
-
-                                    let is_matches_screen = rect.left <= screen_rect.left
-                                        && rect.top <= screen_rect.top
-                                        && rect.right >= screen_rect.right
-                                        && rect.bottom >= screen_rect.bottom;
-
-                                    // Truly fullscreen means client covers screen, OR window matches screen but is not just a standard maximized window
-                                    current_is_fs = (is_client_fullscreen || is_matches_screen)
-                                        && !is_maximized_standard;
-
-                                    if current_is_fs || is_maximized {
-                                        should_overlap = true;
-                                        should_notch_overlap = true;
-                                        // Standard maximized windows leave the dock's
-                                        // reserved strip empty on both sides, so the dock
-                                        // can stretch to a full taskbar. True fullscreen
-                                        // windows cover the screen and should not.
-                                        should_maximized = is_maximized && !current_is_fs;
-                                    } else {
+                                    if !is_dock_monitor && !is_notch_monitor {
                                         should_overlap = false;
-                                        if let Ok(dock_rect_lock) = DOCK_RECT.lock() {
-                                            if let Some(dr) = *dock_rect_lock {
-                                                let scale = cached_scale;
-                                                let d_top = (dr.y as f64 * scale) as i32;
-                                                let d_bottom =
-                                                    d_top + (dr.height as f64 * scale) as i32;
-                                                let res_w = (48.0 * scale) as i32;
-                                                let trigger_x = screen_rect.left + res_w;
+                                        should_notch_overlap = false;
+                                        current_is_fs = false;
+                                    } else {
+                                        let screen_rect = mi.rcMonitor;
+                                        let is_maximized =
+                                            IsZoomed(hwnd).as_bool() || (style & WS_MAXIMIZE.0) != 0;
+                                        let is_maximized_standard =
+                                            is_maximized && (style & WS_CAPTION.0) != 0;
 
-                                                if rect.top < d_bottom - 4
-                                                    && rect.bottom > d_top + 4
-                                                    && rect.left < trigger_x + 4
-                                                {
-                                                    should_overlap = true;
-                                                }
-                                            }
+                                        let mut is_client_fullscreen = false;
+                                        let mut client_rect = RECT::default();
+                                        if GetClientRect(hwnd, &mut client_rect).is_ok() {
+                                            let mut top_left = POINT {
+                                                x: client_rect.left,
+                                                y: client_rect.top,
+                                            };
+                                            let mut bottom_right = POINT {
+                                                x: client_rect.right,
+                                                y: client_rect.bottom,
+                                            };
+                                            let _ = ClientToScreen(hwnd, &mut top_left);
+                                            let _ = ClientToScreen(hwnd, &mut bottom_right);
+
+                                            is_client_fullscreen = top_left.x <= screen_rect.left
+                                                && top_left.y <= screen_rect.top
+                                                && bottom_right.x >= screen_rect.right
+                                                && bottom_right.y >= screen_rect.bottom;
                                         }
 
-                                        if let Ok(notch_rect_lock) = NOTCH_RECT.lock() {
-                                            if let Some(nr) = *notch_rect_lock {
-                                                let scale = cached_scale;
-                                                let n_left = (nr.x as f64 * scale) as i32;
-                                                let n_right =
-                                                    n_left + (nr.width as f64 * scale) as i32;
-                                                let res_h = (36.0 * scale) as i32;
-                                                let trigger_y = screen_rect.top + res_h;
+                                        let is_matches_screen = rect.left <= screen_rect.left
+                                            && rect.top <= screen_rect.top
+                                            && rect.right >= screen_rect.right
+                                            && rect.bottom >= screen_rect.bottom;
 
-                                                if rect.left < n_right - 4
-                                                    && rect.right > n_left + 4
-                                                    && rect.top < trigger_y - 4
-                                                {
-                                                    should_notch_overlap = true;
+                                        // Truly fullscreen means client covers screen, OR window matches screen but is not just a standard maximized window
+                                        current_is_fs = (is_client_fullscreen || is_matches_screen)
+                                            && !is_maximized_standard;
+
+                                        if current_is_fs || is_maximized {
+                                            should_overlap = is_dock_monitor;
+                                            should_notch_overlap = is_notch_monitor;
+                                            // Standard maximized windows leave the dock's
+                                            // reserved strip empty on both sides, so the dock
+                                            // can stretch to a full taskbar. True fullscreen
+                                            // windows cover the screen and should not.
+                                            should_maximized = is_maximized && !current_is_fs && is_dock_monitor;
+                                        } else {
+                                            should_overlap = false;
+                                            if is_dock_monitor {
+                                                if let Ok(dock_rect_lock) = DOCK_RECT.lock() {
+                                                    if let Some(dr) = *dock_rect_lock {
+                                                        let scale = cached_scale;
+                                                        let d_top = (dr.y as f64 * scale) as i32;
+                                                        let d_bottom =
+                                                            d_top + (dr.height as f64 * scale) as i32;
+                                                        let res_w = (48.0 * scale) as i32;
+                                                        let trigger_x = screen_rect.left + res_w;
+
+                                                        if rect.top < d_bottom - 4
+                                                            && rect.bottom > d_top + 4
+                                                            && rect.left < trigger_x + 4
+                                                        {
+                                                            should_overlap = true;
+                                                        }
+                                                    }
                                                 }
+                                            }
+
+                                            if is_notch_monitor {
+                                                if let Ok(notch_rect_lock) = NOTCH_RECT.lock() {
+                                                if let Some(nr) = *notch_rect_lock {
+                                                    let scale = cached_scale;
+                                                    let n_left = (nr.x as f64 * scale) as i32;
+                                                    let n_right =
+                                                        n_left + (nr.width as f64 * scale) as i32;
+                                                    let res_h = (36.0 * scale) as i32;
+                                                    let trigger_y = screen_rect.top + res_h;
+
+                                                    if rect.left < n_right - 4
+                                                        && rect.right > n_left + 4
+                                                        && rect.top < trigger_y - 4
+                                                    {
+                                                        should_notch_overlap = true;
+                                                    }
+                                                }
+                                            }
                                             }
                                         }
                                     }
@@ -2813,24 +2906,17 @@ fn in_notch_edge_band(
     cursor: windows::Win32::Foundation::POINT,
     scale: f64,
 ) -> bool {
-    let (mon_x, mon_y) = MH_CACHED_MON_POS
-        .lock()
-        .ok()
-        .and_then(|g| *g)
-        .unwrap_or((0, 0));
-    let mon_w = MH_CACHED_MON_SIZE
-        .lock()
-        .ok()
-        .and_then(|g| *g)
-        .map(|s| s.0 as i32)
-        .unwrap_or(1920);
-
-    let mon_h = MH_CACHED_MON_SIZE
-        .lock()
-        .ok()
-        .and_then(|g| *g)
-        .map(|s| s.1 as i32)
-        .unwrap_or(1080);
+    let (mon_x, mon_y, mon_w, mon_h) = get_target_monitor(app_handle, "bloom-notch-display")
+        .map(|m| {
+            let p = m.position();
+            let s = m.size();
+            (p.x, p.y, s.width as i32, s.height as i32)
+        })
+        .unwrap_or_else(|| {
+            let (x, y) = MH_CACHED_MON_POS.lock().ok().and_then(|g| *g).unwrap_or((0, 0));
+            let (w, h) = MH_CACHED_MON_SIZE.lock().ok().and_then(|g| *g).map(|s| (s.0 as i32, s.1 as i32)).unwrap_or((1920, 1080));
+            (x, y, w, h)
+        });
     (if notch_at_bottom(app_handle) {
         cursor.y >= mon_y + mon_h - (TOP_EDGE_BAND_PX * scale) as i32
             && cursor.y <= mon_y + mon_h
@@ -3096,17 +3182,25 @@ fn in_alttab_edge_band(app_handle: &AppHandle, cursor: windows::Win32::Foundatio
         .map(|s| (s.0 as i32, s.1 as i32))
         .unwrap_or((1920, 1080));
 
-    let corner_margin = (48.0 * scale) as i32;
-    let right_edge_band = (BOTTOM_EDGE_BAND_PX * scale) as i32;
+    let in_mon_x = cursor.x >= mon_x && cursor.x <= mon_x + mon_w;
+    let in_mon_y = cursor.y >= mon_y && cursor.y <= mon_y + mon_h;
+    if !in_mon_x || !in_mon_y {
+        return false;
+    }
+
+    let edge_band = (4.0 * scale) as i32;
+    let bar_height = (220.0 * scale) as i32;
+    let center_y = mon_y + (mon_h / 2);
 
     let left = crate::utils::get_setting_str(app_handle, "bloom-alttab-position").as_deref()
         == Some("left");
     let x_inside = if left {
-        cursor.x >= mon_x && cursor.x <= mon_x + right_edge_band
+        cursor.x >= mon_x && cursor.x <= mon_x + edge_band
     } else {
-        cursor.x >= mon_x + mon_w - right_edge_band && cursor.x <= mon_x + mon_w
+        cursor.x >= mon_x + mon_w - edge_band && cursor.x <= mon_x + mon_w
     };
-    x_inside && cursor.y >= (mon_y + corner_margin) && cursor.y <= (mon_y + mon_h - corner_margin)
+    let y_inside = cursor.y >= (center_y - bar_height / 2) && cursor.y <= (center_y + bar_height / 2);
+    x_inside && y_inside
 }
 
 fn alttab_edge_armed_for(
@@ -3240,23 +3334,25 @@ fn in_dock_edge_band(
     cursor: windows::Win32::Foundation::POINT,
     scale: f64,
 ) -> bool {
-    let (mon_x, mon_y) = MH_CACHED_MON_POS
-        .lock()
-        .ok()
-        .and_then(|g| *g)
-        .unwrap_or((0, 0));
-    let (mon_w, mon_h) = MH_CACHED_MON_SIZE
-        .lock()
-        .ok()
-        .and_then(|g| *g)
-        .map(|s| (s.0 as i32, s.1 as i32))
-        .unwrap_or((1920, 1080));
+    let (mon_x, mon_y, mon_w, mon_h) = get_target_monitor(app_handle, "bloom-dock-display")
+        .map(|m| {
+            let p = m.position();
+            let s = m.size();
+            (p.x, p.y, s.width as i32, s.height as i32)
+        })
+        .unwrap_or_else(|| {
+            let (x, y) = MH_CACHED_MON_POS.lock().ok().and_then(|g| *g).unwrap_or((0, 0));
+            let (w, h) = MH_CACHED_MON_SIZE.lock().ok().and_then(|g| *g).map(|s| (s.0 as i32, s.1 as i32)).unwrap_or((1920, 1080));
+            (x, y, w, h)
+        });
+    let in_mon_x = cursor.x >= mon_x && cursor.x <= mon_x + mon_w;
+    let in_mon_y = cursor.y >= mon_y && cursor.y <= mon_y + mon_h;
     let band = (BOTTOM_EDGE_BAND_PX * scale) as i32;
     match configured_dock_position(app_handle).as_str() {
-        "right" => cursor.x >= mon_x + mon_w - band && cursor.x <= mon_x + mon_w,
-        "top" => cursor.y >= mon_y && cursor.y <= mon_y + band,
-        "bottom" => cursor.y >= mon_y + mon_h - band && cursor.y <= mon_y + mon_h,
-        _ => cursor.x >= mon_x && cursor.x <= mon_x + band,
+        "right" => in_mon_y && cursor.x >= mon_x + mon_w - band && cursor.x <= mon_x + mon_w,
+        "top" => in_mon_x && cursor.y >= mon_y && cursor.y <= mon_y + band,
+        "bottom" => in_mon_x && cursor.y >= mon_y + mon_h - band && cursor.y <= mon_y + mon_h,
+        _ => in_mon_y && cursor.x >= mon_x && cursor.x <= mon_x + band,
     }
 }
 
@@ -3324,6 +3420,9 @@ fn update_dock_interaction(
         if MH_LAST_EDGE_HOVER.swap(0, Ordering::Relaxed) != 0 {
             let _ = app_handle.emit("dock-edge-hover", false);
         }
+        if DOCK_IS_HOVERED.swap(false, Ordering::Relaxed) {
+            let _ = app_handle.emit("dock-pointer-left", ());
+        }
         return;
     }
 
@@ -3333,6 +3432,11 @@ fn update_dock_interaction(
     if !dock_win.is_visible().unwrap_or(false) {
         return;
     }
+
+    let drag_held = unsafe {
+        use windows::Win32::UI::Input::KeyboardAndMouse::{GetAsyncKeyState, VK_LBUTTON};
+        (GetAsyncKeyState(VK_LBUTTON.0 as i32) as u16 & 0x8000) != 0
+    };
 
     let mut is_click_interactive = false;
     let mut is_hovered = false;
@@ -3430,6 +3534,12 @@ fn update_dock_interaction(
         }
     }
 
+    if drag_held && (at_dock_edge || is_click_interactive) {
+        is_click_interactive = true;
+        is_hovered = true;
+        MH_DOCK_EXPIRY_MS.store(now + 500, Ordering::Relaxed);
+    }
+
     let final_dock_hover = is_hovered || now < MH_DOCK_EXPIRY_MS.load(Ordering::Relaxed);
     let prev = MH_LAST_EDGE_HOVER.load(Ordering::Relaxed);
     let new_val = if final_dock_hover { 1 } else { 0 };
@@ -3442,11 +3552,16 @@ fn update_dock_interaction(
     let prev_ignore = MH_LAST_DOCK_IGNORE.load(Ordering::Relaxed);
     let new_ignore = if should_ignore { 1 } else { 0 };
     if prev_ignore != new_ignore {
-        if let Ok(hwnd) = dock_win.hwnd() {
-            re_assert_topmost(hwnd);
+        if !drag_held {
+            if let Ok(hwnd) = dock_win.hwnd() {
+                re_assert_topmost(hwnd);
+            }
         }
         let _ = dock_win.set_ignore_cursor_events(should_ignore);
         MH_LAST_DOCK_IGNORE.store(new_ignore, Ordering::Relaxed);
+        if new_ignore == 1 && DOCK_IS_HOVERED.swap(false, Ordering::Relaxed) {
+            let _ = app_handle.emit("dock-pointer-left", ());
+        }
     }
 }
 
@@ -3540,6 +3655,52 @@ fn is_cursor_in_dock_or_menu(cursor: windows::Win32::Foundation::POINT) -> bool 
     false
 }
 
+pub fn dismiss_alttab(app_handle: &AppHandle) {
+    if crate::state::ALT_TAB_ACTIVE.swap(false, Ordering::SeqCst) {
+        crate::state::ALT_TAB_PINNED.store(false, Ordering::SeqCst);
+        crate::state::ALT_TAB_SESSION_SEQ.fetch_add(1, Ordering::SeqCst);
+        set_overlay_ignore_cursor_events(app_handle, true);
+        let app = app_handle.clone();
+        tauri::async_runtime::spawn(async move {
+            let _ = app.emit_to("overlay", "alt-tab-close", ());
+        });
+    }
+}
+
+fn is_cursor_in_alttab(cursor: windows::Win32::Foundation::POINT) -> bool {
+    let app = match MOUSE_HOOK_APP_HANDLE.get() {
+        Some(a) => a,
+        None => return false,
+    };
+    let (mon_x, mon_y) = MH_CACHED_MON_POS
+        .lock()
+        .ok()
+        .and_then(|g| *g)
+        .unwrap_or((0, 0));
+    let (mon_w, mon_h) = MH_CACHED_MON_SIZE
+        .lock()
+        .ok()
+        .and_then(|g| *g)
+        .map(|s| (s.0 as i32, s.1 as i32))
+        .unwrap_or((1920, 1080));
+    let scale = MH_CACHED_MON_SCALE.lock().unwrap().unwrap_or(1.0);
+    let bloom_scale = crate::utils::get_bloom_scale(app);
+    let sc = scale * bloom_scale;
+
+    let drawer_w = (350.0 * sc) as i32;
+    let drawer_h = ((mon_h as f64 * 0.86).min(720.0 * sc)) as i32;
+    let drawer_y = mon_y + (mon_h / 2) - (drawer_h / 2);
+
+    let left = crate::utils::get_setting_str(app, "bloom-alttab-position").as_deref() == Some("left");
+    let (drawer_x, drawer_r) = if left {
+        (mon_x, mon_x + drawer_w)
+    } else {
+        (mon_x + mon_w - drawer_w, mon_x + mon_w)
+    };
+
+    cursor.x >= drawer_x && cursor.x <= drawer_r && cursor.y >= drawer_y && cursor.y <= (drawer_y + drawer_h)
+}
+
 unsafe extern "system" fn mouse_hook_proc(
     code: i32,
     wparam: WPARAM,
@@ -3558,10 +3719,24 @@ unsafe extern "system" fn mouse_hook_proc(
             || msg == WM_NCRBUTTONDOWN
         {
             let cursor = (*(lparam.0 as *const MSLLHOOKSTRUCT)).pt;
+            if crate::state::ALT_TAB_ACTIVE.load(Ordering::Relaxed) && !is_cursor_in_alttab(cursor) {
+                if let Some(app) = MOUSE_HOOK_APP_HANDLE.get() {
+                    dismiss_alttab(app);
+                }
+            }
             if crate::state::NOTCH_IS_OPEN.load(Ordering::Relaxed) && !is_cursor_in_notch(cursor) {
                 crate::state::NOTCH_IS_OPEN.store(false, Ordering::Relaxed);
                 if let Some(app) = MOUSE_HOOK_APP_HANDLE.get() {
+                    set_main_ignore_cursor_events(app, true);
                     let _ = app.emit("notch-close", ());
+                }
+            }
+            if msg == WM_LBUTTONDOWN && !crate::state::NOTCH_IS_OPEN.load(Ordering::Relaxed) {
+                if let Some(app) = MOUSE_HOOK_APP_HANDLE.get() {
+                    let scale = MH_CACHED_MON_SCALE.lock().ok().and_then(|g| *g).unwrap_or(1.0);
+                    if in_notch_top_band(app, cursor, scale) {
+                        let _ = app.emit("notch-trigger-click", ());
+                    }
                 }
             }
             if crate::state::MENU_IS_OPEN.load(Ordering::Relaxed) && !is_cursor_in_dock_or_menu(cursor) {
@@ -3709,7 +3884,8 @@ fn process_mouse_position(app_handle: &AppHandle, cursor: windows::Win32::Founda
                     MH_LAST_OV_IGNORE.store(1, Ordering::Relaxed);
                 }
             } else {
-                let over_right = alt_tab_active
+                let over_alttab = alt_tab_active && is_cursor_in_alttab(cursor);
+                let over_right = over_alttab
                     || in_mixer
                     || (crate::state::CONTROLS_OVERLAY_VISIBLE.load(Ordering::Relaxed)
                         && cursor.x >= nx && cursor.x <= nx + nw && cursor.y >= ny && cursor.y <= ny + nh);
@@ -4014,15 +4190,54 @@ fn collect_shortcuts(dir: &std::path::Path, apps: &mut Vec<AppInfo>, depth: i32)
     }
 }
 
+pub fn get_target_monitor(app: &AppHandle, setting_key: &str) -> Option<tauri::Monitor> {
+    let monitors = app.available_monitors().ok()?;
+    let primary = app.primary_monitor().ok().flatten();
+    let target = crate::utils::get_setting_str(app, setting_key);
+
+    let target_val = match target.as_deref() {
+        Some(v) if !v.is_empty() => v,
+        _ => return primary.or_else(|| monitors.into_iter().next()),
+    };
+
+    if target_val == "primary" || target_val == "default" {
+        return primary.or_else(|| monitors.into_iter().next());
+    }
+
+    if target_val == "other" || target_val == "secondary" {
+        if let Some(ref p) = primary {
+            if let Some(m) = monitors.iter().find(|m| m.position() != p.position()) {
+                return Some(m.clone());
+            }
+        }
+    }
+
+    if let Some(m) = monitors.iter().find(|m| m.name().map(|n| n == target_val).unwrap_or(false)) {
+        return Some(m.clone());
+    }
+
+    if let Ok(idx) = target_val.parse::<usize>() {
+        if let Some(m) = monitors.get(idx) {
+            return Some(m.clone());
+        }
+        if idx > 0 {
+            if let Some(m) = monitors.get(idx - 1) {
+                return Some(m.clone());
+            }
+        }
+    }
+
+    primary.or_else(|| monitors.into_iter().next())
+}
+
 pub fn sync_overlays(app: &AppHandle) {
     // Don't reposition while splash is playing
     if crate::state::OVERLAY_IN_SPLASH.load(Ordering::Relaxed) {
         return;
     }
     // Full-screen overlay — notches render at left/right edges via CSS
-    // The window covers the entire primary monitor so it never needs repositioning
     if let Some(ov_win) = app.get_webview_window("overlay") {
-        if let Ok(Some(monitor)) = ov_win.primary_monitor() {
+        if let Some(monitor) = get_target_monitor(app, "bloom-overlay-display") {
             let size = monitor.size();
             let pos = monitor.position();
             let _ = ov_win.set_position(tauri::PhysicalPosition::new(pos.x, pos.y));
@@ -4035,7 +4250,7 @@ pub fn sync_overlays(app: &AppHandle) {
 }
 
 pub fn register_appbar(window: tauri::WebviewWindow) {
-    if let Ok(Some(monitor)) = window.app_handle().primary_monitor() {
+    if let Some(monitor) = get_target_monitor(window.app_handle(), "bloom-notch-display") {
         let m_size = monitor.size();
         let m_pos = monitor.position();
         let hwnd = window.hwnd().unwrap();
@@ -4195,11 +4410,11 @@ fn set_main_appbar_reservation(main_win: tauri::WebviewWindow, reserve: bool) {
     if reserve {
         register_appbar(main_win);
     } else if let Ok(hwnd) = main_win.hwnd() {
-        // Ask the shell to remove the reservation unconditionally: the flag
-        // may look clean while the shell still holds the strip.
-        unregister_appbar_native(hwnd);
-        MAIN_APPBAR_REGISTERED.store(false, Ordering::Relaxed);
-        if let Ok(Some(monitor)) = main_win.primary_monitor() {
+        if MAIN_APPBAR_REGISTERED.load(Ordering::Relaxed) {
+            unregister_appbar_native(hwnd);
+            MAIN_APPBAR_REGISTERED.store(false, Ordering::Relaxed);
+        }
+        if let Some(monitor) = get_target_monitor(main_win.app_handle(), "bloom-notch-display") {
             let m_size = monitor.size();
             let m_pos = monitor.position();
             let scale = monitor.scale_factor();
@@ -4275,10 +4490,10 @@ fn lock_dock_appbar() -> std::sync::MutexGuard<'static, ()> {
 
 pub fn disable_dock_appbar(window: tauri::WebviewWindow) {
     let _guard = lock_dock_appbar();
-    let _ = window.hide();
     if let Ok(hwnd) = window.hwnd() {
         unregister_appbar_native(hwnd);
     }
+    let _ = window.hide();
     DOCK_APPBAR_REGISTERED.store(false, Ordering::Relaxed);
 }
 
@@ -4293,6 +4508,7 @@ fn configured_dock_position(app: &AppHandle) -> String {
 
 pub fn reposition_dock(app: &AppHandle, window: tauri::WebviewWindow) {
     if !crate::utils::dock_enabled() {
+        disable_dock_appbar(window);
         return;
     }
     if get_setting_str(app, "bloom-dock-mode").as_deref() == Some("fixed") {
@@ -4307,7 +4523,7 @@ fn register_dock_appbar_inner(window: tauri::WebviewWindow, attempt: i32) {
     if !crate::utils::dock_enabled() {
         return;
     }
-    if let Ok(Some(monitor)) = window.app_handle().primary_monitor() {
+    if let Some(monitor) = get_target_monitor(window.app_handle(), "bloom-dock-display") {
         let m_size = monitor.size();
         let m_pos = monitor.position();
         let Ok(hwnd) = window.hwnd() else {
@@ -4779,7 +4995,7 @@ pub unsafe extern "system" fn enum_windows_proc(hwnd: HWND, lparam: LPARAM) -> B
                             is_running: true,
                             hwnd: Some(hwnd.0 as isize),
                             executable,
-                            all_hwnds: None,
+                            all_hwnds: Some(vec![(hwnd.0 as isize, title)]),
                         });
                     }
                 }
@@ -4845,7 +5061,7 @@ pub fn reposition_autohide_dock(app_handle: &AppHandle, dock_win: tauri::Webview
                 Ok(h) => h.0 as isize,
                 Err(_) => continue,
             };
-            let monitor_info = dock_clone.primary_monitor().ok().flatten().map(|m| {
+            let monitor_info = get_target_monitor(&ah, "bloom-dock-display").map(|m| {
                 let s = m.size();
                 let p = m.position();
                 (s.width, s.height, p.x, p.y, m.scale_factor())
@@ -4984,6 +5200,8 @@ pub fn setup_display_change_monitor(app_handle: AppHandle) {
     });
 }
 
+static DISPLAY_CHANGE_GENERATION: AtomicU64 = AtomicU64::new(0);
+
 unsafe extern "system" fn display_monitor_proc(
     hwnd: HWND,
     msg: u32,
@@ -5006,12 +5224,15 @@ unsafe extern "system" fn display_monitor_proc(
         // can send the same broadcast, so re-register in either case.
         MAIN_APPBAR_REGISTERED.store(false, Ordering::Relaxed);
         DOCK_APPBAR_REGISTERED.store(false, Ordering::Relaxed);
+        let gen = DISPLAY_CHANGE_GENERATION.fetch_add(1, Ordering::SeqCst) + 1;
         if let Some(app_handle) = DISPLAY_MONITOR_HANDLE.get() {
             let ah = app_handle.clone();
             tauri::async_runtime::spawn(async move {
                 for delay in [300, 1200] {
                     tokio::time::sleep(Duration::from_millis(delay)).await;
-                    if SHUTTING_DOWN.load(Ordering::Relaxed) {
+                    if SHUTTING_DOWN.load(Ordering::Relaxed)
+                        || DISPLAY_CHANGE_GENERATION.load(Ordering::SeqCst) != gen
+                    {
                         break;
                     }
                     refresh_taskbar_owner();
@@ -5028,11 +5249,22 @@ unsafe extern "system" fn display_monitor_proc(
             let last = LAST_DISPLAY_CHANGE_MS.load(Ordering::Relaxed);
             if now - last > 500 {
                 LAST_DISPLAY_CHANGE_MS.store(now, Ordering::Relaxed);
+                MAIN_APPBAR_REGISTERED.store(false, Ordering::Relaxed);
+                DOCK_APPBAR_REGISTERED.store(false, Ordering::Relaxed);
+                MH_LAST_MONITOR_UPDATE_MS.store(0, Ordering::Relaxed);
+                let gen = DISPLAY_CHANGE_GENERATION.fetch_add(1, Ordering::SeqCst) + 1;
                 if let Some(app_handle) = DISPLAY_MONITOR_HANDLE.get() {
                     let ah = app_handle.clone();
                     tauri::async_runtime::spawn(async move {
-                        tokio::time::sleep(std::time::Duration::from_millis(200)).await;
-                        reposition_all_windows(&ah);
+                        for delay in [300, 1200] {
+                            tokio::time::sleep(Duration::from_millis(delay)).await;
+                            if SHUTTING_DOWN.load(Ordering::Relaxed)
+                                || DISPLAY_CHANGE_GENERATION.load(Ordering::SeqCst) != gen
+                            {
+                                break;
+                            }
+                            reposition_all_windows(&ah);
+                        }
                     });
                 }
             }
@@ -5067,12 +5299,18 @@ unsafe extern "system" fn display_monitor_proc(
                 let last = LAST_DISPLAY_CHANGE_MS.load(Ordering::Relaxed);
                 if now - last > 1000 {
                     LAST_DISPLAY_CHANGE_MS.store(now, Ordering::Relaxed);
+                    let gen = DISPLAY_CHANGE_GENERATION.fetch_add(1, Ordering::SeqCst) + 1;
                     if let Some(app_handle) = DISPLAY_MONITOR_HANDLE.get() {
                         let ah = app_handle.clone();
                         tauri::async_runtime::spawn(async move {
                             // Longer delay for wake from sleep to allow display to fully initialize
                             let delay = if pw == PBT_APMRESUMESUSPEND { 500 } else { 300 };
                             tokio::time::sleep(std::time::Duration::from_millis(delay)).await;
+                            if SHUTTING_DOWN.load(Ordering::Relaxed)
+                                || DISPLAY_CHANGE_GENERATION.load(Ordering::SeqCst) != gen
+                            {
+                                return;
+                            }
                             reposition_all_windows(&ah);
                         });
                     }
@@ -5261,6 +5499,16 @@ mod tests {
         is_helper_name, is_launchable_entry, notch_mode_reserves_work_area, pack_cursor,
         trim_thumbnail_cache, unpack_cursor, win_number_index,
     };
+
+    #[test]
+    fn test_set_keyboard_hook() {
+        unsafe {
+            use windows::Win32::UI::WindowsAndMessaging::{SetWindowsHookExW, UnhookWindowsHookEx, WH_KEYBOARD_LL};
+            let res = SetWindowsHookExW(WH_KEYBOARD_LL, Some(super::keyboard_hook_proc), None, 0);
+            assert!(res.is_ok(), "hook failed: {res:?}");
+            let _ = UnhookWindowsHookEx(res.unwrap());
+        }
+    }
 
     #[test]
     fn cursor_snapshot_preserves_negative_virtual_desktop_coordinates() {

@@ -222,14 +222,11 @@ fn disable_dock(app: &AppHandle) {
     // Clear this before showing the native taskbar: the WinEvent hook can run
     // during ShowWindow and would otherwise immediately hide it again.
     NATIVE_TASKBAR_HIDDEN.store(false, Ordering::Relaxed);
-    // Keep Bloom's dock available if Explorer has not made its taskbar visible.
-    if !set_taskbar_visibility(true, true) {
-        return;
-    }
     if let Some(dock_win) = app.get_webview_window("dock") {
         disable_dock_appbar(dock_win);
     }
     DOCK_APPBAR_REGISTERED.store(false, Ordering::Relaxed);
+    let _ = set_taskbar_visibility(true, true);
     crate::services::reconcile_main_appbar(app);
 }
 
@@ -293,7 +290,7 @@ pub async fn change_dock_mode(app: AppHandle, mode: String) {
                             .outer_size()
                             .map(|s| s.height as i32)
                             .unwrap_or(0);
-                        let monitor_info = dock_clone.primary_monitor().ok().flatten().map(|m| {
+                        let monitor_info = crate::services::get_target_monitor(dock_clone.app_handle(), "bloom-dock-display").map(|m| {
                             let s = m.size();
                             let p = m.position();
                             (
@@ -403,8 +400,8 @@ pub async fn change_notch_mode(app: AppHandle, _mode: String) {
                 }
             }
         });
-        // Reposition window to span the full primary monitor so CSS justify-content:center works
-        if let Ok(Some(monitor)) = main_win.primary_monitor() {
+        // Reposition window to span the full target monitor so CSS justify-content:center works
+        if let Some(monitor) = crate::services::get_target_monitor(&app, "bloom-notch-display") {
             let m_pos = monitor.position();
             let m_size = monitor.size();
             let scale = monitor.scale_factor();
@@ -805,18 +802,31 @@ pub async fn get_active_windows() -> Vec<AppInfo> {
                 path.clone()
             };
 
+            let win_title = app
+                .all_hwnds
+                .as_ref()
+                .and_then(|h| h.first())
+                .map(|(_, t)| t.clone())
+                .unwrap_or_else(|| app.name.clone());
+
             if let Some(existing) = grouped.get_mut(&key) {
                 if let Some(ref mut hwnds) = existing.all_hwnds {
-                    hwnds.push((app.hwnd.unwrap_or(0), app.name.clone()));
+                    hwnds.push((app.hwnd.unwrap_or(0), win_title));
                 } else {
+                    let first_title = existing
+                        .all_hwnds
+                        .as_ref()
+                        .and_then(|h| h.first())
+                        .map(|(_, t)| t.clone())
+                        .unwrap_or_else(|| existing.name.clone());
                     existing.all_hwnds = Some(vec![
-                        (existing.hwnd.unwrap_or(0), existing.name.clone()),
-                        (app.hwnd.unwrap_or(0), app.name.clone()),
+                        (existing.hwnd.unwrap_or(0), first_title),
+                        (app.hwnd.unwrap_or(0), win_title),
                     ]);
                 }
             } else {
                 let mut new_app = app.clone();
-                new_app.all_hwnds = Some(vec![(app.hwnd.unwrap_or(0), app.name.clone())]);
+                new_app.all_hwnds = Some(vec![(app.hwnd.unwrap_or(0), win_title)]);
                 grouped.insert(key, new_app);
             }
         }
@@ -2392,7 +2402,7 @@ pub fn set_splash_fullscreen(app: AppHandle, fullscreen: bool) {
     if let Some(win) = app.get_webview_window("overlay") {
         if fullscreen {
             let _ = win.hide();
-            if let Ok(Some(monitor)) = win.primary_monitor() {
+            if let Some(monitor) = crate::services::get_target_monitor(&app, "bloom-overlay-display") {
                 let size = monitor.size();
                 let pos = monitor.position();
                 let _ = win.set_position(tauri::PhysicalPosition::new(pos.x, pos.y));
@@ -3421,8 +3431,15 @@ fn re_register_appbars(app: &AppHandle, settings: &HashMap<String, serde_json::V
 fn apply_window_positions(app: &AppHandle) {
     crate::services::reconcile_main_appbar(app);
     if let Some(dock_win) = app.get_webview_window("dock") {
+        if DOCK_APPBAR_REGISTERED.load(Ordering::Relaxed) {
+            if let Ok(hwnd) = dock_win.hwnd() {
+                crate::services::unregister_appbar_native(hwnd);
+            }
+            DOCK_APPBAR_REGISTERED.store(false, Ordering::Relaxed);
+        }
         crate::services::reposition_dock(app, dock_win);
     }
+    crate::services::sync_overlays(app);
 }
 
 #[tauri::command]
@@ -3445,10 +3462,81 @@ pub fn save_setting(app: AppHandle, key: String, value: serde_json::Value) -> Re
 
     if key == "bloom-scale" {
         re_register_appbars(&app, &settings);
-    } else if matches!(key.as_str(), "bloom-dock-position" | "bloom-notch-position") {
+    } else if matches!(
+        key.as_str(),
+        "bloom-dock-position"
+            | "bloom-notch-position"
+            | "bloom-dock-display"
+            | "bloom-notch-display"
+            | "bloom-overlay-display"
+    ) {
         apply_window_positions(&app);
+    } else if key == "bloom-dock-enabled" {
+        let enable = settings
+            .get("bloom-dock-enabled")
+            .and_then(|v| v.as_str())
+            .map(|v| v == "true")
+            .unwrap_or(true);
+        if !enable {
+            disable_dock(&app);
+        } else {
+            let saved_mode = crate::utils::get_setting_str(&app, "bloom-dock-mode")
+                .unwrap_or_else(|| "smart".to_string());
+            let a = app.clone();
+            tauri::async_runtime::spawn(async move {
+                init_dock(a, saved_mode).await;
+            });
+        }
     }
     Ok(())
+}
+
+#[derive(serde::Serialize, serde::Deserialize, Clone, Debug)]
+pub struct MonitorPayload {
+    pub id: String,
+    pub name: String,
+    pub is_primary: bool,
+    pub width: u32,
+    pub height: u32,
+    pub scale_factor: f64,
+}
+
+#[tauri::command]
+pub fn get_available_monitors(app: AppHandle) -> Vec<MonitorPayload> {
+    let Ok(monitors) = app.available_monitors() else {
+        return Vec::new();
+    };
+    let primary = app.primary_monitor().ok().flatten();
+    let primary_pos = primary.as_ref().map(|p| *p.position());
+
+    monitors
+        .into_iter()
+        .enumerate()
+        .map(|(idx, m)| {
+            let pos = *m.position();
+            let is_primary = primary_pos.as_ref().map(|p| *p == pos).unwrap_or(idx == 0);
+            let size = *m.size();
+            let raw_name = m.name().map(|s| s.to_string()).unwrap_or_else(|| format!("Display {}", idx + 1));
+            let friendly_name = if is_primary {
+                format!("Display {} (Primary) - {}x{}", idx + 1, size.width, size.height)
+            } else {
+                format!("Display {} - {}x{}", idx + 1, size.width, size.height)
+            };
+            let id = if is_primary {
+                "primary".to_string()
+            } else {
+                raw_name
+            };
+            MonitorPayload {
+                id,
+                name: friendly_name,
+                is_primary,
+                width: size.width,
+                height: size.height,
+                scale_factor: m.scale_factor(),
+            }
+        })
+        .collect()
 }
 
 #[tauri::command]
@@ -5732,6 +5820,9 @@ pub fn set_alttab_active(app: AppHandle, active: bool, pinned: bool) {
     }
     crate::services::set_overlay_ignore_cursor_events(&app, !active);
     if let Some(ov_win) = app.get_webview_window("overlay") {
+        if active {
+            let _ = ov_win.show();
+        }
         if let Ok(ov_hwnd) = ov_win.hwnd() {
             unsafe {
                 use windows::Win32::UI::WindowsAndMessaging::{GetForegroundWindow, SetForegroundWindow};

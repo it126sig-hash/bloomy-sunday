@@ -138,6 +138,7 @@ fn main() {
             toggle_dock,
             change_dock_mode,
             change_notch_mode,
+            get_available_monitors,
             sync_appbar,
             open_app,
             launch_new_instance,

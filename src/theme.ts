@@ -169,6 +169,7 @@ export async function applyTheme(
 		root.style.setProperty("--bloom-scrollbar-thumb", "rgba(0, 0, 0, 0.15)");
 		root.style.setProperty("--c-frame-bg", bg);
 		root.style.setProperty("--c-panel-bg", bg);
+		root.style.setProperty("--surface", bg);
 		root.style.setProperty("--c-text-main", resolvedText);
 		root.style.setProperty("--c-text-muted", resolvedTextMuted);
 		root.style.setProperty("--c-card-bg", groupBg);
@@ -179,6 +180,8 @@ export async function applyTheme(
 		root.style.setProperty("--bloom-accent-soft", hexToRgba(accent, 0.18));
 		root.classList.add("light-mode");
 		root.classList.remove("dark-mode");
+		document.body.classList.add("light-mode");
+		document.body.classList.remove("dark-mode");
 		root.classList.add("theme-light");
 		root.classList.remove("theme-dark", "theme-custom", "theme-adaptive");
 	} else if (mode === "custom") {
@@ -213,6 +216,7 @@ export async function applyTheme(
 		);
 		root.style.setProperty("--c-frame-bg", bg);
 		root.style.setProperty("--c-panel-bg", bg);
+		root.style.setProperty("--surface", bg);
 		root.style.setProperty("--c-text-main", resolvedText);
 		root.style.setProperty("--c-text-muted", resolvedTextMuted);
 		root.style.setProperty("--c-card-bg", groupBg);
@@ -226,9 +230,13 @@ export async function applyTheme(
 		if (isLight) {
 			root.classList.add("light-mode");
 			root.classList.remove("dark-mode");
+			document.body.classList.add("light-mode");
+			document.body.classList.remove("dark-mode");
 		} else {
 			root.classList.add("dark-mode");
 			root.classList.remove("light-mode");
+			document.body.classList.add("dark-mode");
+			document.body.classList.remove("light-mode");
 		}
 	} else if (mode === "adaptive") {
 		try {
@@ -263,6 +271,7 @@ export async function applyTheme(
 			);
 			root.style.setProperty("--c-frame-bg", bg);
 			root.style.setProperty("--c-panel-bg", bg);
+			root.style.setProperty("--surface", bg);
 			root.style.setProperty("--c-text-main", resolvedText);
 			root.style.setProperty("--c-text-muted", resolvedTextMuted);
 			root.style.setProperty("--c-card-bg", groupBg);
@@ -276,9 +285,13 @@ export async function applyTheme(
 			if (isLight) {
 				root.classList.add("light-mode");
 				root.classList.remove("dark-mode");
+				document.body.classList.add("light-mode");
+				document.body.classList.remove("dark-mode");
 			} else {
 				root.classList.add("dark-mode");
 				root.classList.remove("light-mode");
+				document.body.classList.add("dark-mode");
+				document.body.classList.remove("light-mode");
 			}
 		} catch (e) {
 			console.error("Failed to apply adaptive theme:", e);
@@ -307,6 +320,7 @@ export async function applyTheme(
 		root.style.setProperty("--bloom-scrollbar-thumb", "rgba(255, 255, 255, 0.1)");
 		root.style.setProperty("--c-frame-bg", bg);
 		root.style.setProperty("--c-panel-bg", bg);
+		root.style.setProperty("--surface", bg);
 		root.style.setProperty("--c-text-main", resolvedText);
 		root.style.setProperty("--c-text-muted", resolvedTextMuted);
 		root.style.setProperty("--c-card-bg", groupBg);
@@ -317,6 +331,8 @@ export async function applyTheme(
 		root.style.setProperty("--bloom-accent-soft", hexToRgba(accent, 0.18));
 		root.classList.add("dark-mode");
 		root.classList.remove("light-mode");
+		document.body.classList.add("dark-mode");
+		document.body.classList.remove("light-mode");
 		root.classList.add("theme-dark");
 		root.classList.remove("theme-light", "theme-custom", "theme-adaptive");
 	}
@@ -410,13 +426,20 @@ export function initTheme() {
 		"bloom-performance-mode"
 	];
 
-	// Listen to setting changes broadcasted from settings window
-	// (localStorage sync is handled by saveAndLocal in Settings.tsx; we just apply the theme)
-	const settingsPromise = listen<{ key: string; value: any }>("settings-changed", (event) => {
-		const { key } = event.payload;
+	const handleThemeSettingChange = (key: string, value: any) => {
 		if (bloomThemeKeys.includes(key)) {
+			if (value !== null && value !== undefined) {
+				localStorage.setItem(key, String(value));
+			} else {
+				localStorage.removeItem(key);
+			}
 			applyThemeFromStorage();
 		}
+	};
+
+	// Listen to setting changes broadcasted from settings window
+	const settingsPromise = listen<{ key: string; value: any }>("settings-changed", (event) => {
+		handleThemeSettingChange(event.payload.key, event.payload.value);
 	});
 
 	// Listen to system accent color updates in case of adaptive theme
@@ -432,14 +455,10 @@ export function initTheme() {
 	});
 
 	// Listen to external edits (e.g. settings.json edited outside the app)
-	// localStorage sync is handled by useSettingsSync hook; we just apply the theme
 	const externalPromise = listen<{ key: string; value: any }>(
 		"settings-external-changed",
 		(event) => {
-			const { key } = event.payload;
-			if (bloomThemeKeys.includes(key)) {
-				applyThemeFromStorage();
-			}
+			handleThemeSettingChange(event.payload.key, event.payload.value);
 		}
 	);
 

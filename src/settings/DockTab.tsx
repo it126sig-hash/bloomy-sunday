@@ -18,6 +18,7 @@ import {
 	MousePointer,
 	Zap
 } from "lucide-react";
+import type { MonitorPayload } from "./types";
 import { SettingRow } from "./SettingRow";
 import { KNOWN_FOLDER_OPTIONS, parseEnabledFolders, parseCustomFolders } from "../dockExtras";
 
@@ -45,6 +46,9 @@ const startIconTileStyle = (active: boolean): CSSProperties => ({
 });
 
 interface DockTabProps {
+	monitors?: MonitorPayload[];
+	dockDisplay?: string;
+	setDockDisplayValue?: (display: string) => void;
 	dockEnabled: boolean;
 	toggleDock: () => void;
 	dockPosition: string;
@@ -83,6 +87,9 @@ interface DockTabProps {
 }
 
 export function DockTab({
+	monitors,
+	dockDisplay,
+	setDockDisplayValue,
 	dockEnabled,
 	toggleDock,
 	dockPosition,
@@ -171,6 +178,23 @@ export function DockTab({
 								<option value="bottom">Bottom</option>
 							</select>
 						</SettingRow>
+
+						{monitors && monitors.length > 1 && setDockDisplayValue && (
+							<SettingRow icon={Monitor} label="Display" desc="Select which monitor displays the dock">
+								<select
+									className="settings-select"
+									value={dockDisplay || "primary"}
+									onChange={(e) => setDockDisplayValue(e.target.value)}
+								>
+									<option value="primary">Primary Display</option>
+									{monitors.map((m, idx) => (
+										<option key={m.id || idx} value={m.name || m.id}>
+											{m.name} {m.is_primary ? "(Primary)" : `(${m.width}x${m.height})`}
+										</option>
+									))}
+								</select>
+							</SettingRow>
+						)}
 
 						{dockMode !== "fixed" && (
 							<SettingRow

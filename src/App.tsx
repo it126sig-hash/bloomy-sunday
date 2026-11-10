@@ -50,6 +50,17 @@ function App() {
 	const [notchHoverExpand, setNotchHoverExpand] = useState(
 		() => localStorage.getItem("bloom-notch-hover-expand") !== "false"
 	);
+	const [notchTriggerIndicator, setNotchTriggerIndicator] = useState(
+		() => localStorage.getItem("bloom-notch-trigger-indicator") !== "false"
+	);
+	const [notchTriggerWidth, setNotchTriggerWidth] = useState<number>(() => {
+		const val = localStorage.getItem("bloom-notch-trigger-indicator-width");
+		return val !== null ? parseInt(val, 10) : 120;
+	});
+	const [notchTriggerHeight, setNotchTriggerHeight] = useState<number>(() => {
+		const val = localStorage.getItem("bloom-notch-trigger-indicator-height");
+		return val !== null ? parseInt(val, 10) : 3;
+	});
 	const [notchRememberTab, setNotchRememberTab] = useState(
 		() => localStorage.getItem("bloom-notch-remember-tab") !== "false"
 	);
@@ -258,11 +269,13 @@ function App() {
 		seenWindowsNotificationIdsRef.current.add(notification.id);
 		setUnreadWindowsNotificationIds((current) => current.includes(notification.id) ? current : [...current, notification.id]);
 		setWindowsNotifications((current) => mergeWindowsNotifications(current, [notification]));
+		const title = (notification.title || "").trim() || notification.app_name || "Notification";
+		const message = (notification.body || "").trim() || (notification.title ? notification.app_name : "New notification");
 		toastQueueRef.current.push({
 			id: notification.id,
 			type: "toast",
-			title: notification.title || notification.app_name,
-			message: notification.body,
+			title,
+			message,
 			timestamp: notification.timestamp,
 			appId: notification.app_id
 		});
@@ -392,6 +405,8 @@ function App() {
 					active.forEach((notification) => seenWindowsNotificationIdsRef.current.add(notification.id));
 					setWindowsNotifications((current) => mergeWindowsNotifications(current, active));
 					setWindowsNotificationBaselineLoaded(true);
+				} else if (status === "not_requested") {
+					void requestWindowsNotificationAccess();
 				}
 			} catch {
 				if (!disposed) setWindowsNotificationAccess("unavailable");
@@ -442,7 +457,7 @@ function App() {
 
 		// NotificationChanged is not consistently delivered for every app's toast.
 		// Poll the active Action Center list as a fallback to the event path.
-		const pollTimer = window.setInterval(() => void syncActiveNotifications(), 1500);
+		const pollTimer = window.setInterval(() => void syncActiveNotifications(), 3000);
 		return () => {
 			disposed = true;
 			window.clearInterval(pollTimer);
@@ -546,8 +561,8 @@ function App() {
 						}
 					}).catch(() => {});
 				} else {
-					const handleWidth = activeNotification ? 460 : 360;
-					const handleHeight = activeNotification ? 44 : 36;
+					const handleWidth = activeNotification ? 460 : Math.max(360, notchTriggerWidth);
+					const handleHeight = activeNotification ? 54 : 36;
 					const x = Math.round(((window.innerWidth || 1920) - handleWidth) / 2);
 					invoke("update_notch_rect", {
 						rect: {
@@ -567,7 +582,7 @@ function App() {
 		return () => {
 			window.removeEventListener("resize", updateRect);
 		};
-	}, [isOpen, windowLabel, activeNotification, isNotchHovered, notchHoverExpand]);
+	}, [isOpen, windowLabel, activeNotification, isNotchHovered, notchHoverExpand, notchTriggerWidth]);
 
 	useEffect(() => {
 		if (!windowLabel) return;
@@ -705,6 +720,12 @@ function App() {
 
 				const hoverExpandVal = getVal("bloom-notch-hover-expand", "true");
 				setNotchHoverExpand(hoverExpandVal !== "false");
+				const triggerIndVal = getVal("bloom-notch-trigger-indicator", "true");
+				setNotchTriggerIndicator(triggerIndVal !== "false");
+				const triggerWidthVal = getVal("bloom-notch-trigger-indicator-width", "120");
+				setNotchTriggerWidth(parseInt(triggerWidthVal as string, 10) || 120);
+				const triggerHeightVal = getVal("bloom-notch-trigger-indicator-height", "3");
+				setNotchTriggerHeight(parseInt(triggerHeightVal as string, 10) || 3);
 				const rememberTabVal = getVal("bloom-notch-remember-tab", "true");
 				setNotchRememberTab(rememberTabVal !== "false");
 				const defaultTabVal = getVal("bloom-notch-default-tab", "0");
@@ -778,12 +799,17 @@ function App() {
 			setIsNotchHovered(false);
 		});
 
+		const unlistenNotchTriggerClick = listen("notch-trigger-click", () => {
+			setIsOpen(true);
+		});
+
 		return () => {
 			unlistenVisibility.then((f) => f());
 			unlistenNotchOverlap.then((f) => f());
 			unlistenNotchEdgeHover.then((f) => f());
 			unlistenNotchPointerLeft.then((f) => f());
 			unlistenNotchClose.then((f) => f());
+			unlistenNotchTriggerClick.then((f) => f());
 			document.removeEventListener("contextmenu", preventContext);
 		};
 	}, [windowLabel]);
@@ -803,6 +829,9 @@ function App() {
 			"bloom-notch-shadow-intensity": (val: any) => setNotchShadowIntensity(parseFloat(String(val)) || 0.5),
 			"bloom-notch-shadow-spread": (val: any) => setNotchShadowSpread(parseInt(String(val), 10) || 0),
 			"bloom-notch-hover-expand": setNotchHoverExpand,
+			"bloom-notch-trigger-indicator": (val: any) => setNotchTriggerIndicator(val !== "false" && val !== false),
+			"bloom-notch-trigger-indicator-width": (val: any) => setNotchTriggerWidth(parseInt(String(val), 10) || 120),
+			"bloom-notch-trigger-indicator-height": (val: any) => setNotchTriggerHeight(parseInt(String(val), 10) || 3),
 			"bloom-notch-remember-tab": setNotchRememberTab,
 			"bloom-notch-default-tab": (v: unknown) =>
 				setNotchDefaultTab(parseInt(String(v), 10) || 0),
@@ -1502,8 +1531,9 @@ function App() {
 			.catch(() => {});
 	}, []);
 
-	// Poll system metrics for status
+	// Poll system metrics for status only when notch is open
 	useEffect(() => {
+		if (!isOpen) return;
 		const fetchMetrics = () => {
 			invoke<number>("get_cpu_usage")
 				.then(setCpuUsage)
@@ -1515,7 +1545,7 @@ function App() {
 		fetchMetrics();
 		const interval = setInterval(fetchMetrics, 3000);
 		return () => clearInterval(interval);
-	}, []);
+	}, [isOpen]);
 
 	// Listen for brightness changes
 	useEffect(() => {
@@ -1725,6 +1755,10 @@ function App() {
 				onBrightnessChange={handleBrightnessChange}
 				isHovered={isNotchHovered}
 				hoverExpandEnabled={notchHoverExpand}
+				triggerIndicatorEnabled={notchTriggerIndicator}
+				triggerIndicatorWidth={notchTriggerWidth}
+				triggerIndicatorHeight={notchTriggerHeight}
+				isEdgeHovered={isEdgeHovered}
 			/>
 		</div>
 	);
