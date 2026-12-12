@@ -1,7 +1,8 @@
 import { AltTabEdgeBar, AltTabPanel, AltTabRow } from "../panels/alttab.slint";
+import { ControlsOsdPanel, MixerTileRow } from "../panels/controls_osd.slint";
 import { EthraTheme } from "../theme/tokens.slint";
 
-export { AltTabRow, EthraTheme }
+export { AltTabRow, MixerTileRow, EthraTheme }
 
 export component OverlayWindow inherits Window {
     title: "ETHRA Overlay";
@@ -23,6 +24,15 @@ export component OverlayWindow inherits Window {
     in-out property <length> alttab-context-menu-x: 0px;
     in-out property <length> alttab-context-menu-y: 0px;
 
+    in property <bool> controls-visible: false;
+    in property <bool> volume-overlay-enabled: true;
+    in property <bool> brightness-overlay-enabled: true;
+    in-out property <float> controls-volume: 0.5;
+    in-out property <bool> controls-muted: false;
+    in-out property <int> controls-brightness: 50;
+    in-out property <bool> mixer-expanded: false;
+    in property <[MixerTileRow]> mixer-rows: [];
+
     callback alttab-select-row(int);
     callback alttab-hover-row(int);
     callback alttab-close();
@@ -33,17 +43,46 @@ export component OverlayWindow inherits Window {
     callback alttab-dismiss-context-menu();
     callback alttab-context-new-instance();
     callback alttab-context-close-window();
+    callback controls-volume-changed(float);
+    callback controls-brightness-changed(int);
+    callback controls-toggle-mixer();
+    callback controls-app-volume-changed(int, float);
+    callback controls-app-mute-toggled(int);
+    callback controls-outside-click();
 
     public function focus-alttab-search() {
         alttab.focus-search();
     }
 
-    if alttab-open: TouchArea {
+    if alttab-open || controls-visible: TouchArea {
         width: parent.width;
         height: parent.height;
         clicked => {
-            root.alttab-close();
+            if (root.alttab-open) {
+                root.alttab-close();
+            } else {
+                root.controls-outside-click();
+            }
         }
+    }
+
+    ControlsOsdPanel {
+        open: root.controls-visible;
+        volume-enabled: root.volume-overlay-enabled;
+        brightness-enabled: root.brightness-overlay-enabled;
+        volume: root.controls-volume;
+        is-muted: root.controls-muted;
+        brightness: root.controls-brightness;
+        mixer-expanded: root.mixer-expanded;
+        mixer-rows: root.mixer-rows;
+        container-width: root.width;
+        container-height: root.height;
+
+        volume-changed(v) => { root.controls-volume-changed(v); }
+        brightness-changed(b) => { root.controls-brightness-changed(b); }
+        toggle-mixer => { root.controls-toggle-mixer(); }
+        app-volume-changed(pid, v) => { root.controls-app-volume-changed(pid, v); }
+        app-mute-toggled(pid) => { root.controls-app-mute-toggled(pid); }
     }
 
     AltTabEdgeBar {

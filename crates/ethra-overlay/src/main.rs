@@ -29,6 +29,7 @@ fn main() -> Result<(), slint::PlatformError> {
     }
 
     bridge::alttab::init_alttab_bridge(&ui, &initial_settings);
+    bridge::controls::init_controls_bridge(&ui, &initial_settings);
 
     if let Some(path) = settings_path {
         let weak = ui.as_weak();
@@ -39,6 +40,7 @@ fn main() -> Result<(), slint::PlatformError> {
                 let _ = slint::invoke_from_event_loop(move || {
                     if let Some(ui) = w.upgrade() {
                         bridge::alttab::apply_settings_to_ui(&ui, &updated);
+                        bridge::controls::apply_controls_settings(&ui, &updated);
                     }
                 });
             }),

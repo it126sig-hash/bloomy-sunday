@@ -1,3 +1,4 @@
+use crate::bridge::sync_overlay_click_through;
 use crate::models::rgba_to_slint_image;
 use crate::{AltTabRow, EthraTheme, OverlayWindow};
 use ethra_core::alttab::{
@@ -12,7 +13,7 @@ use ethra_win32::alttab::{
 use ethra_win32::icon::get_window_icon_rgba;
 use ethra_win32::mouse::{set_edge_trigger_config, start_mouse_hook};
 use ethra_win32::peek::{peek_window, unpeek_window};
-use ethra_win32::window::{hwnd_from_handle, position_overlay_on_monitor, set_click_through};
+use ethra_win32::window::{hwnd_from_handle, position_overlay_on_monitor};
 use slint::{ComponentHandle, Image, ModelRc, SharedString, Timer, TimerMode, VecModel, Weak};
 use std::cell::RefCell;
 use std::rc::Rc;
@@ -382,10 +383,7 @@ fn open_panel(
     ui.set_alttab_pinned(payload.pinned);
     ui.set_alttab_selected_index(initial_idx as i32);
     ui.set_alttab_open(true);
-
-    if let Some(hwnd) = hwnd_from_handle(&ui.window().window_handle()) {
-        set_click_through(hwnd, false);
-    }
+    sync_overlay_click_through(ui);
 
     if payload.pinned {
         ui.invoke_focus_alttab_search();
@@ -404,9 +402,7 @@ fn close_panel(ui: &OverlayWindow, state_ref: &Rc<RefCell<AltTabUiState>>) {
     ui.set_alttab_context_menu_open(false);
     ui.set_alttab_search_query(SharedString::default());
     ui.set_alttab_open(false);
-    if let Some(hwnd) = hwnd_from_handle(&ui.window().window_handle()) {
-        set_click_through(hwnd, true);
-    }
+    sync_overlay_click_through(ui);
 }
 
 fn rebuild_rows(ui: &OverlayWindow, list: &[AltTabWindowInfo]) {
