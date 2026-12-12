@@ -1,0 +1,454 @@
+use ethra_core::alttab::{AltTabEvent, AltTabMode, AltTabOpenPayload, AltTabSource, AltTabWindowInfo};
+use std::collections::HashMap;
+use std::ffi::OsStr;
+use std::os::windows::ffi::OsStrExt;
+use std::path::Path;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, OnceLock};
+use windows::core::{BOOL, PCWSTR, PWSTR};
+use windows::Win32::Foundation::{CloseHandle, HWND, LPARAM, LRESULT, WPARAM};
+use windows::Win32::Graphics::Dwm::{DwmGetWindowAttribute, DWMWA_CLOAKED};
+use windows::Win32::System::Threading::{
+    OpenProcess, QueryFullProcessImageNameW, PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION,
+};
+use windows::Win32::UI::Input::KeyboardAndMouse::{
+    GetAsyncKeyState, SendInput, INPUT, INPUT_0, INPUT_KEYBOARD, KEYBDINPUT, KEYEVENTF_KEYUP,
+    VIRTUAL_KEY, VK_DOWN, VK_ESCAPE, VK_LEFT, VK_LMENU, VK_MENU, VK_OEM_3, VK_RETURN, VK_RIGHT,
+    VK_RMENU, VK_SHIFT, VK_TAB, VK_UP,
+};
+use windows::Win32::UI::Shell::ShellExecuteW;
+use windows::Win32::UI::WindowsAndMessaging::{
+    CallNextHookEx, DispatchMessageW, EnumChildWindows, EnumWindows, GetAncestor, GetClassNameA,
+    GetForegroundWindow, GetMessageW, GetWindow, GetWindowLongW, GetWindowTextW,
+    GetWindowThreadProcessId, IsIconic, IsWindow, IsWindowVisible, PostMessageW,
+    SetForegroundWindow, SetWindowsHookExW, ShowWindow, TranslateMessage, BringWindowToTop,
+    GA_ROOTOWNER, GWL_EXSTYLE, GW_OWNER, HHOOK, KBDLLHOOKSTRUCT, LLKHF_INJECTED, MSG, SW_RESTORE,
+    SW_SHOW, SW_SHOWNORMAL, WH_KEYBOARD_LL, WM_CLOSE, WM_KEYDOWN, WM_KEYUP, WM_SYSKEYDOWN,
+    WM_SYSKEYUP, WS_EX_APPWINDOW, WS_EX_TOOLWINDOW,
+};
+
+const MASK_VK: u16 = 0xE8; // unassigned VK used as menu mask key
+
+static ALT_TAB_ENABLED: AtomicBool = AtomicBool::new(true);
+static ALT_TAB_CONFIRM_ON_RELEASE: AtomicBool = AtomicBool::new(true);
+static ALT_TAB_ACTIVE: AtomicBool = AtomicBool::new(false);
+static ALT_TAB_PINNED: AtomicBool = AtomicBool::new(false);
+static ALT_KEY_DOWN: AtomicBool = AtomicBool::new(false);
+
+static HOOK_CALLBACK: OnceLock<Arc<dyn Fn(AltTabEvent) + Send + Sync>> = OnceLock::new();
+
+pub fn set_alttab_active(active: bool, pinned: bool) {
+    ALT_TAB_ACTIVE.store(active, Ordering::SeqCst);
+    ALT_TAB_PINNED.store(pinned, Ordering::SeqCst);
+}
+
+pub fn is_alttab_active() -> bool {
+    ALT_TAB_ACTIVE.load(Ordering::SeqCst)
+}
+
+pub fn set_alttab_hook_config(enabled: bool, confirm_on_release: bool) {
+    ALT_TAB_ENABLED.store(enabled, Ordering::Relaxed);
+    ALT_TAB_CONFIRM_ON_RELEASE.store(confirm_on_release, Ordering::Relaxed);
+}
+
+struct RawAltTabWindow {
+    hwnd: isize,
+    title: String,
+    app_name: String,
+    path: String,
+}
+
+unsafe fn dialog_has_tab_control(hwnd: HWND) -> bool {
+    unsafe extern "system" fn child_proc(child: HWND, lparam: LPARAM) -> BOOL {
+        let found = &mut *(lparam.0 as *mut bool);
+        let mut class_name = [0u8; 64];
+        let len = GetClassNameA(child, &mut class_name);
+        if std::str::from_utf8(&class_name[..len as usize]).unwrap_or("") == "SysTabControl32" {
+            *found = true;
+            return BOOL(0);
+        }
+        BOOL(1)
+    }
+
+    let mut found = false;
+    let _ = EnumChildWindows(
+        Some(hwnd),
+        Some(child_proc),
+        LPARAM(&mut found as *mut bool as isize),
+    );
+    found
+}
+
+unsafe fn has_visible_owner(hwnd: HWND) -> bool {
+    GetWindow(hwnd, GW_OWNER)
+        .is_ok_and(|owner| !owner.is_invalid() && IsWindowVisible(owner).as_bool())
+}
+
+unsafe extern "system" fn enum_alttab_windows_proc(hwnd: HWND, lparam: LPARAM) -> BOOL {
+    let list = &mut *(lparam.0 as *mut Vec<RawAltTabWindow>);
+
+    if !IsWindowVisible(hwnd).as_bool() {
+        return true.into();
+    }
+
+    let mut cloaked = 0u32;
+    let size = std::mem::size_of::<u32>() as u32;
+    if DwmGetWindowAttribute(
+        hwnd,
+        DWMWA_CLOAKED,
+        &mut cloaked as *mut _ as *mut _,
+        size,
+    )
+    .is_ok()
+        && cloaked != 0
+    {
+        return true.into();
+    }
+
+    let mut text = [0u16; 512];
+    let len = GetWindowTextW(hwnd, &mut text);
+    if len == 0 {
+        return true.into();
+    }
+    let title = String::from_utf16_lossy(&text[..len as usize]);
+
+    let ex_style = GetWindowLongW(hwnd, GWL_EXSTYLE) as u32;
+    if (ex_style & WS_EX_TOOLWINDOW.0) != 0 && (ex_style & WS_EX_APPWINDOW.0) == 0 {
+        return true.into();
+    }
+
+    if (ex_style & WS_EX_APPWINDOW.0) == 0 && has_visible_owner(hwnd) {
+        return true.into();
+    }
+
+    if matches!(
+        title.as_str(),
+        "Program Manager" | "Bloom" | "Bloom Dock" | "Overlay" | "ETHRA Overlay"
+    ) {
+        return true.into();
+    }
+
+    let mut process_id = 0u32;
+    GetWindowThreadProcessId(hwnd, Some(&mut process_id));
+    if process_id == std::process::id() {
+        return true.into();
+    }
+
+    if let Ok(process_handle) = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, process_id) {
+        let mut path_buf = [0u16; 1024];
+        let mut path_len = path_buf.len() as u32;
+        if QueryFullProcessImageNameW(
+            process_handle,
+            PROCESS_NAME_WIN32,
+            PWSTR(path_buf.as_mut_ptr()),
+            &mut path_len,
+        )
+        .is_ok()
+        {
+            let path = String::from_utf16_lossy(&path_buf[..path_len as usize]);
+            let lowercase_path = path.to_lowercase();
+
+            let mut class_name = [0u8; 256];
+            let class_len = GetClassNameA(hwnd, &mut class_name);
+            let window_class =
+                std::str::from_utf8(&class_name[..class_len as usize]).unwrap_or("");
+
+            let is_explorer_window = window_class == "CabinetWClass"
+                || window_class == "ExploreWClass"
+                || (window_class == "#32770" && dialog_has_tab_control(hwnd));
+
+            if (lowercase_path.contains("bloom.exe") && title != "Settings")
+                || lowercase_path.contains("ethra-overlay.exe")
+                || lowercase_path.contains("conhost.exe")
+                || (lowercase_path.contains("explorer.exe") && !is_explorer_window)
+                || lowercase_path.contains("shellexperiencehost.exe")
+                || lowercase_path.contains("searchhost.exe")
+                || lowercase_path.contains("startmenuexperiencehost.exe")
+                || lowercase_path.contains("textinputhost.exe")
+                || (lowercase_path.contains("applicationframehost.exe")
+                    && window_class != "ApplicationFrameWindow")
+            {
+                let _ = CloseHandle(process_handle);
+                return true.into();
+            }
+
+            let exe_stem = Path::new(&path)
+                .file_stem()
+                .and_then(|n| n.to_str())
+                .unwrap_or(&title)
+                .to_string();
+
+            let is_uwp_core_window = window_class == "Windows.UI.Core.CoreWindow";
+            let is_browser_host = lowercase_path.contains("msedge.exe")
+                || lowercase_path.contains("chrome.exe")
+                || lowercase_path.contains("brave.exe");
+
+            let app_name = if (is_browser_host
+                || exe_stem == "ApplicationFrameHost"
+                || exe_stem == "SystemSettings")
+                && !title.is_empty()
+            {
+                title
+                    .split(" - ")
+                    .next()
+                    .map(|s| s.trim())
+                    .unwrap_or(&title)
+                    .to_string()
+            } else if exe_stem.eq_ignore_ascii_case("explorer") && title.is_empty() {
+                "File Explorer".to_string()
+            } else {
+                exe_stem
+            };
+
+            if !is_uwp_core_window {
+                list.push(RawAltTabWindow {
+                    hwnd: hwnd.0 as isize,
+                    title,
+                    app_name,
+                    path,
+                });
+            }
+        }
+        let _ = CloseHandle(process_handle);
+    }
+
+    true.into()
+}
+
+/// Enumerate visible, non-cloaked top-level windows in Z-order suitable for Alt+Tab.
+pub fn get_alttab_windows() -> Vec<AltTabWindowInfo> {
+    let mut raw_windows: Vec<RawAltTabWindow> = Vec::new();
+    unsafe {
+        let _ = EnumWindows(
+            Some(enum_alttab_windows_proc),
+            LPARAM(&mut raw_windows as *mut Vec<RawAltTabWindow> as isize),
+        );
+    }
+
+    let mut app_counts: HashMap<String, usize> = HashMap::new();
+    for w in &raw_windows {
+        *app_counts.entry(w.app_name.clone()).or_insert(0) += 1;
+    }
+
+    raw_windows
+        .into_iter()
+        .map(|w| {
+            let count = app_counts.get(&w.app_name).copied().unwrap_or(1);
+            AltTabWindowInfo {
+                hwnd: w.hwnd,
+                title: w.title,
+                app_name: w.app_name,
+                path: w.path,
+                count,
+            }
+        })
+        .collect()
+}
+
+/// Restore and focus the target window.
+pub fn switch_to_window(hwnd: isize) -> bool {
+    unsafe {
+        let hwnd = HWND(hwnd as *mut _);
+        if !IsWindow(Some(hwnd)).as_bool() {
+            return false;
+        }
+        if !IsWindowVisible(hwnd).as_bool() {
+            let _ = ShowWindow(hwnd, SW_SHOW);
+        }
+        if IsIconic(hwnd).as_bool() {
+            let _ = ShowWindow(hwnd, SW_RESTORE);
+        }
+        let _ = BringWindowToTop(hwnd);
+        let _ = SetForegroundWindow(hwnd);
+        GetForegroundWindow() == hwnd
+    }
+}
+
+/// Request graceful close (`WM_CLOSE`) on the target window.
+pub fn close_window(hwnd: isize) -> bool {
+    unsafe {
+        let hwnd = HWND(hwnd as *mut _);
+        if !IsWindow(Some(hwnd)).as_bool() {
+            return false;
+        }
+        PostMessageW(Some(hwnd), WM_CLOSE, WPARAM(0), LPARAM(0)).is_ok()
+    }
+}
+
+/// Launch a new instance of an executable path.
+pub fn launch_new_instance(path: &str) -> bool {
+    if path.is_empty() || path.contains('!') {
+        return false;
+    }
+    let wide_path: Vec<u16> = OsStr::new(path).encode_wide().chain(Some(0)).collect();
+    let wide_open: Vec<u16> = OsStr::new("open").encode_wide().chain(Some(0)).collect();
+    unsafe {
+        let res = ShellExecuteW(
+            None,
+            PCWSTR(wide_open.as_ptr()),
+            PCWSTR(wide_path.as_ptr()),
+            PCWSTR::null(),
+            PCWSTR::null(),
+            SW_SHOWNORMAL,
+        );
+        (res.0 as isize) > 32
+    }
+}
+
+fn send_start_menu_mask() {
+    let mask = VIRTUAL_KEY(MASK_VK);
+    let inputs = [
+        INPUT {
+            r#type: INPUT_KEYBOARD,
+            Anonymous: INPUT_0 {
+                ki: KEYBDINPUT {
+                    wVk: mask,
+                    wScan: 0,
+                    dwFlags: Default::default(),
+                    time: 0,
+                    dwExtraInfo: 0,
+                },
+            },
+        },
+        INPUT {
+            r#type: INPUT_KEYBOARD,
+            Anonymous: INPUT_0 {
+                ki: KEYBDINPUT {
+                    wVk: mask,
+                    wScan: 0,
+                    dwFlags: KEYEVENTF_KEYUP,
+                    time: 0,
+                    dwExtraInfo: 0,
+                },
+            },
+        },
+    ];
+    unsafe {
+        let _ = SendInput(&inputs, std::mem::size_of::<INPUT>() as i32);
+    }
+}
+
+fn emit_event(event: AltTabEvent) {
+    if let Some(cb) = HOOK_CALLBACK.get() {
+        cb(event);
+    }
+}
+
+unsafe extern "system" fn keyboard_hook_proc(
+    code: i32,
+    wparam: WPARAM,
+    lparam: LPARAM,
+) -> LRESULT {
+    if code >= 0 {
+        let kb = &*(lparam.0 as *const KBDLLHOOKSTRUCT);
+        let vk_code = VIRTUAL_KEY(kb.vkCode as u16);
+        let is_down = wparam.0 == WM_KEYDOWN as usize || wparam.0 == WM_SYSKEYDOWN as usize;
+        let is_up = wparam.0 == WM_KEYUP as usize || wparam.0 == WM_SYSKEYUP as usize;
+
+        if (kb.flags.0 & LLKHF_INJECTED.0) == 0 && ALT_TAB_ENABLED.load(Ordering::Relaxed) {
+            let is_alt_key = vk_code == VK_MENU || vk_code == VK_LMENU || vk_code == VK_RMENU;
+            if is_alt_key {
+                if is_down {
+                    ALT_KEY_DOWN.store(true, Ordering::Relaxed);
+                } else if is_up {
+                    ALT_KEY_DOWN.store(false, Ordering::Relaxed);
+                }
+            }
+
+            let is_alt_down = (kb.flags.0 & 0x20) != 0
+                || ALT_KEY_DOWN.load(Ordering::Relaxed)
+                || (GetAsyncKeyState(VK_MENU.0 as i32) as u16 & 0x8000) != 0
+                || (GetAsyncKeyState(VK_LMENU.0 as i32) as u16 & 0x8000) != 0
+                || (GetAsyncKeyState(VK_RMENU.0 as i32) as u16 & 0x8000) != 0;
+
+            let is_switch_key = vk_code == VK_TAB || vk_code == VK_OEM_3;
+
+            if is_switch_key && (is_alt_down || ALT_TAB_ACTIVE.load(Ordering::Relaxed)) {
+                if is_down {
+                    let is_shift =
+                        (GetAsyncKeyState(VK_SHIFT.0 as i32) as u16 & 0x8000) != 0;
+                    let direction: i32 = if is_shift { -1 } else { 1 };
+                    let is_same_app = vk_code == VK_OEM_3;
+                    let was_active = ALT_TAB_ACTIVE.swap(true, Ordering::SeqCst);
+                    if !was_active {
+                        send_start_menu_mask();
+                        let pinned = !ALT_TAB_CONFIRM_ON_RELEASE.load(Ordering::Relaxed);
+                        ALT_TAB_PINNED.store(pinned, Ordering::SeqCst);
+
+                        let raw_fg = GetForegroundWindow();
+                        let root = GetAncestor(raw_fg, GA_ROOTOWNER);
+                        let active_hwnd =
+                            (if !root.0.is_null() { root } else { raw_fg }).0 as isize;
+
+                        emit_event(AltTabEvent::Open(AltTabOpenPayload {
+                            direction,
+                            mode: if is_same_app {
+                                AltTabMode::SameApp
+                            } else {
+                                AltTabMode::All
+                            },
+                            active_hwnd,
+                            pinned,
+                            source: AltTabSource::Keyboard,
+                        }));
+                    } else {
+                        emit_event(AltTabEvent::Cycle(direction));
+                    }
+                }
+                return LRESULT(1);
+            }
+
+            if ALT_TAB_ACTIVE.load(Ordering::Relaxed) {
+                if is_down {
+                    if vk_code == VK_ESCAPE {
+                        ALT_TAB_ACTIVE.store(false, Ordering::SeqCst);
+                        ALT_TAB_PINNED.store(false, Ordering::SeqCst);
+                        emit_event(AltTabEvent::Close);
+                        return LRESULT(1);
+                    } else if vk_code == VK_RETURN {
+                        ALT_TAB_ACTIVE.store(false, Ordering::SeqCst);
+                        emit_event(AltTabEvent::Confirm);
+                        return LRESULT(1);
+                    } else if (vk_code == VK_UP
+                        || vk_code == VK_LEFT
+                        || vk_code == VK_DOWN
+                        || vk_code == VK_RIGHT)
+                        && !ALT_TAB_PINNED.load(Ordering::Relaxed)
+                    {
+                        let direction: i32 =
+                            if vk_code == VK_UP || vk_code == VK_LEFT { -1 } else { 1 };
+                        emit_event(AltTabEvent::Cycle(direction));
+                        return LRESULT(1);
+                    }
+                } else if is_up
+                    && (vk_code == VK_MENU || vk_code == VK_LMENU || vk_code == VK_RMENU)
+                    && !ALT_TAB_PINNED.load(Ordering::Relaxed)
+                {
+                    ALT_TAB_ACTIVE.store(false, Ordering::SeqCst);
+                    emit_event(AltTabEvent::Confirm);
+                    // Let Alt keyup reach the OS so modifier state resets cleanly.
+                }
+            }
+        }
+    }
+
+    CallNextHookEx(Some(HHOOK::default()), code, wparam, lparam)
+}
+
+/// Start the dedicated OS thread running `WH_KEYBOARD_LL` for Alt+Tab interception.
+pub fn start_keyboard_hook(on_event: Arc<dyn Fn(AltTabEvent) + Send + Sync>) {
+    let _ = HOOK_CALLBACK.set(on_event);
+    std::thread::Builder::new()
+        .name("ethra-alttab-kb-hook".to_string())
+        .spawn(|| unsafe {
+            let hook = SetWindowsHookExW(WH_KEYBOARD_LL, Some(keyboard_hook_proc), None, 0);
+            if hook.is_ok() {
+                let mut msg = MSG::default();
+                while GetMessageW(&mut msg, None, 0, 0).as_bool() {
+                    let _ = TranslateMessage(&msg);
+                    DispatchMessageW(&msg);
+                }
+            }
+        })
+        .ok();
+}
