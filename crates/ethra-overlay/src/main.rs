@@ -3,10 +3,12 @@
 mod bridge;
 mod models;
 
+use ethra_core::settings::{default_settings_path, load_settings, watch_settings_file};
 use ethra_win32::window::{
     apply_overlay_styles, hwnd_from_handle, position_overlay_on_monitor, set_click_through,
 };
 use slint::ComponentHandle;
+use std::sync::Arc;
 
 slint::include_modules!();
 
@@ -14,13 +16,34 @@ fn main() -> Result<(), slint::PlatformError> {
     let ui = OverlayWindow::new()?;
     ui.show()?;
 
+    let settings_path = default_settings_path();
+    let initial_settings = settings_path
+        .as_deref()
+        .map(load_settings)
+        .unwrap_or_default();
+
     if let Some(hwnd) = hwnd_from_handle(&ui.window().window_handle()) {
         apply_overlay_styles(hwnd);
-        position_overlay_on_monitor(hwnd, Some("primary"));
+        position_overlay_on_monitor(hwnd, Some(&initial_settings.overlay_display));
         set_click_through(hwnd, true);
     }
 
-    bridge::alttab::init_alttab_bridge(&ui);
+    bridge::alttab::init_alttab_bridge(&ui, &initial_settings);
+
+    if let Some(path) = settings_path {
+        let weak = ui.as_weak();
+        watch_settings_file(
+            path,
+            Arc::new(move |updated| {
+                let w = weak.clone();
+                let _ = slint::invoke_from_event_loop(move || {
+                    if let Some(ui) = w.upgrade() {
+                        bridge::alttab::apply_settings_to_ui(&ui, &updated);
+                    }
+                });
+            }),
+        );
+    }
 
     ui.run()
 }

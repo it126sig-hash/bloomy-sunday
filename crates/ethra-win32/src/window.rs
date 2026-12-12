@@ -54,6 +54,24 @@ pub fn apply_overlay_styles(hwnd: HWND) {
     }
 }
 
+/// Re-assert `HWND_TOPMOST` without activating or moving the window.
+pub fn re_assert_topmost(hwnd: HWND) {
+    if hwnd.0.is_null() {
+        return;
+    }
+    unsafe {
+        let _ = SetWindowPos(
+            hwnd,
+            Some(HWND_TOPMOST),
+            0,
+            0,
+            0,
+            0,
+            SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE,
+        );
+    }
+}
+
 /// Toggle `WS_EX_TRANSPARENT` so empty overlay areas pass mouse events through to desktop/apps.
 pub fn set_click_through(hwnd: HWND, click_through: bool) {
     if hwnd.0.is_null() {

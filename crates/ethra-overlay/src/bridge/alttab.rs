@@ -1,31 +1,69 @@
 use crate::models::rgba_to_slint_image;
-use crate::{AltTabRow, OverlayWindow};
+use crate::{AltTabRow, EthraTheme, OverlayWindow};
 use ethra_core::alttab::{
-    compute_initial_index, wrap_index, AltTabEvent, AltTabMode, AltTabOpenPayload, AltTabSource,
-    AltTabWindowInfo,
+    compute_initial_index, filter_windows, wrap_index, AltTabEvent, AltTabMode, AltTabOpenPayload,
+    AltTabSource, AltTabWindowInfo,
 };
+use ethra_core::settings::EthraSettings;
 use ethra_win32::alttab::{
-    get_alttab_windows, set_alttab_active, set_alttab_hook_config, start_keyboard_hook,
-    switch_to_window,
+    close_window, get_alttab_windows, launch_new_instance, set_alttab_active,
+    set_alttab_hook_config, start_keyboard_hook, switch_to_window,
 };
 use ethra_win32::icon::get_window_icon_rgba;
-use ethra_win32::window::{hwnd_from_handle, set_click_through};
-use slint::{ComponentHandle, Image, ModelRc, SharedString, VecModel, Weak};
+use ethra_win32::mouse::{set_edge_trigger_config, start_mouse_hook};
+use ethra_win32::peek::{peek_window, unpeek_window};
+use ethra_win32::window::{hwnd_from_handle, position_overlay_on_monitor, set_click_through};
+use slint::{ComponentHandle, Image, ModelRc, SharedString, Timer, TimerMode, VecModel, Weak};
 use std::cell::RefCell;
 use std::rc::Rc;
 use std::sync::Arc;
+use std::time::Duration;
 
 #[derive(Default)]
 struct AltTabUiState {
-    windows: Vec<AltTabWindowInfo>,
+    all_windows: Vec<AltTabWindowInfo>,
+    filtered_windows: Vec<AltTabWindowInfo>,
     selected_index: usize,
+    context_index: Option<usize>,
     is_open: bool,
+    is_pinned: bool,
+    current_peek_hwnd: Option<isize>,
+    peek_timer: Option<Timer>,
 }
 
-pub fn init_alttab_bridge(ui: &OverlayWindow) {
-    let state = Rc::new(RefCell::new(AltTabUiState::default()));
+thread_local! {
+    static UI_STATE: RefCell<Option<Rc<RefCell<AltTabUiState>>>> = const { RefCell::new(None) };
+}
 
-    // Wire UI callbacks
+pub fn apply_settings_to_ui(ui: &OverlayWindow, settings: &EthraSettings) {
+    let theme = ui.global::<EthraTheme>();
+    theme.set_dark_mode(settings.dark_mode);
+    theme.set_scale(settings.scale);
+
+    ui.set_alttab_position(SharedString::from(settings.alttab_position.as_str()));
+    ui.set_alttab_edge_trigger_enabled(settings.alttab_edge_trigger);
+
+    set_alttab_hook_config(settings.alttab_enabled, settings.alttab_confirm_on_release);
+    set_edge_trigger_config(
+        settings.alttab_edge_trigger,
+        &settings.alttab_position,
+        &settings.overlay_display,
+    );
+
+    if let Some(hwnd) = hwnd_from_handle(&ui.window().window_handle()) {
+        position_overlay_on_monitor(hwnd, Some(&settings.overlay_display));
+    }
+}
+
+pub fn init_alttab_bridge(ui: &OverlayWindow, initial_settings: &EthraSettings) {
+    let state = Rc::new(RefCell::new(AltTabUiState::default()));
+    UI_STATE.with(|cell| {
+        *cell.borrow_mut() = Some(Rc::clone(&state));
+    });
+
+    apply_settings_to_ui(ui, initial_settings);
+
+    // Select row (click)
     {
         let ui_weak = ui.as_weak();
         let state_ref = Rc::clone(&state);
@@ -33,17 +71,11 @@ pub fn init_alttab_bridge(ui: &OverlayWindow) {
             let Some(ui) = ui_weak.upgrade() else {
                 return;
             };
-            let target_hwnd = {
-                let st = state_ref.borrow();
-                st.windows.get(idx as usize).map(|w| w.hwnd)
-            };
-            if let Some(hwnd) = target_hwnd {
-                switch_to_window(hwnd);
-            }
-            close_panel(&ui, &state_ref);
+            confirm_at_index(&ui, &state_ref, Some(idx as usize));
         });
     }
 
+    // Hover row
     {
         let ui_weak = ui.as_weak();
         let state_ref = Rc::clone(&state);
@@ -51,15 +83,24 @@ pub fn init_alttab_bridge(ui: &OverlayWindow) {
             let Some(ui) = ui_weak.upgrade() else {
                 return;
             };
-            let mut st = state_ref.borrow_mut();
-            let i = idx as usize;
-            if i < st.windows.len() {
-                st.selected_index = i;
-                ui.set_alttab_selected_index(idx);
+            let target_hwnd = {
+                let mut st = state_ref.borrow_mut();
+                let i = idx as usize;
+                if i < st.filtered_windows.len() {
+                    st.selected_index = i;
+                    ui.set_alttab_selected_index(idx);
+                    Some(st.filtered_windows[i].hwnd)
+                } else {
+                    None
+                }
+            };
+            if let Some(hwnd) = target_hwnd {
+                schedule_peek(&ui, &state_ref, hwnd);
             }
         });
     }
 
+    // Close
     {
         let ui_weak = ui.as_weak();
         let state_ref = Rc::clone(&state);
@@ -71,17 +112,164 @@ pub fn init_alttab_bridge(ui: &OverlayWindow) {
         });
     }
 
-    // Start WH_KEYBOARD_LL hook and marshal events onto the Slint UI thread
-    set_alttab_hook_config(true, true);
-    let ui_weak_hook: Weak<OverlayWindow> = ui.as_weak();
-    UI_STATE.with(|cell| {
-        *cell.borrow_mut() = Some(state);
-    });
+    // Search changed
+    {
+        let ui_weak = ui.as_weak();
+        let state_ref = Rc::clone(&state);
+        ui.on_alttab_search_changed(move |query| {
+            let Some(ui) = ui_weak.upgrade() else {
+                return;
+            };
+            let filtered = {
+                let mut st = state_ref.borrow_mut();
+                let filtered = filter_windows(&st.all_windows, query.as_str());
+                st.filtered_windows = filtered.clone();
+                st.selected_index = 0;
+                filtered
+            };
+            rebuild_rows(&ui, &filtered);
+            ui.set_alttab_selected_index(0);
+        });
+    }
 
-    start_keyboard_hook(Arc::new(move |event| {
-        let weak = ui_weak_hook.clone();
+    // Keyboard Up/Down inside FocusScope
+    {
+        let ui_weak = ui.as_weak();
+        let state_ref = Rc::clone(&state);
+        ui.on_alttab_navigate_delta(move |delta| {
+            let Some(ui) = ui_weak.upgrade() else {
+                return;
+            };
+            cycle_selection(&ui, &state_ref, delta);
+        });
+    }
+
+    // Enter inside FocusScope / Search
+    {
+        let ui_weak = ui.as_weak();
+        let state_ref = Rc::clone(&state);
+        ui.on_alttab_confirm_current(move || {
+            let Some(ui) = ui_weak.upgrade() else {
+                return;
+            };
+            confirm_at_index(&ui, &state_ref, None);
+        });
+    }
+
+    // Context menu open
+    {
+        let ui_weak = ui.as_weak();
+        let state_ref = Rc::clone(&state);
+        ui.on_alttab_open_context_menu(move |idx, mx, my| {
+            let Some(ui) = ui_weak.upgrade() else {
+                return;
+            };
+            let target_hwnd = {
+                let mut st = state_ref.borrow_mut();
+                let i = idx as usize;
+                if i < st.filtered_windows.len() {
+                    st.selected_index = i;
+                    st.context_index = Some(i);
+                    ui.set_alttab_selected_index(idx);
+                    Some(st.filtered_windows[i].hwnd)
+                } else {
+                    None
+                }
+            };
+            if let Some(hwnd) = target_hwnd {
+                schedule_peek(&ui, &state_ref, hwnd);
+                ui.set_alttab_context_menu_x(mx);
+                ui.set_alttab_context_menu_y(my);
+                ui.set_alttab_context_menu_open(true);
+            }
+        });
+    }
+
+    // Context menu dismiss
+    {
+        let ui_weak = ui.as_weak();
+        let state_ref = Rc::clone(&state);
+        ui.on_alttab_dismiss_context_menu(move || {
+            let Some(ui) = ui_weak.upgrade() else {
+                return;
+            };
+            state_ref.borrow_mut().context_index = None;
+            ui.set_alttab_context_menu_open(false);
+        });
+    }
+
+    // Context menu: Run another instance
+    {
+        let ui_weak = ui.as_weak();
+        let state_ref = Rc::clone(&state);
+        ui.on_alttab_context_new_instance(move || {
+            let Some(ui) = ui_weak.upgrade() else {
+                return;
+            };
+            let path = {
+                let st = state_ref.borrow();
+                st.context_index
+                    .and_then(|i| st.filtered_windows.get(i))
+                    .map(|w| w.path.clone())
+            };
+            close_panel(&ui, &state_ref);
+            if let Some(p) = path {
+                launch_new_instance(&p);
+            }
+        });
+    }
+
+    // Context menu: Close window
+    {
+        let ui_weak = ui.as_weak();
+        let state_ref = Rc::clone(&state);
+        ui.on_alttab_context_close_window(move || {
+            let Some(ui) = ui_weak.upgrade() else {
+                return;
+            };
+            let target_hwnd = {
+                let st = state_ref.borrow();
+                st.context_index
+                    .and_then(|i| st.filtered_windows.get(i))
+                    .map(|w| w.hwnd)
+            };
+            ui.set_alttab_context_menu_open(false);
+            cancel_peek(&ui, &state_ref);
+            if let Some(hwnd) = target_hwnd {
+                close_window(hwnd);
+                let remaining = {
+                    let mut st = state_ref.borrow_mut();
+                    st.all_windows.retain(|w| w.hwnd != hwnd);
+                    st.filtered_windows.retain(|w| w.hwnd != hwnd);
+                    st.context_index = None;
+                    if st.selected_index >= st.filtered_windows.len() && !st.filtered_windows.is_empty()
+                    {
+                        st.selected_index = st.filtered_windows.len() - 1;
+                    }
+                    st.filtered_windows.clone()
+                };
+                if remaining.is_empty() {
+                    close_panel(&ui, &state_ref);
+                } else {
+                    rebuild_rows(&ui, &remaining);
+                    let idx = state_ref.borrow().selected_index as i32;
+                    ui.set_alttab_selected_index(idx);
+                }
+            }
+        });
+    }
+
+    // Start WH_KEYBOARD_LL and WH_MOUSE_LL hooks
+    let dispatcher = make_ui_dispatcher(ui.as_weak());
+    start_keyboard_hook(Arc::clone(&dispatcher));
+    start_mouse_hook(dispatcher);
+}
+
+fn make_ui_dispatcher(weak: Weak<OverlayWindow>) -> Arc<dyn Fn(AltTabEvent) + Send + Sync> {
+    Arc::new(move |event| {
+        let w = weak.clone();
         let _ = slint::invoke_from_event_loop(move || {
-            let Some(ui) = weak.upgrade() else {
+            let Some(ui) = w.upgrade() else {
                 return;
             };
             UI_STATE.with(|cell| {
@@ -90,11 +278,7 @@ pub fn init_alttab_bridge(ui: &OverlayWindow) {
                 }
             });
         });
-    }));
-}
-
-thread_local! {
-    static UI_STATE: RefCell<Option<Rc<RefCell<AltTabUiState>>>> = const { RefCell::new(None) };
+    })
 }
 
 fn handle_alttab_event(
@@ -104,30 +288,51 @@ fn handle_alttab_event(
 ) {
     match event {
         AltTabEvent::Open(payload) => open_panel(ui, state_ref, payload),
-        AltTabEvent::Cycle(dir) => {
-            let mut st = state_ref.borrow_mut();
-            if st.windows.is_empty() {
-                return;
-            }
-            let next = wrap_index(st.selected_index, dir, st.windows.len());
-            st.selected_index = next;
-            ui.set_alttab_selected_index(next as i32);
-        }
+        AltTabEvent::Cycle(dir) => cycle_selection(ui, state_ref, dir),
         AltTabEvent::Confirm => {
-            let target_hwnd = {
-                let st = state_ref.borrow();
-                st.windows.get(st.selected_index).map(|w| w.hwnd)
-            };
-            if let Some(hwnd) = target_hwnd {
-                switch_to_window(hwnd);
+            let is_pinned = state_ref.borrow().is_pinned;
+            if !is_pinned {
+                confirm_at_index(ui, state_ref, None);
             }
-            close_panel(ui, state_ref);
         }
-        AltTabEvent::Close => {
-            close_panel(ui, state_ref);
+        AltTabEvent::Close => close_panel(ui, state_ref),
+        AltTabEvent::EdgeHover(hovered) => {
+            ui.set_alttab_edge_hovered(hovered);
         }
-        AltTabEvent::EdgeHover(_) => {}
     }
+}
+
+fn cycle_selection(ui: &OverlayWindow, state_ref: &Rc<RefCell<AltTabUiState>>, dir: i32) {
+    let target_hwnd = {
+        let mut st = state_ref.borrow_mut();
+        if st.filtered_windows.is_empty() {
+            return;
+        }
+        let next = wrap_index(st.selected_index, dir, st.filtered_windows.len());
+        st.selected_index = next;
+        ui.set_alttab_selected_index(next as i32);
+        Some(st.filtered_windows[next].hwnd)
+    };
+    if let Some(hwnd) = target_hwnd {
+        schedule_peek(ui, state_ref, hwnd);
+    }
+}
+
+fn confirm_at_index(
+    ui: &OverlayWindow,
+    state_ref: &Rc<RefCell<AltTabUiState>>,
+    explicit_idx: Option<usize>,
+) {
+    cancel_peek(ui, state_ref);
+    let target_hwnd = {
+        let st = state_ref.borrow();
+        let idx = explicit_idx.unwrap_or(st.selected_index);
+        st.filtered_windows.get(idx).map(|w| w.hwnd)
+    };
+    if let Some(hwnd) = target_hwnd {
+        switch_to_window(hwnd);
+    }
+    close_panel(ui, state_ref);
 }
 
 fn open_panel(
@@ -135,11 +340,14 @@ fn open_panel(
     state_ref: &Rc<RefCell<AltTabUiState>>,
     payload: AltTabOpenPayload,
 ) {
-    let full_list = get_alttab_windows();
-    let mut list = full_list;
+    let mut list = get_alttab_windows();
 
     if payload.mode == AltTabMode::SameApp && payload.active_hwnd != 0 {
         if let Some(active_win) = list.iter().find(|w| w.hwnd == payload.active_hwnd).cloned() {
+            ui.set_alttab_search_placeholder(SharedString::from(format!(
+                "Search in {}...",
+                active_win.app_name
+            )));
             ui.set_alttab_empty_message(SharedString::from(format!(
                 "No other windows found for {}",
                 active_win.app_name
@@ -150,12 +358,58 @@ fn open_panel(
             });
         }
     } else {
+        ui.set_alttab_search_placeholder(SharedString::from("Search windows..."));
         ui.set_alttab_empty_message(SharedString::from("No windows found"));
     }
 
     let zero_start = payload.source == AltTabSource::Edge || payload.direction == 0;
     let initial_idx = compute_initial_index(list.len(), payload.direction, zero_start);
 
+    {
+        let mut st = state_ref.borrow_mut();
+        st.all_windows = list.clone();
+        st.filtered_windows = list.clone();
+        st.selected_index = initial_idx;
+        st.context_index = None;
+        st.is_open = true;
+        st.is_pinned = payload.pinned;
+    }
+
+    set_alttab_active(true, payload.pinned);
+    rebuild_rows(ui, &list);
+    ui.set_alttab_search_query(SharedString::default());
+    ui.set_alttab_context_menu_open(false);
+    ui.set_alttab_pinned(payload.pinned);
+    ui.set_alttab_selected_index(initial_idx as i32);
+    ui.set_alttab_open(true);
+
+    if let Some(hwnd) = hwnd_from_handle(&ui.window().window_handle()) {
+        set_click_through(hwnd, false);
+    }
+
+    if payload.pinned {
+        ui.invoke_focus_alttab_search();
+    }
+}
+
+fn close_panel(ui: &OverlayWindow, state_ref: &Rc<RefCell<AltTabUiState>>) {
+    cancel_peek(ui, state_ref);
+    {
+        let mut st = state_ref.borrow_mut();
+        st.is_open = false;
+        st.is_pinned = false;
+        st.context_index = None;
+    }
+    set_alttab_active(false, false);
+    ui.set_alttab_context_menu_open(false);
+    ui.set_alttab_search_query(SharedString::default());
+    ui.set_alttab_open(false);
+    if let Some(hwnd) = hwnd_from_handle(&ui.window().window_handle()) {
+        set_click_through(hwnd, true);
+    }
+}
+
+fn rebuild_rows(ui: &OverlayWindow, list: &[AltTabWindowInfo]) {
     let rows: Vec<AltTabRow> = list
         .iter()
         .map(|w| {
@@ -180,32 +434,40 @@ fn open_panel(
             }
         })
         .collect();
-
-    {
-        let mut st = state_ref.borrow_mut();
-        st.windows = list;
-        st.selected_index = initial_idx;
-        st.is_open = true;
-    }
-
-    let model = Rc::new(VecModel::from(rows));
-    ui.set_alttab_rows(ModelRc::from(model));
-    ui.set_alttab_selected_index(initial_idx as i32);
-    ui.set_alttab_open(true);
-
-    if let Some(hwnd) = hwnd_from_handle(&ui.window().window_handle()) {
-        set_click_through(hwnd, false);
-    }
+    ui.set_alttab_rows(ModelRc::from(Rc::new(VecModel::from(rows))));
 }
 
-fn close_panel(ui: &OverlayWindow, state_ref: &Rc<RefCell<AltTabUiState>>) {
-    {
+fn schedule_peek(ui: &OverlayWindow, state_ref: &Rc<RefCell<AltTabUiState>>, target_hwnd: isize) {
+    let overlay_hwnd = hwnd_from_handle(&ui.window().window_handle())
+        .map(|h| h.0 as isize)
+        .unwrap_or(0);
+    let timer = Timer::default();
+    let state_weak = Rc::clone(state_ref);
+    timer.start(
+        TimerMode::SingleShot,
+        Duration::from_millis(60),
+        move || {
+            let mut st = state_weak.borrow_mut();
+            if !st.is_open || st.current_peek_hwnd == Some(target_hwnd) {
+                return;
+            }
+            st.current_peek_hwnd = Some(target_hwnd);
+            peek_window(target_hwnd, overlay_hwnd);
+        },
+    );
+    state_ref.borrow_mut().peek_timer = Some(timer);
+}
+
+fn cancel_peek(ui: &OverlayWindow, state_ref: &Rc<RefCell<AltTabUiState>>) {
+    let was_peeking = {
         let mut st = state_ref.borrow_mut();
-        st.is_open = false;
-    }
-    set_alttab_active(false, false);
-    ui.set_alttab_open(false);
-    if let Some(hwnd) = hwnd_from_handle(&ui.window().window_handle()) {
-        set_click_through(hwnd, true);
+        st.peek_timer = None;
+        st.current_peek_hwnd.take().is_some()
+    };
+    if was_peeking {
+        let overlay_hwnd = hwnd_from_handle(&ui.window().window_handle())
+            .map(|h| h.0 as isize)
+            .unwrap_or(0);
+        unpeek_window(overlay_hwnd);
     }
 }

@@ -1,4 +1,4 @@
-import { AltTabPanel, AltTabRow } from "../panels/alttab.slint";
+import { AltTabEdgeBar, AltTabPanel, AltTabRow } from "../panels/alttab.slint";
 import { EthraTheme } from "../theme/tokens.slint";
 
 export { AltTabRow, EthraTheme }
@@ -10,16 +10,34 @@ export component OverlayWindow inherits Window {
     always-on-top: true;
 
     in property <bool> alttab-open: false;
+    in property <bool> alttab-pinned: false;
     in property <[AltTabRow]> alttab-rows: [];
     in-out property <int> alttab-selected-index: 0;
     in property <string> alttab-position: "right";
     in property <string> alttab-empty-message: "No windows found";
+    in property <string> alttab-search-placeholder: "Search windows...";
+    in-out property <string> alttab-search-query: "";
+    in property <bool> alttab-edge-trigger-enabled: false;
+    in property <bool> alttab-edge-hovered: false;
+    in-out property <bool> alttab-context-menu-open: false;
+    in-out property <length> alttab-context-menu-x: 0px;
+    in-out property <length> alttab-context-menu-y: 0px;
 
     callback alttab-select-row(int);
     callback alttab-hover-row(int);
     callback alttab-close();
+    callback alttab-search-changed(string);
+    callback alttab-navigate-delta(int);
+    callback alttab-confirm-current();
+    callback alttab-open-context-menu(int, length, length);
+    callback alttab-dismiss-context-menu();
+    callback alttab-context-new-instance();
+    callback alttab-context-close-window();
 
-    // Clicking outside the drawer closes Alt+Tab when open
+    public function focus-alttab-search() {
+        alttab.focus-search();
+    }
+
     if alttab-open: TouchArea {
         width: parent.width;
         height: parent.height;
@@ -28,16 +46,38 @@ export component OverlayWindow inherits Window {
         }
     }
 
+    AltTabEdgeBar {
+        show-bar: root.alttab-edge-trigger-enabled && !root.alttab-open;
+        hovered: root.alttab-edge-hovered;
+        position: root.alttab-position;
+        container-width: root.width;
+        container-height: root.height;
+    }
+
     alttab := AltTabPanel {
         open: root.alttab-open;
+        pinned: root.alttab-pinned;
         rows: root.alttab-rows;
         selected-index: root.alttab-selected-index;
         position: root.alttab-position;
         empty-message: root.alttab-empty-message;
+        search-placeholder: root.alttab-search-placeholder;
+        search-query <=> root.alttab-search-query;
+        context-menu-open <=> root.alttab-context-menu-open;
+        context-menu-x <=> root.alttab-context-menu-x;
+        context-menu-y <=> root.alttab-context-menu-y;
         container-width: root.width;
         container-height: root.height;
+
         select-row(idx) => { root.alttab-select-row(idx); }
         hover-row(idx) => { root.alttab-hover-row(idx); }
         request-close => { root.alttab-close(); }
+        search-changed(q) => { root.alttab-search-changed(q); }
+        navigate-delta(d) => { root.alttab-navigate-delta(d); }
+        confirm-current => { root.alttab-confirm-current(); }
+        open-context-menu(idx, mx, my) => { root.alttab-open-context-menu(idx, mx, my); }
+        dismiss-context-menu => { root.alttab-dismiss-context-menu(); }
+        context-new-instance => { root.alttab-context-new-instance(); }
+        context-close-window => { root.alttab-context-close-window(); }
     }
 }
