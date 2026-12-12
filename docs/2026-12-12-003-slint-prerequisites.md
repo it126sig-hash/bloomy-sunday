@@ -21,8 +21,8 @@
 | **A1** | Selaraskan inventaris dan roadmap dengan crate/host aktual | Orchestrator | `DONE` | `1c543f7` | Dokumen memperbarui target crate dari `bloom-*` menjadi `ethra-*` dan mencatat state migrasi aktual. |
 | **A2** | Scaffold `ethra-app` dan integrasi workspace | `bloom-rust` | `DONE` | `a8c5955` | Host Slint mandiri berjalan sebagai anggota workspace; Tauri dan sidecar tetap tidak berubah. |
 | **B1** | PoC dua window, transparency, click-through, renderer | `bloom-rust` | `DONE` | `a8b6bff` | Dua window terpisah; overlay transparan; mode interactive/click-through diverifikasi di desktop Windows. |
-| **B2a1** | Mica pada host Slint | `bloom-rust` | `DONE` | `pending` | DWM Mica tampil pada host frameless; workspace dan Clippy lulus. |
-| **B2a2** | Native move area untuk window frameless | `bloom-rust` | `DONE` | `pending` | `WindowMoveArea` tidak memindahkan window pada PoC; fallback caption drag Win32 berhasil dan tombol tetap interaktif. |
+| **B2a1** | Mica pada host Slint | `bloom-rust` | `DONE` | `fa817ac` | DWM Mica tampil pada host frameless; workspace dan Clippy lulus. |
+| **B2a2** | Native move area untuk window frameless | `bloom-rust` | `DONE` | `fa817ac` | `WindowMoveArea` tidak memindahkan window pada PoC; fallback caption drag Win32 berhasil dan tombol tetap interaktif. |
 | **B2b** | Tray icon + menu Muda dengan Slint event loop | `bloom-rust` | `TODO` | `-` | Manual menu/quit gate diperlukan. |
 | **B3** | SharedPixelBuffer RGBA, font dan hasil renderer/backdrop | `bloom-rust` | `TODO` | `-` | Manual PoC Windows 11 dan catatan keputusan. |
 | **C** | EventBus, WindowController, settings compatibility | `bloom-rust` | `TODO` | `-` | Pertahankan seluruh key dan string settings. |
@@ -52,12 +52,12 @@
 ### 2026-12-12 — Fase B2a1 — Mica host (`bloom-rust`)
 - **File:** `crates/ethra-app/Cargo.toml`, `crates/ethra-app/src/main.rs`, `Cargo.lock`.
 - **Temuan/Debug:** DWM Mica diterapkan setelah HWND control tersedia dengan `DWMWA_SYSTEMBACKDROP_TYPE` dan `DWMSBT_MAINWINDOW`; pengulangan setelah 50/300/1000 ms menangani timing pembuatan HWND.
-- **Verifikasi:** `cargo check --workspace --locked`, `cargo clippy --workspace --all-targets --locked`, dan `git diff --check` PASS. Inspeksi desktop Windows memperlihatkan backdrop Mica/transparansi di belakang host. **Commit:** menunggu checkpoint B2a1.
+- **Verifikasi:** `cargo check --workspace --locked`, `cargo clippy --workspace --all-targets --locked`, dan `git diff --check` PASS. Inspeksi desktop Windows memperlihatkan backdrop Mica/transparansi di belakang host. **Commit:** `fa817ac`.
 
 ### 2026-12-12 — Fase B2a2 — Drag window frameless (`bloom-rust`)
 - **File:** `crates/ethra-win32/src/window.rs`, `crates/ethra-app/src/main.rs`, `ui/windows/poc.slint`.
 - **Temuan/Debug:** `WindowMoveArea` pada PoC tidak memindahkan window saat diuji. Fallback `begin_window_drag` memanggil `ReleaseCapture` lalu `WM_NCLBUTTONDOWN/HTCAPTION`; drag menggeser host sekitar 100×90 px dan tombol tetap interaktif.
-- **Verifikasi:** `cargo check --workspace --locked`, `cargo clippy --workspace --all-targets --locked`, `git diff --check`, serta inspeksi manual Windows PASS. **Commit:** menunggu checkpoint B2a2.
+- **Verifikasi:** `cargo check --workspace --locked`, `cargo clippy --workspace --all-targets --locked`, `git diff --check`, serta inspeksi manual Windows PASS. **Commit:** `fa817ac`.
 
 ## 4. Ringkasan File Final
 
