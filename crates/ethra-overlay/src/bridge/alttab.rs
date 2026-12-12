@@ -1,4 +1,4 @@
-use crate::bridge::sync_overlay_click_through;
+use crate::bridge::{sync_overlay_click_through, sync_overlay_window_bounds};
 use crate::models::rgba_to_slint_image;
 use crate::{AltTabRow, EthraTheme, OverlayWindow};
 use ethra_core::alttab::{
@@ -13,7 +13,7 @@ use ethra_win32::alttab::{
 use ethra_win32::icon::get_window_icon_rgba;
 use ethra_win32::mouse::{set_edge_trigger_config, start_mouse_hook};
 use ethra_win32::peek::{peek_window, unpeek_window};
-use ethra_win32::window::{hwnd_from_handle, position_overlay_on_monitor};
+use ethra_win32::window::hwnd_from_handle;
 use slint::{ComponentHandle, Image, ModelRc, SharedString, Timer, TimerMode, VecModel, Weak};
 use std::cell::RefCell;
 use std::rc::Rc;
@@ -51,9 +51,7 @@ pub fn apply_settings_to_ui(ui: &OverlayWindow, settings: &EthraSettings) {
         &settings.overlay_display,
     );
 
-    if let Some(hwnd) = hwnd_from_handle(&ui.window().window_handle()) {
-        position_overlay_on_monitor(hwnd, Some(&settings.overlay_display));
-    }
+    sync_overlay_window_bounds(ui, Some(&settings.overlay_display));
 }
 
 pub fn init_alttab_bridge(ui: &OverlayWindow, initial_settings: &EthraSettings) {

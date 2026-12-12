@@ -4,9 +4,7 @@ mod bridge;
 mod models;
 
 use ethra_core::settings::{default_settings_path, load_settings, watch_settings_file};
-use ethra_win32::window::{
-    apply_overlay_styles, hwnd_from_handle, position_overlay_on_monitor, set_click_through,
-};
+use ethra_win32::window::{apply_overlay_styles, hwnd_from_handle, set_click_through};
 use slint::{ComponentHandle, SharedString, Timer, TimerMode};
 use std::sync::Arc;
 use std::time::Duration;
@@ -30,8 +28,21 @@ fn main() -> Result<(), slint::PlatformError> {
 
     if let Some(hwnd) = hwnd_from_handle(&ui.window().window_handle()) {
         apply_overlay_styles(hwnd);
-        position_overlay_on_monitor(hwnd, Some(&initial_settings.overlay_display));
         set_click_through(hwnd, true);
+    }
+    bridge::sync_overlay_window_bounds(&ui, Some(&initial_settings.overlay_display));
+
+    // Re-apply bounds once the winit event loop is running so winit doesn't revert initial size.
+    {
+        let weak_bounds = ui.as_weak();
+        let disp = initial_settings.overlay_display.clone();
+        let timer = Timer::default();
+        timer.start(TimerMode::SingleShot, Duration::from_millis(50), move || {
+            if let Some(ui) = weak_bounds.upgrade() {
+                bridge::sync_overlay_window_bounds(&ui, Some(&disp));
+            }
+        });
+        std::mem::forget(timer);
     }
 
     bridge::alttab::init_alttab_bridge(&ui, &initial_settings);
