@@ -11,7 +11,7 @@
 | Urutan | Tanggal | Modul / Area | Mode / Tier | Judul Pekerjaan | Status | Work Doc / Referensi | Commit |
 |---|---|---|---|---|---|---|---|
 | `#001` | `2026-12-12` | `docs` / `orchestrator` | `CHORE` / `LITE` | Inventaris kode migrasi Slint, autorun `/bloom-orchestrator`, aturan wajib baca inventaris, log pekerjaan & tanggal+urutan plan | `COMPLETED` | [code-inventory.md](./code-inventory.md) | `docs(orchestrator)` |
-| `#003` | `2026-12-12` | `slint-migration` | `REFACTOR` / `FULL` | Menuntaskan prasyarat Slint sebelum Notch | `IN_PROGRESS` | [work doc #003](./2026-12-12-003-slint-prerequisites.md) | `A1 1c543f7`, `A2 a8c5955`, `B1 a8b6bff/92bc6f9`, `B2a fa817ac`, `B2b 01b9224` |
+| `#003` | `2026-12-12` | `slint-migration` | `REFACTOR` / `FULL` | Menuntaskan prasyarat Slint sebelum Notch | `IN_PROGRESS` | [work doc #003](./2026-12-12-003-slint-prerequisites.md) | `A1 1c543f7`, `A2 a8c5955`, `B1 a8b6bff/92bc6f9`, `B2a fa817ac`, `B2b 01b9224`, `B3 pending` |
 
 ---
 
@@ -37,3 +37,4 @@
   4. Fase B2a1 menambahkan DWM Mica ke host Slint; verifikasi manual backdrop dan quality gate lulus; checkpoint `fa817ac`.
   5. Fase B2a2 menambahkan fallback native caption drag setelah `WindowMoveArea` tidak menggeser jendela di PoC; verifikasi perpindahan dan interaktivitas tombol lulus; checkpoint `fa817ac`.
   6. Fase B2b menambahkan tray icon dengan menu `Show Controls` dan `Quit PoC`, memindahkan callback menu ke event loop Slint, dan menjaga handle tray tetap hidup. Diagnosis 2026-12-13 menemukan proses sandbox berjalan pada `Low Mandatory Level`, sehingga registrasi tray gagal dengan `Access is denied (os error 5)`; pemeriksaan sekarang mendeteksi kegagalan dan mencoba membangun ulang icon sekali. Run medium-integrity mencatat `Tray icon registration verified`; QA statis lulus dan user mengonfirmasi ikon serta kedua aksi menu berhasil. **Checkpoint:** `01b9224`.
+  7. Fase B3 mengaktifkan embed resource untuk software renderer, menampilkan sample RGBA 32×24 melalui `SharedPixelBuffer` dengan alpha per pixel, dan memakai font variable Syne berlisensi OFL pada PoC. Build, Clippy, 4 unit test dan pemeriksaan visual font/sample lulus. **Checkpoint:** menunggu commit.

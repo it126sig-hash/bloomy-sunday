@@ -1,17 +1,20 @@
+import "../assets/fonts/Syne-Variable.ttf";
+
 export component EthraPocControlWindow inherits Window {
     title: "ETHRA Slint PoC Controls";
     no-frame: true;
-    preferred-width: 360px;
-    preferred-height: 216px;
+    preferred-width: 420px;
+    preferred-height: 276px;
     background: transparent;
 
     in-out property <bool> click-through: true;
+    in property <image> rgba-preview;
     callback toggle-click-through();
     callback begin-window-drag();
 
     VerticalLayout {
         padding: 12px;
-        spacing: 8px;
+        spacing: 7px;
 
         Rectangle {
             height: 36px;
@@ -27,6 +30,8 @@ export component EthraPocControlWindow inherits Window {
                     height: parent.height;
                     text: "ETHRA · Slint PoC Controls";
                     font-size: 16px;
+                    font-family: "Syne";
+                    font-weight: 800;
                     color: #F8FAFC;
                     vertical-alignment: center;
                 }
@@ -42,8 +47,38 @@ export component EthraPocControlWindow inherits Window {
         }
 
         Text {
-            text: "Two-window transparency PoC";
+            text: "Two-window transparency · software renderer";
             color: #F8FAFC;
+        }
+
+        HorizontalLayout {
+            height: 70px;
+            spacing: 10px;
+
+            Rectangle {
+                width: 70px;
+                height: 70px;
+                border-radius: 8px;
+                background: #202B3AFF;
+                border-width: 1px;
+                border-color: #8292A8FF;
+
+                Image {
+                    x: 3px;
+                    y: 3px;
+                    width: 64px;
+                    height: 64px;
+                    source: root.rgba-preview;
+                }
+            }
+
+            Text {
+                text: "SharedPixelBuffer RGBA · per-pixel alpha";
+                color: #D5DEEA;
+                font-family: "Syne";
+                font-size: 13px;
+                vertical-alignment: center;
+            }
         }
 
         Text {

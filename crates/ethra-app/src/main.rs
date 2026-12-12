@@ -3,8 +3,9 @@ slint::include_modules!();
 use ethra_win32::window::{
     apply_overlay_styles, begin_window_drag, hwnd_from_handle, set_click_through,
 };
+use ethra_core::types::RgbaImageData;
 use slint::winit_030::WinitWindowAccessor;
-use slint::{ComponentHandle, PhysicalPosition};
+use slint::{ComponentHandle, Image, PhysicalPosition, Rgba8Pixel, SharedPixelBuffer};
 use std::error::Error;
 use std::time::Duration;
 use tray_icon::menu::{Menu, MenuEvent, MenuItem, PredefinedMenuItem};
@@ -25,6 +26,39 @@ fn apply_mica(window: &EthraPocControlWindow) {
             );
         }
     }
+}
+
+fn rgba_preview_sample() -> RgbaImageData {
+    let width = 32;
+    let height = 24;
+    let mut rgba = Vec::with_capacity((width * height * 4) as usize);
+
+    for y in 0..height {
+        for x in 0..width {
+            let alpha = ((x * 11 + y * 17) % 256) as u8;
+            let (red, green, blue) = if x < width / 2 {
+                (70 + (y * 4) as u8, 120, 240)
+            } else {
+                (240, 90 + (y * 5) as u8, 70)
+            };
+            rgba.extend_from_slice(&[red, green, blue, alpha]);
+        }
+    }
+
+    RgbaImageData {
+        width,
+        height,
+        rgba,
+    }
+}
+
+fn rgba_to_slint_image(data: &RgbaImageData) -> Image {
+    let buffer = SharedPixelBuffer::<Rgba8Pixel>::clone_from_slice(
+        &data.rgba,
+        data.width,
+        data.height,
+    );
+    Image::from_rgba8(buffer)
 }
 
 fn apply_click_through(window: &EthraPocOverlayWindow, click_through: bool) {
@@ -182,6 +216,9 @@ fn main() -> Result<(), Box<dyn Error>> {
             None
         }
     };
+
+    let rgba_preview = rgba_preview_sample();
+    controls.set_rgba_preview(rgba_to_slint_image(&rgba_preview));
 
     controls.show()?;
     overlay.show()?;

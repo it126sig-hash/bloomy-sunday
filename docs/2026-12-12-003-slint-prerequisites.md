@@ -24,7 +24,7 @@
 | **B2a1** | Mica pada host Slint | `bloom-rust` | `DONE` | `fa817ac` | DWM Mica tampil pada host frameless; workspace dan Clippy lulus. |
 | **B2a2** | Native move area untuk window frameless | `bloom-rust` | `DONE` | `fa817ac` | `WindowMoveArea` tidak memindahkan window pada PoC; fallback caption drag Win32 berhasil dan tombol tetap interaktif. |
 | **B2b** | Tray icon + menu Muda dengan Slint event loop | `bloom-rust` | `DONE` | `01b9224` | QA statis lulus. Low Integrity diblokir UIPI; run medium-integrity berhasil mendaftarkan tray. User mengonfirmasi ikon tampil dan menu `Show Controls` serta `Quit PoC` berfungsi. |
-| **B3** | SharedPixelBuffer RGBA, font dan hasil renderer/backdrop | `bloom-rust` | `TODO` | `-` | Manual PoC Windows 11 dan catatan keputusan. |
+| **B3** | SharedPixelBuffer RGBA, font dan hasil renderer/backdrop | `bloom-rust` | `DONE` | `pending` | Software renderer menampilkan sample RGBA per-pixel alpha dan font Syne; build/test lulus dan inspeksi visual PoC lulus. |
 | **C** | EventBus, WindowController, settings compatibility | `bloom-rust` | `TODO` | `-` | Pertahankan seluruh key dan string settings. |
 | **D** | Port domain backend core/Win32 | `bloom-rust` | `TODO` | `-` | Dipecah per domain, tiap subfase maksimal 4 file. |
 | **E** | Design system Slint untuk Settings | `bloom-frontend` | `TODO` | `-` | Theme dan komponen dasar. |
@@ -70,6 +70,12 @@
 - **Perubahan:** `crates/ethra-app/src/main.rs` kini memeriksa hasil registrasi lewat `TrayIcon::set_icon`; jika gagal, ia mencatat error dan mencoba membangun ulang tray sekali tanpa menutup jendela PoC.
 - **Verifikasi:** `cargo check --workspace --locked`, `cargo clippy --workspace --all-targets --locked`, `cargo test --workspace --locked` (4 lulus), dan `git diff --check` PASS. Run medium-integrity mencatat `Tray icon registration verified`; user mengonfirmasi ikon tampil dan menu `Show Controls`/`Quit PoC` berhasil.
 - **Status:** `DONE`; checkpoint `01b9224`.
+
+### 2026-12-13 — Fase B3 — RGBA, font dan software renderer (`bloom-rust` + `bloom-frontend` + `bloom-qa`)
+- **File:** `crates/ethra-app/build.rs`, `crates/ethra-app/src/main.rs`, `ui/windows/poc.slint`, `ui/assets/fonts/Syne-Variable.ttf`, `ui/assets/fonts/OFL.txt`.
+- **Implementasi:** Compiler Slint meng-embed resource untuk software renderer. PoC membuat sample RGBA 32×24 dengan alpha berbeda per pixel, mengubahnya menjadi `SharedPixelBuffer<Rgba8Pixel>` lalu menampilkan `Image`; UI memakai font variable Syne lokal dengan lisensi OFL.
+- **Verifikasi:** `cargo check --workspace --locked`, `cargo clippy --workspace --all-targets --locked`, `cargo test --workspace --locked` (4 lulus), dan `git diff --check` PASS. Inspeksi visual window Controls menunjukkan font dan gradasi sample RGBA tampil. Mica telah diverifikasi pada B2a.
+- **Status:** `DONE`; checkpoint menunggu commit.
 
 ## 4. Ringkasan File Final
 

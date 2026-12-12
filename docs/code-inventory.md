@@ -13,27 +13,27 @@
 |---|---:|---|
 | File Rust Backend (`src-tauri/src/*.rs`) | 16 file | Total ~17.552 baris; 54 unit test (`#[test]`) |
 | File Frontend (`src/**/*.{ts,tsx,css}`) | 60 file | 4 entry window + komponen + hooks + settings + icons |
-| Asset Font & SVG lokal | 13 file | 1 font (`syne-800.woff2`) + 11 SF SVG + `react.svg` |
+| Asset Font & SVG lokal | 15 file | 1 font WOFF2 frontend + 11 SF SVG + `react.svg` + font TTF dan lisensi OFL untuk PoC Slint |
 | Ikon `lucide-react` terpakai | 115 ikon | Perlu diekspor sebagai SVG lokal untuk Slint (`ui/assets/icons/`) |
 | `#[tauri::command]` terdaftar | 133 command | Tersebar di 7 file Rust, didaftarkan di `main.rs` |
 | Event `app.emit` / `listen` | 35+ event | Dipetakan ke strongly-typed `enum ShellEvent` di `ethra-core` |
 | Key Settings (`bloom-*`) | 87 key | Tersimpan sebagai flat string JSON di `%APPDATA%/bloom/settings.json` (lihat `SETTINGS.md`) |
 | WebView Windows | 4 window | `main` (Notch), `dock`, `overlay`, `settings` |
 
-### 1.1 Workspace Slint yang Sudah Ada (snapshot 2026-12-12)
+### 1.1 Workspace Slint yang Sudah Ada (snapshot 2026-12-13)
 
 Roadmap migrasi memakai crate target `ethra-*` yang sudah dibuat di Cargo workspace. Status migrasi saat inventaris ini diperbarui masih parsial; data berikut melengkapi peta kode Tauri legacy di bawah.
 
 | Area | File saat ini | Cakupan yang ditemukan | Gap untuk Fase 0–3 |
 |---|---|---|---|
-| Workspace | `Cargo.toml`, `crates/ethra-core/Cargo.toml`, `crates/ethra-win32/Cargo.toml`, `crates/ethra-overlay/Cargo.toml` | Slint dipin ke `=1.19.1`; members `ethra-core`, `ethra-win32`, `ethra-overlay`; `src-tauri` dikecualikan | Belum ada crate host Slint `ethra-app` |
+| Workspace | `Cargo.toml`, `crates/ethra-core/Cargo.toml`, `crates/ethra-win32/Cargo.toml`, `crates/ethra-overlay/Cargo.toml`, `crates/ethra-app/Cargo.toml` | Slint dipin ke `=1.19.1`; members mencakup `ethra-app`; `src-tauri` dikecualikan | EventBus, WindowController, settings store penuh dan cutover host belum ada |
 | Core | `crates/ethra-core/src/{alttab,audio,settings,types}.rs` | Model Alt+Tab, audio, tipe dan subset setting Overlay | Belum ada `ShellEvent`/EventBus, `EventSink`, `WindowController`, settings store penuh atau domain cuaca/notifikasi/Shelf |
 | Win32 | `crates/ethra-win32/src/{alttab,audio,brightness,icon,mouse,peek,window}.rs` | Sebagian Alt+Tab, audio, brightness, icon, mouse, peek dan window helper | Belum mencakup seluruh AppBar/taskbar lifecycle, SMTC/FFT, notifications, Shelf/OLE, tray dan domain lain roadmap |
 | Overlay Slint | `crates/ethra-overlay/{build.rs,src/main.rs,src/models.rs,src/bridge/*}`; `ui/windows/overlay.slint`; `ui/panels/{alttab,controls_osd,screen_corners,splash}.slint` | Overlay sidecar, Alt+Tab, controls OSD, screen corners dan splash | Belum ada bukti paritas penuh per-app mixer/RGBA, integrasi semua hook/click-through dan cleanup end-to-end |
-| Host aktif | `src-tauri/src/main.rs` | Tauri meluncurkan/menghentikan sidecar Slint `ethra-overlay` | Belum ada host Slint terpadu; Tauri/React tetap jalur aplikasi utama |
+| Host aktif | `src-tauri/src/main.rs`; PoC `crates/ethra-app/src/main.rs` | Tauri meluncurkan/menghentikan sidecar `ethra-overlay`; PoC `ethra-app` membuktikan dua window, tray, Mica, RGBA dan software renderer | Host Slint terpadu untuk aplikasi produksi belum menggantikan Tauri/React |
 | Settings | `src/Settings.tsx`, `src/settings/*`, `SETTINGS.md`; `crates/ethra-core/src/settings.rs` | React masih sumber perilaku 87 key; Rust memetakan subset settings Overlay | Window Slint enam tab dan bridge Settings belum ada |
 
-**Status gate:** Fase 0 belum dibuktikan lengkap (dua window dalam satu proses, Mica/tray/RGBA dan matriks renderer); Fase 1 parsial; Fase 2 belum dimulai; Fase 3 parsial. Fase 4 (Notch) menunggu penyelesaian dan QA gate Fase 0–3. Package Slint memakai prefix `ethra-*`; key/path settings pengguna tetap memakai `bloom-*` dan `%APPDATA%/bloom`.
+**Status gate:** PoC telah membuktikan dua window, tray, Mica, font lokal, sample RGBA dan software renderer; matriks renderer dan validasi akhir masih tersisa. Fase 1 parsial; Fase 2 belum dimulai; Fase 3 parsial. Fase 4 (Notch) menunggu penyelesaian dan QA gate Fase 0–3. Package Slint memakai prefix `ethra-*`; key/path settings pengguna tetap memakai `bloom-*` dan `%APPDATA%/bloom`.
 
 ---
 
