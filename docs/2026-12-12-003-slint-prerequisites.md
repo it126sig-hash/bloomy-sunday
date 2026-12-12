@@ -25,7 +25,9 @@
 | **B2a2** | Native move area untuk window frameless | `bloom-rust` | `DONE` | `fa817ac` | `WindowMoveArea` tidak memindahkan window pada PoC; fallback caption drag Win32 berhasil dan tombol tetap interaktif. |
 | **B2b** | Tray icon + menu Muda dengan Slint event loop | `bloom-rust` | `DONE` | `01b9224` | QA statis lulus. Low Integrity diblokir UIPI; run medium-integrity berhasil mendaftarkan tray. User mengonfirmasi ikon tampil dan menu `Show Controls` serta `Quit PoC` berfungsi. |
 | **B3** | SharedPixelBuffer RGBA, font dan hasil renderer/backdrop | `bloom-rust` | `DONE` | `9c27f22` | Software renderer menampilkan sample RGBA per-pixel alpha dan font Syne; build/test lulus dan inspeksi visual PoC lulus. |
-| **C** | EventBus, WindowController, settings compatibility | `bloom-rust` | `TODO` | `-` | Pertahankan seluruh key dan string settings. |
+| **C** | EventBus, WindowController, settings compatibility | `bloom-rust` | `IN_PROGRESS` | `-` | C1 settings raw-map store selesai; EventBus dan WindowController masih menunggu. |
+| **C1** | Settings store raw-map kompatibel | `bloom-rust` + `bloom-qa` | `DONE` | `pending` | Key `bloom-*` tak dikenal dipertahankan; nilai string; malformed JSON ditolak. Mutex saat ini melindungi writer dalam proses yang sama. |
+| **C2** | ShellEvent, EventSink dan WindowController | `bloom-rust` | `TODO` | `-` | Kontrak strongly typed sebelum port domain. |
 | **D** | Port domain backend core/Win32 | `bloom-rust` | `TODO` | `-` | Dipecah per domain, tiap subfase maksimal 4 file. |
 | **E** | Design system Slint untuk Settings | `bloom-frontend` | `TODO` | `-` | Theme dan komponen dasar. |
 | **F** | Migrasi Settings window dan bridge | `bloom-rust` + `bloom-frontend` | `TODO` | `-` | Keenam tab dan operasi file/settings. |
@@ -76,6 +78,13 @@
 - **Implementasi:** Compiler Slint meng-embed resource untuk software renderer. PoC membuat sample RGBA 32×24 dengan alpha berbeda per pixel, mengubahnya menjadi `SharedPixelBuffer<Rgba8Pixel>` lalu menampilkan `Image`; UI memakai font variable Syne lokal dengan lisensi OFL.
 - **Verifikasi:** `cargo check --workspace --locked`, `cargo clippy --workspace --all-targets --locked`, `cargo test --workspace --locked` (4 lulus), dan `git diff --check` PASS. Inspeksi visual window Controls menunjukkan font dan gradasi sample RGBA tampil. Mica telah diverifikasi pada B2a.
 - **Status:** `DONE`; checkpoint `9c27f22`.
+
+### 2026-12-13 — Fase C1 — Settings store kompatibel (`bloom-rust` + `bloom-qa`)
+- **File:** `crates/ethra-core/src/settings.rs`.
+- **Implementasi:** Menambahkan raw-map API untuk load/write/update settings di `%APPDATA%/bloom/settings.json`. API mempertahankan key `bloom-*` yang tidak dikenal projection `EthraSettings`, menormalkan nilai scalar lama ke string, menghapus UTF-8 BOM, memakai temp file atomik, dan menolak overwrite bila file saat ini malformed. `update_raw_settings` menyerialkan read-modify-write antar-thread dalam proses.
+- **Verifikasi:** QA independen PASS; `cargo check --workspace --locked`, `cargo clippy --workspace --all-targets --locked`, `cargo test --workspace --locked` (9 `ethra-core` + 1 `ethra-win32` lulus), dan `git diff --check` PASS. Enam test baru mencakup unknown-key round-trip, BOM, file hilang, malformed refusal, serialisasi string dan concurrent update.
+- **Batas diketahui:** Mutex belum menyerialkan proses Tauri dan Slint satu sama lain; untuk update parsial gunakan `update_raw_settings`, sedangkan `write_raw_settings` mengganti seluruh map.
+- **Status:** `DONE`; checkpoint menunggu commit.
 
 ## 4. Ringkasan File Final
 
