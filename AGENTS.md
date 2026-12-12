@@ -34,3 +34,17 @@ Run from the repo root unless noted. Bun 1.4.0, Rust stable.
 - The app hides the native Windows taskbar and registers AppBars while running. Any new exit/restart path must restore the taskbar and unregister AppBars, like the tray menu in `main.rs` does. A marker file restores it after a crash
 - The `windows` crate is pinned to 0.61 with an explicit feature list in `Cargo.toml`; add features there when using new Win32 APIs
 - Commits follow conventional commits (`feat:`, `fix:`); release notes are generated from them and commits touching only `website/*`, `.github/*`, or `*.md` are filtered out
+
+## Master Orchestration & Modular Development Workflow
+
+- For any feature, bugfix, UI change, or refactor in Bloom, act as the **Master Orchestrator** following `.agents/skills/bloom-orchestrator/SKILL.md` (summary: `.agents/rules/bloom-orchestrator.md`).
+- Pick and announce a tier first (user may override): **LITE** (small single-layer bugfix/UI/feature, ≤3 files, no IPC/event/window/`bloom-*` setting/Win32 hook/AppBar/dependency change, not REFACTOR) uses a short chat plan, targeted `bloom-qa`, and a `MODULE.md` Change Log entry by the Orchestrator. **FULL** (everything else) uses Fase 1–4, a plan artifact, small sequential modular phases (`Fase A`, `Fase B`, ...; target 1–4 files per phase), and a work/debugging doc `docs/YYYY-MM-DD-<slug>.md`.
+- Keep code modular and follow best practices: keep `src-tauri/src/commands.rs` thin and put domain/Win32 logic in cohesive `src-tauri/src/<domain>.rs` modules with unit tests; separate Frontend UI/state/helpers into `src/components/`, `src/hooks/`, `src/settings/`, and `src/utils/` with strict TS, `useSettingsSync.ts`, and `unlisten()` cleanup.
+- Separate specialist subagents (load definitions on demand from `.agents/skills/bloom-orchestrator/references/subagent-definitions.md`): `bloom-explorer` (read-only, FULL), `bloom-rust` (Rust/Tauri/Win32), `bloom-frontend` (React/TS/CSS/HTML), `bloom-qa` (independent PASS/FAIL, never edits files), `bloom-docs` (FULL, post-PASS: `docs/modules/<Modul>/MODULE.md`, `SETTINGS.md`, and work doc finalization).
+
+## Git Checkpoint Commits (Fallback & Debugging)
+
+- **Always make small checkpoint commits on verified work:** After every verified small phase (`Fase A`, `Fase B`, ...), verified QA `PASS` fix (`Fase 3B`), final docs sync (`Fase 4`), or verified LITE step/pass (`bun run build`, `cargo check --locked`, `cargo clippy --locked --all-targets`, `cargo test --locked`, `git diff --check` as applicable), immediately create a scoped conventional `git commit` (`<type>(<modul>): [<Fase>] <ringkasan>`) as a fallback restore point.
+- **Staging discipline:** Inspect `git status --short` first and stage only files belonging to the active task/phase (`git add <file>...`, never `git add -A`). Never commit unverified code, unrelated dirty files, `Bloom.msix`, `msix-staging/`, or `devcert.pfx`.
+- **Single commit owner:** In orchestrated flows, only the **Orchestrator** runs `git commit` after verifying the gate; specialist subagents never commit independently.
+- **Fallback on error:** If a later change introduces an error or regression, inspect `git diff <checkpoint>..HEAD` and recover cleanly via `git restore <file>` (or `git checkout <checkpoint> -- <file>`) instead of stacking speculative fixes or running destructive `git reset --hard`.

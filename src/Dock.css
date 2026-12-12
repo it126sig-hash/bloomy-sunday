@@ -1133,6 +1133,22 @@ body {
 	line-height: 20px !important;
 }
 
+.sidebar-mini-icon img.dock-profile-badge,
+.dock-profile-badge {
+	position: absolute;
+	right: -2px;
+	bottom: -2px;
+	width: 11px !important;
+	height: 11px !important;
+	border-radius: 50% !important;
+	object-fit: cover !important;
+	border: 1.5px solid var(--surface-bg, #1e1e1e);
+	box-shadow: 0 1px 3px rgba(0, 0, 0, 0.45);
+	background: var(--surface-bg, #1e1e1e);
+	pointer-events: none;
+	z-index: 3;
+}
+
 /* Focused & Unfocused App Indicators */
 .sidebar-app-indicator {
 	position: absolute;

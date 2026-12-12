@@ -59,19 +59,23 @@ export function isBrowserHost(path: string) {
 }
 
 // Stable identity for a dock item.
-export function appIdentity(p: string, executable?: string, name?: string) {
+export function appIdentity(p: string, executable?: string, name?: string, profileId?: string) {
 	if (!p) return "";
 	const normalized = p.toLowerCase().replace(/\\/g, "/");
 	// Shell application ids (AUMIDs) and bare names are unique on their own.
 	if (!normalized.includes("/")) return normalized;
 	if (name && isBrowserHost(normalized)) {
+		if (profileId) {
+			return `${normalized}:${name.toLowerCase()}:${profileId.toLowerCase()}`;
+		}
 		return `${normalized}:${name.toLowerCase()}`;
 	}
 	if (executable) return `${normalized}:${executable.toLowerCase()}`;
 	return normalized;
 }
 
-const itemKey = (app: AppInfo) => appIdentity(app.path, app.executable, app.name);
+const itemKey = (app: AppInfo) =>
+	appIdentity(app.path, app.executable, app.name, app.profile_id || app.profile_name || undefined);
 
 // WinEvent notifications can arrive for windows that do not change the dock.
 // Keep the existing array when its visible content is identical so Framer
@@ -89,6 +93,9 @@ function sameRunningApps(left: AppInfo[], right: AppInfo[]): boolean {
 				app.is_background === next.is_background &&
 				app.hwnd === next.hwnd &&
 				app.executable === next.executable &&
+				app.profile_name === next.profile_name &&
+				app.profile_icon === next.profile_icon &&
+				app.profile_id === next.profile_id &&
 				(app.tray_ids?.join("\0") ?? "") === (next.tray_ids?.join("\0") ?? "") &&
 				JSON.stringify(app.all_hwnds ?? []) === JSON.stringify(next.all_hwnds ?? [])
 			);
@@ -312,6 +319,8 @@ const Dock = memo(function Dock() {
 
 	// ── Caelestia Shell Sidebar State ──
 	const [activeAppName, setActiveAppName] = useState<string>("Desktop");
+	const [foregroundHwnd, setForegroundHwnd] = useState<number>(0);
+	const pinnedBrowserBindingsRef = useRef<Map<string, string>>(new Map());
 	type PopoutType =
 		| "bluetooth"
 		| "wifi"
@@ -375,12 +384,13 @@ const Dock = memo(function Dock() {
 	const [startMenuOpen, setStartMenuOpen] = useState(false);
 	const startMenuRef = useRef<HTMLDivElement>(null);
 
-	// Fetch active foreground app name
+	// Fetch active foreground app name and hwnd
 	const updateActiveApp = useCallback(async () => {
 		try {
-			const name = await invoke<string>("get_foreground_app_name");
-			if (name) {
-				setActiveAppName(name);
+			const info = await invoke<{ name: string; hwnd: number }>("get_foreground_window_info");
+			if (info && info.name) {
+				setActiveAppName(info.name);
+				setForegroundHwnd(info.hwnd || 0);
 				return;
 			}
 		} catch {}
@@ -388,8 +398,10 @@ const Dock = memo(function Dock() {
 			const windows = await invoke<AppInfo[]>("get_active_windows");
 			if (windows && windows.length > 0 && windows[0].name) {
 				setActiveAppName(windows[0].name);
+				setForegroundHwnd(windows[0].hwnd || 0);
 			} else {
 				setActiveAppName("Desktop");
+				setForegroundHwnd(0);
 			}
 		} catch {}
 	}, []);
@@ -1136,7 +1148,7 @@ const Dock = memo(function Dock() {
 			setActiveApps((prev) => (sameRunningApps(prev, running) ? prev : running));
 
 			setActiveOrder((prev) => {
-				const newPaths = running.map((r) => appIdentity(r.path, r.executable, r.name));
+				const newPaths = running.map((r) => itemKey(r));
 				const existingPaths = prev.filter((p) => newPaths.includes(p));
 				const addedPaths = newPaths.filter((p) => !prev.includes(p));
 				const next = [...existingPaths, ...addedPaths];
@@ -1294,6 +1306,12 @@ const Dock = memo(function Dock() {
 					await invoke("focus_app_windows", { hwnds: app.all_hwnds.map(([hwnd]) => hwnd) });
 				} else if (app.hwnd) {
 					await invoke("focus_window", { hwnd: app.hwnd });
+				} else if (app.profile_id) {
+					await invoke("launch_new_instance", {
+						appPath: app.path,
+						appName: app.name,
+						profileId: app.profile_id
+					});
 				} else {
 					await invoke("open_app", { appName: app.path });
 				}
@@ -1327,7 +1345,11 @@ const Dock = memo(function Dock() {
 	const handleNewInstance = async (app: AppInfo) => {
 		if (!app || app.path === "start") return;
 		try {
-			await invoke("launch_new_instance", { appPath: app.path, appName: app.name });
+			await invoke("launch_new_instance", {
+				appPath: app.path,
+				appName: app.name,
+				profileId: app.profile_id || null
+			});
 		} catch (e) {
 			console.error(`Failed to launch a new instance of ${app.name}:`, e);
 		}
@@ -1576,26 +1598,86 @@ const Dock = memo(function Dock() {
 	const dockItems = useMemo(() => {
 		const runningMap = new Map();
 		activeApps.forEach((a) => {
-			const id = appIdentity(a.path, a.executable, a.name);
+			const id = itemKey(a);
 			if (!runningMap.has(id)) runningMap.set(id, a);
 		});
 
 		const matchedRunningKeys = new Set<string>();
 
 		const findRunningApp = (p: AppInfo) => {
+			// 0. If this is a pinned browser host without a specific profile,
+			// maintain a stable binding affinity to one running profile so the pinned icon
+			// doesn't flip back and forth between profiles on every poll/render.
+			if (isBrowserHost(p.path) && !p.profile_id) {
+				const pinKey = appIdentity(p.path);
+				const boundKey = pinnedBrowserBindingsRef.current.get(pinKey);
+				if (boundKey) {
+					const stillRunning = runningMap.get(boundKey);
+					if (stillRunning && !matchedRunningKeys.has(boundKey)) {
+						matchedRunningKeys.add(boundKey);
+						return stillRunning;
+					}
+					pinnedBrowserBindingsRef.current.delete(pinKey);
+				}
+
+				// Find candidates: running apps that belong to this browser host
+				const candidates = activeApps.filter(
+					(a) =>
+						!matchedRunningKeys.has(itemKey(a)) &&
+						isBrowserHost(a.path) &&
+						(a.path.toLowerCase() === p.path.toLowerCase() ||
+							(p.executable && a.executable?.toLowerCase() === p.executable.toLowerCase()) ||
+							(p.name && a.name.toLowerCase().includes(p.name.toLowerCase())))
+				);
+
+				if (candidates.length > 0) {
+					// Prefer "Default" profile if running, else the oldest in activeOrder, else the first candidate
+					const defaultCand = candidates.find(
+						(a) => a.profile_id?.toLowerCase() === "default"
+					);
+					const chosen =
+						defaultCand ||
+						activeOrder
+							.map((id) => runningMap.get(id))
+							.find((a) => a && candidates.some((c) => itemKey(c) === itemKey(a))) ||
+						candidates[0];
+
+					if (chosen) {
+						const key = itemKey(chosen);
+						matchedRunningKeys.add(key);
+						pinnedBrowserBindingsRef.current.set(pinKey, key);
+						return chosen;
+					}
+				}
+			}
+
+			// If pinned with an explicit profile_id:
+			if (p.profile_id && isBrowserHost(p.path)) {
+				const profMatch = activeApps.find(
+					(a) =>
+						!matchedRunningKeys.has(itemKey(a)) &&
+						isBrowserHost(a.path) &&
+						a.profile_id?.toLowerCase() === p.profile_id?.toLowerCase()
+				);
+				if (profMatch) {
+					matchedRunningKeys.add(itemKey(profMatch));
+					return profMatch;
+				}
+			}
+
 			// 1. Try exact match by identity
-			const id = appIdentity(p.path, p.executable, p.name);
+			const id = itemKey(p);
 			let running = runningMap.get(id);
-			if (running) {
-				matchedRunningKeys.add(appIdentity(running.path, running.executable, running.name));
+			if (running && !matchedRunningKeys.has(itemKey(running))) {
+				matchedRunningKeys.add(itemKey(running));
 				return running;
 			}
 
 			// 2. Try match by path (without executable)
 			const pathId = appIdentity(p.path);
 			running = runningMap.get(pathId);
-			if (running) {
-				matchedRunningKeys.add(appIdentity(running.path, running.executable, running.name));
+			if (running && !matchedRunningKeys.has(itemKey(running))) {
+				matchedRunningKeys.add(itemKey(running));
 				return running;
 			}
 
@@ -1606,6 +1688,7 @@ const Dock = memo(function Dock() {
 					(host) => targetExe.includes(host) || p.path.toLowerCase().includes(host)
 				);
 				const found = activeApps.find((a) => {
+					if (matchedRunningKeys.has(itemKey(a))) return false;
 					if (isIdentifier(a.path)) return false;
 					if (a.executable?.toLowerCase() !== targetExe) return false;
 					if (isHost) {
@@ -1617,7 +1700,7 @@ const Dock = memo(function Dock() {
 					return true;
 				});
 				if (found) {
-					matchedRunningKeys.add(appIdentity(found.path, found.executable, found.name));
+					matchedRunningKeys.add(itemKey(found));
 					return found;
 				}
 			}
@@ -1629,6 +1712,7 @@ const Dock = memo(function Dock() {
 					(host) => pinFilename.includes(host) || p.path.toLowerCase().includes(host)
 				);
 				const found = activeApps.find((a) => {
+					if (matchedRunningKeys.has(itemKey(a))) return false;
 					if (isIdentifier(a.path)) return false;
 					const runExe =
 						a.executable?.toLowerCase() ||
@@ -1647,7 +1731,7 @@ const Dock = memo(function Dock() {
 					return true;
 				});
 				if (found) {
-					matchedRunningKeys.add(appIdentity(found.path, found.executable, found.name));
+					matchedRunningKeys.add(itemKey(found));
 					return found;
 				}
 			}
@@ -1684,17 +1768,20 @@ const Dock = memo(function Dock() {
 					hwnd: running?.hwnd,
 					all_hwnds: running?.all_hwnds,
 					tray_ids: running?.tray_ids,
-					is_background: running?.is_background
+					is_background: running?.is_background,
+					profile_icon: running?.profile_icon ?? p.profile_icon,
+					profile_name: running?.profile_name ?? p.profile_name,
+					profile_id: running?.profile_id ?? p.profile_id
 				};
 			})
 		];
 
 		const unpinned = activeOrder
-			.map((id) => activeApps.find((a) => appIdentity(a.path, a.executable, a.name) === id))
+			.map((id) => activeApps.find((a) => itemKey(a) === id))
 			.filter(
 				(a): a is AppInfo =>
 					!!a &&
-					!matchedRunningKeys.has(appIdentity(a.path, a.executable, a.name)) &&
+					!matchedRunningKeys.has(itemKey(a)) &&
 					a.path !== "start" &&
 					a.name.toLowerCase() !== "start" &&
 					!a.path.toLowerCase().includes("startmenuexperiencehost") &&
@@ -1724,11 +1811,24 @@ const Dock = memo(function Dock() {
 		) {
 			return null;
 		}
+
+		if (foregroundHwnd) {
+			const matchedByHwnd = dockItems.find(
+				(item) =>
+					item.path !== "start" &&
+					(item.hwnd === foregroundHwnd ||
+						item.all_hwnds?.some(([h]) => h === foregroundHwnd))
+			);
+			if (matchedByHwnd) {
+				return itemKey(matchedByHwnd);
+			}
+		}
+
 		const matched = dockItems.find(
 			(item) => item.path !== "start" && checkAppFocused(item, activeAppName)
 		);
 		return matched ? itemKey(matched) : null;
-	}, [dockItems, activeAppName]);
+	}, [dockItems, activeAppName, foregroundHwnd]);
 
 	useEffect(() => {
 		checkAppsScroll();
@@ -2138,7 +2238,9 @@ const Dock = memo(function Dock() {
 
 											{(!dockPreviewEnabled ||
 												(dockPreviewEnabled && hoveredApp === itemKey(app) && !previewData)) && (
-												<div className="tooltip">{app.name}</div>
+												<div className="tooltip">
+													{app.profile_name ? `${app.name} (${app.profile_name})` : app.name}
+												</div>
 											)}
 
 											<motion.div
@@ -2178,15 +2280,28 @@ const Dock = memo(function Dock() {
 														app.name.toLowerCase() === "bloom" ||
 														app.path.toLowerCase().includes("bloom.exe");
 
-													return icon ? (
-														<img
-															src={icon}
-															alt={app.name}
-															className={isBloomOrSettings ? "bloom-icon-img" : ""}
-															draggable={false}
-														/>
-													) : (
-														<div className="fallback-icon">{app.name[0]}</div>
+													return (
+														<>
+															{icon ? (
+																<img
+																	src={icon}
+																	alt={app.name}
+																	className={isBloomOrSettings ? "bloom-icon-img" : ""}
+																	draggable={false}
+																/>
+															) : (
+																<div className="fallback-icon">{app.name[0]}</div>
+															)}
+															{app.profile_icon && (
+																<img
+																	src={app.profile_icon}
+																	alt={app.profile_name || "Profile"}
+																	title={app.profile_name || undefined}
+																	className="dock-profile-badge"
+																	draggable={false}
+																/>
+															)}
+														</>
 													);
 												})()}
 											</motion.div>
@@ -2337,7 +2452,9 @@ const Dock = memo(function Dock() {
 
 									{(!dockPreviewEnabled ||
 										(dockPreviewEnabled && hoveredApp === itemKey(app) && !previewData)) && (
-										<div className="tooltip">{app.name}</div>
+										<div className="tooltip">
+											{app.profile_name ? `${app.name} (${app.profile_name})` : app.name}
+										</div>
 									)}
 
 									<motion.div
@@ -2374,15 +2491,28 @@ const Dock = memo(function Dock() {
 												app.name.toLowerCase() === "bloom" ||
 												app.path.toLowerCase().includes("bloom.exe");
 
-											return icon ? (
-												<img
-													src={icon}
-													alt={app.name}
-													className={isBloomOrSettings ? "bloom-icon-img" : ""}
-													draggable={false}
-												/>
-											) : (
-												<div className="fallback-icon">{app.name[0]}</div>
+											return (
+												<>
+													{icon ? (
+														<img
+															src={icon}
+															alt={app.name}
+															className={isBloomOrSettings ? "bloom-icon-img" : ""}
+															draggable={false}
+														/>
+													) : (
+														<div className="fallback-icon">{app.name[0]}</div>
+													)}
+													{app.profile_icon && (
+														<img
+															src={app.profile_icon}
+															alt={app.profile_name || "Profile"}
+															title={app.profile_name || undefined}
+															className="dock-profile-badge"
+															draggable={false}
+														/>
+													)}
+												</>
 											);
 										})()}
 									</motion.div>
@@ -2955,11 +3085,12 @@ const Dock = memo(function Dock() {
 						).map((p) => [p.hwnd, p])
 					);
 
+					const displayName = liveApp.profile_name ? `${liveApp.name} (${liveApp.profile_name})` : liveApp.name;
 					const popoverHeader = (
 						<div className="app-hover-header">
 							<div className="app-hover-info">
 								<span className="app-hover-dot" />
-								<span className="app-hover-name" title={liveApp.name}>{liveApp.name}</span>
+								<span className="app-hover-name" title={displayName}>{displayName}</span>
 								<span className="app-hover-count">{count}</span>
 							</div>
 							{hoveredAppPopover.mode === "windows" && <button

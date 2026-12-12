@@ -103,6 +103,9 @@ export function useSettings() {
 	const [dockSeparatorEnabled, setDockSeparatorEnabled] = useState(
 		() => localStorage.getItem("bloom-dock-separator-enabled") !== "false"
 	);
+	const [dockSeparateBrowserProfiles, setDockSeparateBrowserProfiles] = useState(
+		() => localStorage.getItem("bloom-dock-separate-browser-profiles") !== "false"
+	);
 	const [startIcon, setStartIcon] = useState(
 		() => localStorage.getItem("bloom-start-icon") || "default"
 	);
@@ -303,6 +306,7 @@ export function useSettings() {
 			apply(getVal("bloom-dock-enabled"), setDockEnabled, readBool);
 			apply(getVal("bloom-dock-preview-enabled"), setDockPreviewEnabled, readBool);
 			apply(getVal("bloom-dock-separator-enabled"), setDockSeparatorEnabled, readBool);
+			apply(getVal("bloom-dock-separate-browser-profiles"), setDockSeparateBrowserProfiles, readBool);
 			apply(getVal("bloom-start-icon"), setStartIcon, (v) => v);
 			apply(getVal("bloom-dock-win-number-enabled"), setDockWinNumberEnabled, readBool);
 			apply(getVal("bloom-alttab-enabled"), setAlttabEnabled, readBool);
@@ -455,6 +459,7 @@ export function useSettings() {
 		"bloom-notch-trigger-indicator-height": setNotchTriggerHeight,
 		"bloom-dock-enabled": setDockEnabled,
 		"bloom-dock-separator-enabled": setDockSeparatorEnabled,
+		"bloom-dock-separate-browser-profiles": setDockSeparateBrowserProfiles,
 		"bloom-start-icon": setStartIcon,
 		"bloom-dock-preview-enabled": setDockPreviewEnabled,
 		"bloom-dock-win-number-enabled": setDockWinNumberEnabled,
@@ -778,6 +783,12 @@ export function useSettings() {
 		const next = !dockSeparatorEnabled;
 		setDockSeparatorEnabled(next);
 		saveSetting("bloom-dock-separator-enabled", String(next));
+	};
+
+	const toggleDockSeparateBrowserProfiles = () => {
+		const next = !dockSeparateBrowserProfiles;
+		setDockSeparateBrowserProfiles(next);
+		saveSetting("bloom-dock-separate-browser-profiles", String(next));
 	};
 
 	const handleStartIconChange = (icon: string) => {
@@ -1287,6 +1298,8 @@ export function useSettings() {
 		toggleDockPreview,
 		dockSeparatorEnabled,
 		toggleDockSeparator,
+		dockSeparateBrowserProfiles,
+		toggleDockSeparateBrowserProfiles,
 		startIcon,
 		handleStartIconChange,
 		dockWinNumberEnabled,

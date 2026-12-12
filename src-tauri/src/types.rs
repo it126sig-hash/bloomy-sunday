@@ -71,7 +71,7 @@ pub struct IntRect {
     pub height: i32,
 }
 
-#[derive(Serialize, Deserialize, Clone, Debug)]
+#[derive(Serialize, Deserialize, Clone, Debug, Default)]
 pub struct AppInfo {
     pub name: String,
     pub path: String,
@@ -80,6 +80,12 @@ pub struct AppInfo {
     pub hwnd: Option<isize>,
     pub executable: Option<String>,
     pub all_hwnds: Option<Vec<(isize, String)>>, // (hwnd, title)
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub profile_icon: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub profile_name: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub profile_id: Option<String>,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug)]

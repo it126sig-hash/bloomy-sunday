@@ -16,7 +16,8 @@ import {
 	Plus,
 	X,
 	MousePointer,
-	Zap
+	Zap,
+	Users
 } from "lucide-react";
 import type { MonitorPayload } from "./types";
 import { SettingRow } from "./SettingRow";
@@ -61,6 +62,8 @@ interface DockTabProps {
 	toggleDockPreview: () => void;
 	dockSeparatorEnabled: boolean;
 	toggleDockSeparator: () => void;
+	dockSeparateBrowserProfiles: boolean;
+	toggleDockSeparateBrowserProfiles: () => void;
 	dockWinNumberEnabled: boolean;
 	toggleDockWinNumber: () => void;
 	alttabEnabled: boolean;
@@ -102,6 +105,8 @@ export function DockTab({
 	toggleDockPreview,
 	dockSeparatorEnabled,
 	toggleDockSeparator,
+	dockSeparateBrowserProfiles,
+	toggleDockSeparateBrowserProfiles,
 	dockWinNumberEnabled,
 	toggleDockWinNumber,
 	alttabEnabled,
@@ -235,6 +240,21 @@ export function DockTab({
 									type="checkbox"
 									checked={dockSeparatorEnabled}
 									onChange={toggleDockSeparator}
+								/>
+								<span className="slider"></span>
+							</label>
+						</SettingRow>
+
+						<SettingRow
+							icon={Users}
+							label="Separate Browser Profiles"
+							desc="Show separate dock items for different Google Chrome, Edge, and Brave user profiles"
+						>
+							<label className="toggle-switch">
+								<input
+									type="checkbox"
+									checked={dockSeparateBrowserProfiles}
+									onChange={toggleDockSeparateBrowserProfiles}
 								/>
 								<span className="slider"></span>
 							</label>

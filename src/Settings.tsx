@@ -264,6 +264,8 @@ function SettingsApp() {
 							toggleDockPreview={settings.toggleDockPreview}
 							dockSeparatorEnabled={settings.dockSeparatorEnabled}
 							toggleDockSeparator={settings.toggleDockSeparator}
+							dockSeparateBrowserProfiles={settings.dockSeparateBrowserProfiles}
+							toggleDockSeparateBrowserProfiles={settings.toggleDockSeparateBrowserProfiles}
 							dockWinNumberEnabled={settings.dockWinNumberEnabled}
 							toggleDockWinNumber={settings.toggleDockWinNumber}
 							alttabEnabled={settings.alttabEnabled}

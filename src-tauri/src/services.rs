@@ -4030,6 +4030,7 @@ pub fn trigger_app_scan() {
                                                 hwnd: None,
                                                 executable,
                                                 all_hwnds: None,
+                                                ..Default::default()
                                             });
                                         }
                                         ILFree(Some(absolute_pidl as *const _));
@@ -4183,6 +4184,7 @@ fn collect_shortcuts(dir: &std::path::Path, apps: &mut Vec<AppInfo>, depth: i32)
                         hwnd: None,
                         executable,
                         all_hwnds: None,
+                        ..Default::default()
                     });
                 }
             }
@@ -4933,6 +4935,12 @@ pub unsafe extern "system" fn enum_windows_proc(hwnd: HWND, lparam: LPARAM) -> B
                             .as_deref()
                             .is_some_and(crate::commands::is_browser_pwa_aumid);
 
+                    let (profile_icon, profile_name, profile_id) = if is_browser_host && !is_browser_pwa {
+                        crate::commands::get_browser_profile_info(hwnd, &lowercase_path, window_aumid.as_deref())
+                    } else {
+                        (None, None, None)
+                    };
+
                     let raw_title_name = title
                         .split(" - ")
                         .next()
@@ -4996,6 +5004,9 @@ pub unsafe extern "system" fn enum_windows_proc(hwnd: HWND, lparam: LPARAM) -> B
                             hwnd: Some(hwnd.0 as isize),
                             executable,
                             all_hwnds: Some(vec![(hwnd.0 as isize, title)]),
+                            profile_icon,
+                            profile_name,
+                            profile_id,
                         });
                     }
                 }

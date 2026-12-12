@@ -9,6 +9,9 @@ export interface AppInfo {
 	all_hwnds?: [number, string][];
 	tray_ids?: string[];
 	is_background?: boolean;
+	profile_icon?: string | null;
+	profile_name?: string | null;
+	profile_id?: string | null;
 }
 
 export interface TrayApp {

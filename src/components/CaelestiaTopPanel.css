@@ -57,6 +57,21 @@
 	align-items: flex-end;
 }
 
+@keyframes trigger-bar-expand {
+	0% {
+		transform: scaleX(0);
+		opacity: 0;
+	}
+	65% {
+		transform: scaleX(1.06);
+		opacity: 0.85;
+	}
+	100% {
+		transform: scaleX(1);
+		opacity: 0.7;
+	}
+}
+
 .caelestia-notch-trigger-bar {
 	position: relative;
 	border-radius: 0 0 4px 4px;
@@ -64,6 +79,8 @@
 	opacity: 0.7;
 	box-shadow: 0 2px 8px var(--bloom-accent, rgba(0, 122, 255, 0.45));
 	pointer-events: none;
+	animation: trigger-bar-expand 0.35s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+	transform-origin: center top;
 	transition: width 0.2s cubic-bezier(0.16, 1, 0.3, 1),
 				height 0.2s cubic-bezier(0.16, 1, 0.3, 1),
 				opacity 0.2s cubic-bezier(0.16, 1, 0.3, 1),
@@ -73,6 +90,7 @@
 
 .caelestia-notch-edge-trigger[data-position="bottom"] .caelestia-notch-trigger-bar {
 	border-radius: 4px 4px 0 0;
+	transform-origin: center bottom;
 	box-shadow: 0 -2px 8px var(--bloom-accent, rgba(0, 122, 255, 0.45));
 }
 
@@ -80,12 +98,13 @@
 .caelestia-notch-edge-trigger.hovered .caelestia-notch-trigger-bar {
 	opacity: 1;
 	box-shadow: 0 3px 14px var(--bloom-accent, #007aff), 0 0 8px rgba(255, 255, 255, 0.55);
-	transform: scaleY(1.35);
+	transform: scaleY(1.35) scaleX(1);
 }
 
 .caelestia-notch-edge-trigger[data-position="bottom"]:hover .caelestia-notch-trigger-bar,
 .caelestia-notch-edge-trigger[data-position="bottom"].hovered .caelestia-notch-trigger-bar {
 	box-shadow: 0 -3px 14px var(--bloom-accent, #007aff), 0 0 8px rgba(255, 255, 255, 0.55);
+	transform: scaleY(1.35) scaleX(1);
 }
 
 @property --ear {
@@ -100,7 +119,7 @@
 .caelestia-notch {
 	--morph: 0.6s cubic-bezier(0.32, 0.72, 0, 1);
 	--surface: var(--c-panel-bg, #1e1e26);
-	--full-w: min(92vw, 720px);
+	--full-w: 460px;
 	--notch-w: 200px;
 	--notch-h: 30px;
 	--ear: 24px;
@@ -110,18 +129,20 @@
 	left: 50%;
 	transform: translate(-50%, 0);
 	z-index: 9999;
-	width: var(--full-w);
+	width: var(--notch-w);
+	height: var(--notch-h);
 	background: var(--surface);
 	backdrop-filter: blur(28px) saturate(180%);
 	-webkit-backdrop-filter: blur(28px) saturate(180%);
 	border: 1px solid var(--c-border, rgba(255, 255, 255, 0.08));
 	border-top: none;
-	border-radius: 0 0 28px 28px;
+	border-radius: 0 0 24px 24px;
 	box-shadow: var(--caelestia-notch-shadow, 0 20px 50px -10px rgba(0, 0, 0, 0.55), 0 8px 20px -6px rgba(0, 0, 0, 0.35));
 	overflow: visible; /* WAJIB: telinga ada di luar kotak */
 	pointer-events: auto;
 	transition:
 		width var(--morph),
+		height var(--morph),
 		border-radius var(--morph),
 		--ear var(--morph),
 		transform var(--morph),
@@ -132,6 +153,7 @@
 .caelestia-notch[data-collapsed="true"] {
 	--ear: 16px;
 	width: var(--notch-w);
+	height: var(--notch-h);
 	border-radius: 0 0 16px 16px;
 	box-shadow: var(--caelestia-notch-collapsed-shadow, 0 4px 16px rgba(0, 0, 0, 0.45));
 }
@@ -256,20 +278,17 @@
 	background: radial-gradient(circle at 100% 0, transparent var(--ear), var(--surface) calc(var(--ear) + 0.5px));
 }
 
-/* Shell: grid 2 rows [label | body] */
+/* Shell: wraps collapsed handle or expanded hover card */
 .caelestia-notch-shell {
-	display: grid;
-	grid-template-rows: 0px 1fr;
+	display: flex;
+	flex-direction: column;
+	width: 100%;
+	height: 100%;
 	border-radius: inherit;
-	overflow: hidden; /* clip konten, bukan telinga */
-	transition: grid-template-rows var(--morph);
+	overflow: hidden; /* clip content inside notch */
 }
 
-.caelestia-notch[data-collapsed="true"] .caelestia-notch-shell {
-	grid-template-rows: var(--notch-h) 0fr;
-}
-
-/* Notch Label (collapsed button) */
+/* Notch Label (collapsed handle / hover container) */
 .caelestia-notch-label {
 	position: relative;
 	display: flex;
@@ -287,18 +306,11 @@
 	background: none;
 	border: 0;
 	padding: 0;
-	opacity: 0;
-	visibility: hidden;
-	transition: opacity 0.15s ease, visibility 0s 0.15s;
-}
-
-.caelestia-notch[data-collapsed="true"] .caelestia-notch-label {
 	opacity: 1;
 	visibility: visible;
-	transition: opacity 0.25s ease 0.3s, visibility 0s 0.3s;
 }
 
-.caelestia-notch[data-collapsed="true"].is-hover-expanded .caelestia-notch-label {
+.caelestia-notch.is-hover-expanded .caelestia-notch-label {
 	cursor: default;
 }
 
@@ -2131,16 +2143,1024 @@
 }
 
 /* ==========================================================================
+   Notch 5-Tab Bar (Labels show ONLY when active, color adapts to theme settings)
+   ========================================================================== */
+.notch-tabs-pill-bar {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	width: 100%;
+	gap: 6px;
+	box-sizing: border-box;
+	flex-shrink: 0;
+	padding: 2px 2px 4px 2px;
+}
+
+.notch-tabs-pill-list {
+	display: flex;
+	align-items: center;
+	gap: 3px;
+	background: rgba(255, 255, 255, 0.04);
+	padding: 3px 4px;
+	border-radius: 9999px;
+	border: 1px solid rgba(255, 255, 255, 0.08);
+}
+
+.notch-tab-pill-btn {
+	display: flex;
+	align-items: center;
+	gap: 6px;
+	padding: 4px 8px;
+	border-radius: 9999px;
+	background: transparent;
+	border: none;
+	color: var(--c-text-muted, #878096);
+	cursor: pointer;
+	font-size: 11px;
+	font-weight: 600;
+	transition: all 0.2s cubic-bezier(0.16, 1, 0.3, 1);
+	white-space: nowrap;
+	outline: none;
+	position: relative;
+	height: 26px;
+	box-sizing: border-box;
+}
+
+.notch-tab-pill-btn:hover:not(.active) {
+	color: var(--c-text-main, #e6e1ee);
+	background: rgba(255, 255, 255, 0.06);
+}
+
+.notch-tab-pill-btn.active {
+	background: var(--bloom-accent-soft, var(--c-accent-soft, rgba(226, 134, 155, 0.22)));
+	color: #ffffff;
+	box-shadow: 0 0 12px var(--bloom-accent-soft, rgba(226, 134, 155, 0.25));
+}
+
+.notch-tab-pill-btn.active .notch-tab-icon {
+	color: var(--bloom-accent, var(--c-accent, #e2869b));
+}
+
+.notch-tab-icon {
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	transition: color 0.2s ease;
+}
+
+.notch-tab-label {
+	overflow: hidden;
+	display: inline-block;
+	color: #ffffff;
+	font-weight: 600;
+	letter-spacing: 0.2px;
+	font-size: 11px;
+}
+
+.notch-tab-badge {
+	font-size: 8.5px;
+	font-weight: 700;
+	background: var(--bloom-accent, var(--c-accent, #e2869b));
+	color: #ffffff;
+	padding: 0 4px;
+	border-radius: 8px;
+	line-height: 12px;
+	min-width: 12px;
+	text-align: center;
+}
+
+.notch-tab-actions {
+	display: flex;
+	align-items: center;
+	gap: 4px;
+}
+
+.notch-action-btn {
+	background: rgba(255, 255, 255, 0.05);
+	border: 1px solid rgba(255, 255, 255, 0.08);
+	color: var(--c-text-muted, #878096);
+	width: 26px;
+	height: 26px;
+	border-radius: 50%;
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	cursor: pointer;
+	padding: 0;
+	transition: all 0.15s ease;
+}
+
+.notch-action-btn:hover {
+	background: rgba(255, 255, 255, 0.12);
+	color: #ffffff;
+}
+
+.notch-pin-btn.pinned {
+	background: var(--bloom-accent-soft, var(--c-accent-soft, rgba(226, 134, 155, 0.22)));
+	color: var(--bloom-accent, var(--c-accent, #e2869b));
+	border-color: var(--bloom-accent, var(--c-accent, #e2869b));
+}
+
+.caelestia-tab-body {
+	flex: 1;
+	width: 100%;
+	min-height: 0;
+	overflow: hidden;
+	display: flex;
+	flex-direction: column;
+}
+
+.caelestia-tab-view {
+	width: 100%;
+	height: 100%;
+	display: flex;
+	flex-direction: column;
+	justify-content: space-between;
+}
+
+.tab-view-notifications {
+	gap: 6px;
+}
+
+.notch-notif-empty {
+	display: flex;
+	flex-direction: column;
+	align-items: center;
+	justify-content: center;
+	height: 100%;
+	min-height: 110px;
+	color: var(--c-text-muted, #878096);
+	font-size: 11px;
+	gap: 4px;
+}
+
+/* Control Tab */
+.tab-view-control {
+	gap: 6px;
+	justify-content: flex-start;
+	padding: 2px 2px 0;
+	box-sizing: border-box;
+}
+
+.notch-control-tiles-row {
+	display: grid;
+	grid-template-columns: 1fr 1fr;
+	gap: 8px;
+	width: 100%;
+}
+
+.notch-cc-tile {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	padding: 6px 9px;
+	background: var(--c-card-bg, rgba(34, 32, 44, 0.78));
+	border: 1px solid var(--c-border, rgba(255, 255, 255, 0.08));
+	border-radius: 11px;
+	cursor: pointer;
+	transition: background 0.15s ease, border-color 0.15s ease;
+	position: relative;
+	user-select: none;
+}
+
+.notch-cc-tile:hover {
+	background: var(--c-card-hover, rgba(44, 41, 56, 0.92));
+}
+
+.notch-cc-tile.active {
+	background: var(--bloom-accent-soft, var(--c-accent-soft, rgba(212, 122, 150, 0.18)));
+	border-color: var(--bloom-accent, var(--c-accent, #d47a96));
+}
+
+.notch-cc-tile-icon-wrap {
+	width: 24px;
+	height: 24px;
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	border-radius: 7px;
+	background: rgba(255, 255, 255, 0.06);
+	color: var(--c-text-muted);
+	flex-shrink: 0;
+	transition: background 0.15s ease, color 0.15s ease;
+}
+
+.notch-cc-tile.active .notch-cc-tile-icon-wrap {
+	background: var(--bloom-accent, var(--c-accent, #d47a96));
+	color: #ffffff;
+}
+
+.notch-cc-tile-text {
+	flex: 1;
+	min-width: 0;
+	display: flex;
+	flex-direction: column;
+	gap: 1px;
+}
+
+.notch-cc-tile-title {
+	font-size: 11px;
+	font-weight: 600;
+	color: var(--c-text-main);
+	white-space: nowrap;
+	overflow: hidden;
+	text-overflow: ellipsis;
+}
+
+.notch-cc-tile-status {
+	font-size: 9.5px;
+	color: var(--c-text-muted);
+	white-space: nowrap;
+	overflow: hidden;
+	text-overflow: ellipsis;
+}
+
+.notch-cc-tile-more-btn {
+	background: transparent;
+	border: none;
+	color: var(--c-text-muted);
+	cursor: pointer;
+	padding: 2px 4px;
+	border-radius: 6px;
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	transition: color 0.15s ease, background 0.15s ease;
+}
+
+.notch-cc-tile-more-btn:hover {
+	color: var(--c-text-main);
+	background: rgba(255, 255, 255, 0.08);
+}
+
+.notch-control-subview {
+	position: relative;
+	width: 100%;
+	height: 100%;
+	min-height: 160px;
+}
+
+.notch-control-subview .qp {
+	position: relative;
+	top: 0;
+	height: 100%;
+	padding: 2px 0 0;
+	background: transparent;
+}
+
+.notch-control-sliders-row {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	width: 100%;
+}
+
+.notch-control-stats-row {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	width: 100%;
+}
+
+.notch-spec-chip {
+	flex: 1;
+	display: flex;
+	align-items: center;
+	gap: 6px;
+	background: rgba(255, 255, 255, 0.05);
+	border: 1px solid rgba(255, 255, 255, 0.07);
+	border-radius: 9px;
+	padding: 5px 8px;
+	box-sizing: border-box;
+}
+
+.notch-spec-label {
+	font-size: 9.5px;
+	font-weight: 700;
+	color: var(--c-text-muted, #878096);
+	text-transform: uppercase;
+}
+
+.notch-spec-val {
+	font-size: 10.5px;
+	font-weight: 600;
+	color: #ffffff;
+	font-variant-numeric: tabular-nums;
+	min-width: 24px;
+}
+
+.notch-spec-bar {
+	flex: 1;
+	height: 4px;
+	background: rgba(255, 255, 255, 0.1);
+	border-radius: 2px;
+	overflow: hidden;
+}
+
+.notch-spec-bar-fill {
+	height: 100%;
+	background: var(--bloom-accent, var(--c-accent, #e2869b));
+	border-radius: 2px;
+	transition: width 0.3s ease;
+}
+
+/* Media Tab - 2 Column Vinyl Cover + Controls */
+@keyframes vinyl-spin {
+	from {
+		transform: rotate(0deg);
+	}
+	to {
+		transform: rotate(360deg);
+	}
+}
+
+.tab-view-media {
+	display: flex;
+	flex-direction: row;
+	align-items: center;
+	gap: 16px;
+	width: 100%;
+	height: 100%;
+	padding: 6px 12px;
+	box-sizing: border-box;
+	justify-content: flex-start;
+}
+
+.notch-player-disc-column {
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	flex-shrink: 0;
+}
+
+.notch-vinyl-record {
+	width: 114px;
+	height: 114px;
+	border-radius: 50%;
+	background: radial-gradient(circle, #27262c 0%, #17161b 55%, #0d0c10 100%);
+	box-shadow: 0 6px 20px rgba(0, 0, 0, 0.65), inset 0 0 0 1px rgba(255, 255, 255, 0.09);
+	position: relative;
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	animation: vinyl-spin 9s linear infinite;
+	will-change: transform;
+}
+
+.notch-vinyl-record.paused {
+	animation-play-state: paused;
+}
+
+.notch-vinyl-grooves {
+	position: absolute;
+	inset: 6px;
+	border-radius: 50%;
+	background: repeating-radial-gradient(
+		circle at center,
+		transparent 0px,
+		transparent 3px,
+		rgba(255, 255, 255, 0.035) 3.5px,
+		transparent 4px
+	);
+	pointer-events: none;
+}
+
+.notch-vinyl-label {
+	width: 50px;
+	height: 50px;
+	border-radius: 50%;
+	position: relative;
+	overflow: hidden;
+	border: 2px solid rgba(255, 255, 255, 0.16);
+	box-shadow: 0 2px 8px rgba(0, 0, 0, 0.45);
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	background: #2a2835;
+	z-index: 1;
+}
+
+.notch-vinyl-art {
+	width: 100%;
+	height: 100%;
+	object-fit: cover;
+	display: block;
+}
+
+.notch-vinyl-placeholder {
+	color: var(--bloom-accent, var(--c-accent, #e2869b));
+	display: flex;
+	align-items: center;
+	justify-content: center;
+}
+
+.notch-vinyl-center-hole {
+	position: absolute;
+	width: 9px;
+	height: 9px;
+	border-radius: 50%;
+	background: #0f0e13;
+	border: 1px solid rgba(255, 255, 255, 0.4);
+	box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.8);
+	z-index: 2;
+}
+
+.notch-player-info-column {
+	flex: 1;
+	min-width: 0;
+	display: flex;
+	flex-direction: column;
+	justify-content: center;
+	gap: 8px;
+}
+
+.notch-player-meta {
+	display: flex;
+	flex-direction: column;
+	gap: 2px;
+}
+
+.notch-player-title {
+	font-size: 13px;
+	font-weight: 600;
+	color: var(--c-text-main, #ffffff);
+	white-space: nowrap;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	line-height: 1.25;
+}
+
+.notch-player-artist {
+	font-size: 11px;
+	color: var(--c-text-muted, #878096);
+	white-space: nowrap;
+	overflow: hidden;
+	text-overflow: ellipsis;
+}
+
+.notch-player-sources {
+	display: flex;
+	align-items: center;
+	gap: 4px;
+	overflow-x: auto;
+	scrollbar-width: none;
+	width: 100%;
+	padding: 1px 0;
+}
+
+.notch-player-sources::-webkit-scrollbar {
+	display: none;
+}
+
+.notch-player-controls-row {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+}
+
+.notch-player-main-play-btn {
+	width: 32px;
+	height: 32px;
+	border-radius: 50% !important;
+	background: var(--bloom-accent, var(--c-accent, #e2869b)) !important;
+	color: #ffffff !important;
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	box-shadow: 0 2px 10px var(--bloom-accent-soft, rgba(226, 134, 155, 0.4));
+	transition: transform 0.15s ease, filter 0.15s ease;
+}
+
+.notch-player-main-play-btn:hover {
+	transform: scale(1.06);
+	filter: brightness(1.1);
+}
+
+.notch-source-chip {
+	display: inline-flex;
+	align-items: center;
+	gap: 5px;
+	background: rgba(255, 255, 255, 0.05);
+	border: 1px solid rgba(255, 255, 255, 0.08);
+	border-radius: 9999px;
+	padding: 2px 7px;
+	font-size: 9.5px;
+	color: var(--c-text-muted, #878096);
+	cursor: pointer;
+	white-space: nowrap;
+	transition: all 0.15s ease;
+}
+
+.notch-source-chip:hover {
+	background: rgba(255, 255, 255, 0.1);
+	color: #ffffff;
+}
+
+.notch-source-chip.active {
+	background: var(--bloom-accent-soft, var(--c-accent-soft, rgba(226, 134, 155, 0.22)));
+	border-color: var(--bloom-accent, var(--c-accent, #e2869b));
+	color: #ffffff;
+}
+
+/* Calendar Tab - 2 Column Interactive Grid & To-Do List */
+.tab-view-calendar {
+	width: 100%;
+	height: 100%;
+	padding: 2px 2px 0;
+	box-sizing: border-box;
+	justify-content: flex-start;
+}
+
+.notch-calendar-two-col {
+	display: flex;
+	gap: 12px;
+	width: 100%;
+	height: 100%;
+	box-sizing: border-box;
+}
+
+.notch-cal-col-left {
+	flex: 1.15;
+	min-width: 0;
+	display: flex;
+	flex-direction: column;
+	gap: 4px;
+}
+
+.notch-cal-col-right {
+	flex: 0.85;
+	min-width: 0;
+	display: flex;
+	flex-direction: column;
+	gap: 6px;
+	border-left: 1px solid var(--c-border, rgba(255, 255, 255, 0.08));
+	padding-left: 10px;
+}
+
+.notch-cal-nav-bar {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: 6px;
+}
+
+.notch-cal-month-title-wrap {
+	display: flex;
+	align-items: center;
+	gap: 6px;
+}
+
+.notch-cal-month-title {
+	font-size: 11.5px;
+	font-weight: 600;
+	color: var(--c-text-main, #ffffff);
+	text-transform: capitalize;
+}
+
+.notch-cal-today-reset {
+	font-size: 9.5px;
+	padding: 1px 5px;
+	border-radius: 4px;
+	background: rgba(255, 255, 255, 0.08);
+	color: var(--bloom-accent, var(--c-accent, #e2869b));
+	border: none;
+	cursor: pointer;
+	transition: background 0.12s ease;
+}
+
+.notch-cal-today-reset:hover {
+	background: rgba(255, 255, 255, 0.14);
+}
+
+.notch-cal-nav-btn {
+	width: 20px;
+	height: 20px;
+	border-radius: 6px;
+	background: rgba(255, 255, 255, 0.05);
+	border: none;
+	color: var(--c-text-muted);
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	cursor: pointer;
+	transition: background 0.15s ease, color 0.15s ease;
+}
+
+.notch-cal-nav-btn:hover {
+	background: rgba(255, 255, 255, 0.12);
+	color: #ffffff;
+}
+
+.notch-cal-grid-table {
+	display: flex;
+	flex-direction: column;
+	gap: 2px;
+	width: 100%;
+}
+
+.notch-cal-weekdays-row {
+	display: grid;
+	grid-template-columns: repeat(7, 1fr);
+	gap: 2px;
+	text-align: center;
+}
+
+.cal-head-cell {
+	font-size: 9.5px;
+	font-weight: 600;
+	color: var(--c-text-muted, #878096);
+}
+
+.cal-head-weekend {
+	color: #f87171;
+}
+
+.notch-cal-days-grid {
+	display: grid;
+	grid-template-columns: repeat(7, 1fr);
+	gap: 2px;
+}
+
+.cal-day-cell {
+	aspect-ratio: 1;
+	height: 20px;
+	max-height: 22px;
+	border-radius: 5px;
+	background: transparent;
+	border: none;
+	color: var(--c-text-main, #ffffff);
+	font-size: 10.5px;
+	display: flex;
+	flex-direction: column;
+	align-items: center;
+	justify-content: center;
+	cursor: pointer;
+	position: relative;
+	padding: 0;
+	transition: background 0.12s ease;
+}
+
+.cal-day-empty {
+	cursor: default;
+	pointer-events: none;
+}
+
+.cal-day-cell:hover:not(.cal-day-empty) {
+	background: rgba(255, 255, 255, 0.08);
+}
+
+.cal-day-weekend .cal-day-text {
+	color: #f87171;
+}
+
+.cal-day-today {
+	background: rgba(255, 255, 255, 0.1);
+	font-weight: 700;
+}
+
+.cal-day-selected {
+	background: var(--bloom-accent-soft, var(--c-accent-soft, rgba(212, 122, 150, 0.28))) !important;
+	color: var(--bloom-accent, var(--c-accent, #e2869b)) !important;
+	font-weight: 700;
+	box-shadow: inset 0 0 0 1px var(--bloom-accent, var(--c-accent, #e2869b));
+}
+
+.cal-holiday-dot {
+	width: 3px;
+	height: 3px;
+	border-radius: 50%;
+	background: #ef4444;
+	position: absolute;
+	bottom: 1.5px;
+}
+
+.cal-day-cuti .cal-holiday-dot {
+	background: #f59e0b;
+}
+
+/* Calendar Column 2 - Details & To-Do */
+.notch-cal-info-header {
+	display: flex;
+	flex-direction: column;
+	gap: 2px;
+}
+
+.notch-cal-date-top {
+	display: flex;
+	align-items: center;
+	gap: 4px;
+}
+
+.notch-cal-selected-date {
+	font-size: 11px;
+	font-weight: 600;
+	color: var(--c-text-main, #ffffff);
+	white-space: nowrap;
+	overflow: hidden;
+	text-overflow: ellipsis;
+}
+
+.notch-cal-today-badge {
+	font-size: 9px;
+	padding: 1px 4px;
+	background: var(--bloom-accent-soft, var(--c-accent-soft, rgba(212, 122, 150, 0.25)));
+	color: var(--bloom-accent, var(--c-accent, #e2869b));
+	border-radius: 4px;
+	font-weight: 600;
+	flex-shrink: 0;
+}
+
+.notch-cal-meta-sub {
+	display: flex;
+	align-items: center;
+	gap: 5px;
+	font-size: 9.5px;
+	color: var(--c-text-muted);
+}
+
+.notch-cal-time-pill {
+	font-weight: 600;
+	color: #ffffff;
+	font-variant-numeric: tabular-nums;
+}
+
+.notch-cal-loc-pill {
+	display: flex;
+	align-items: center;
+	gap: 2px;
+	max-width: 75px;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.notch-cal-temp-pill {
+	font-weight: 600;
+	color: var(--bloom-accent, var(--c-accent, #e2869b));
+}
+
+.notch-cal-holiday-card {
+	padding: 3px 6px;
+	border-radius: 7px;
+	background: rgba(239, 68, 68, 0.12);
+	border: 1px solid rgba(239, 68, 68, 0.25);
+	display: flex;
+	align-items: flex-start;
+	gap: 4px;
+}
+
+.notch-cal-holiday-card.is-cuti {
+	background: rgba(245, 158, 11, 0.12);
+	border-color: rgba(245, 158, 11, 0.25);
+}
+
+.notch-cal-holiday-icon {
+	color: #ef4444;
+	margin-top: 1px;
+	flex-shrink: 0;
+}
+
+.notch-cal-holiday-card.is-cuti .notch-cal-holiday-icon {
+	color: #f59e0b;
+}
+
+.notch-cal-holiday-text {
+	display: flex;
+	flex-direction: column;
+	min-width: 0;
+}
+
+.notch-cal-holiday-type {
+	font-size: 8.5px;
+	font-weight: 700;
+	text-transform: uppercase;
+	letter-spacing: 0.4px;
+	color: #ef4444;
+}
+
+.notch-cal-holiday-card.is-cuti .notch-cal-holiday-type {
+	color: #f59e0b;
+}
+
+.notch-cal-holiday-name {
+	font-size: 9.5px;
+	color: var(--c-text-main, #ffffff);
+	line-height: 1.2;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	display: -webkit-box;
+	-webkit-line-clamp: 2;
+	-webkit-box-orient: vertical;
+}
+
+.notch-todo-container {
+	display: flex;
+	flex-direction: column;
+	flex: 1;
+	min-height: 0;
+	gap: 3px;
+}
+
+.notch-todo-header {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+}
+
+.notch-todo-title {
+	font-size: 9.5px;
+	font-weight: 600;
+	color: var(--c-text-muted);
+	text-transform: uppercase;
+	letter-spacing: 0.5px;
+}
+
+.notch-todo-count {
+	font-size: 9px;
+	color: var(--c-text-muted);
+}
+
+.notch-todo-form {
+	display: flex;
+	gap: 4px;
+	width: 100%;
+}
+
+.notch-todo-input {
+	flex: 1;
+	min-width: 0;
+	height: 20px;
+	background: rgba(255, 255, 255, 0.05);
+	border: 1px solid var(--c-border, rgba(255, 255, 255, 0.08));
+	border-radius: 5px;
+	padding: 0 6px;
+	font-size: 9.5px;
+	color: var(--c-text-main, #ffffff);
+	outline: none;
+}
+
+.notch-todo-input:focus {
+	border-color: var(--bloom-accent, var(--c-accent, #d47a96));
+}
+
+.notch-todo-add-btn {
+	width: 20px;
+	height: 20px;
+	border-radius: 5px;
+	background: var(--bloom-accent, var(--c-accent, #d47a96));
+	color: #ffffff;
+	border: none;
+	cursor: pointer;
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	flex-shrink: 0;
+}
+
+.notch-todo-add-btn:disabled {
+	opacity: 0.4;
+	cursor: default;
+}
+
+.notch-todo-list {
+	flex: 1;
+	min-height: 0;
+	max-height: 68px;
+	overflow-y: auto;
+	display: flex;
+	flex-direction: column;
+	gap: 2px;
+	scrollbar-width: thin;
+	scrollbar-color: rgba(255, 255, 255, 0.1) transparent;
+}
+
+.notch-todo-item {
+	display: flex;
+	align-items: center;
+	gap: 5px;
+	padding: 2px 4px;
+	border-radius: 4px;
+	cursor: pointer;
+	transition: background 0.1s ease;
+}
+
+.notch-todo-item:hover {
+	background: rgba(255, 255, 255, 0.05);
+}
+
+.notch-todo-check {
+	width: 11px;
+	height: 11px;
+	border-radius: 3px;
+	border: 1px solid var(--c-border, rgba(255, 255, 255, 0.25));
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	flex-shrink: 0;
+	color: #ffffff;
+}
+
+.notch-todo-check.checked {
+	background: var(--bloom-accent, var(--c-accent, #d47a96));
+	border-color: var(--bloom-accent, var(--c-accent, #d47a96));
+}
+
+.notch-todo-text {
+	flex: 1;
+	min-width: 0;
+	font-size: 9.5px;
+	color: var(--c-text-main, #ffffff);
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.notch-todo-item.is-done .notch-todo-text {
+	text-decoration: line-through;
+	color: var(--c-text-muted);
+}
+
+.notch-todo-delete-btn {
+	background: transparent;
+	border: none;
+	color: var(--c-text-muted);
+	padding: 0;
+	cursor: pointer;
+	opacity: 0;
+	transition: opacity 0.15s ease;
+}
+
+.notch-todo-item:hover .notch-todo-delete-btn {
+	opacity: 1;
+}
+
+.notch-todo-delete-btn:hover {
+	color: #ef4444;
+}
+
+.notch-todo-empty {
+	font-size: 9.5px;
+	color: var(--c-text-muted);
+	text-align: center;
+	padding: 6px 0;
+}
+
+/* Low Battery Alert Outline */
+.caelestia-notch.is-low-battery {
+	border-color: #ff453a !important;
+	box-shadow: 0 0 16px rgba(255, 69, 58, 0.5), 0 20px 50px rgba(0, 0, 0, 0.55) !important;
+}
+
+.caelestia-notch.is-low-battery[data-collapsed="true"] {
+	border-color: #ff453a !important;
+	box-shadow: 0 0 12px rgba(255, 69, 58, 0.45), 0 4px 16px rgba(0, 0, 0, 0.45) !important;
+}
+
+.caelestia-notch.is-low-battery .caelestia-notch-ear--left {
+	filter: drop-shadow(-1px 0 0 #ff453a);
+}
+
+.caelestia-notch.is-low-battery .caelestia-notch-ear--right {
+	filter: drop-shadow(1px 0 0 #ff453a);
+}
+
+/* Shelf Tab */
+.tab-view-shelf {
+	gap: 4px;
+}
+
+.tab-view-shelf .caelestia-shelf-header {
+	padding: 0 2px 2px;
+}
+
+.tab-view-shelf .caelestia-shelf-grid {
+	grid-auto-columns: 82px;
+	gap: 6px;
+	max-height: 115px;
+	overflow-x: auto;
+}
+
+.tab-view-shelf .caelestia-shelf-tile {
+	width: 82px;
+	height: 105px;
+	padding: 5px;
+}
+
+.tab-view-shelf .caelestia-shelf-preview {
+	height: 60px;
+}
+
+/* ==========================================================================
    Notch Hover Card (Enlarged Peek on Hover)
    ========================================================================== */
 .caelestia-notch-hover-card {
 	width: 100%;
 	height: 100%;
-	padding: 10px 16px 8px 16px;
+	padding: 8px 12px 8px 12px;
 	display: flex;
 	flex-direction: column;
 	justify-content: space-between;
-	gap: 6px;
+	gap: 4px;
 	box-sizing: border-box;
 	user-select: none;
 	cursor: default;

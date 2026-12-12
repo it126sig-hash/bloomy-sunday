@@ -1171,6 +1171,20 @@ pub fn dock_enabled() -> bool {
     })
 }
 
+pub fn separate_browser_profiles_enabled() -> bool {
+    crate::state::SETTINGS_CACHE.get().is_none_or(|cache| {
+        cache
+            .lock()
+            .map(|settings| {
+                settings
+                    .get("bloom-dock-separate-browser-profiles")
+                    .map(|v| v.as_str() != Some("false"))
+                    .unwrap_or(true)
+            })
+            .unwrap_or(true)
+    })
+}
+
 /// Re-assert HWND_TOPMOST without activating the window.
 ///
 /// Tauri's `set_always_on_top(true)` calls `SetWindowPos(HWND_TOPMOST)` without

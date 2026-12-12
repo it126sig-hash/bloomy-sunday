@@ -239,6 +239,7 @@ fn main() {
             get_power_presets,
             set_power_preset,
             get_foreground_app_name,
+            get_foreground_window_info,
             is_autostart_enabled,
             set_autostart,
             notifications::windows_notification_access_status,

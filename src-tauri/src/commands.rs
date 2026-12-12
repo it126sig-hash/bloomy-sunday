@@ -604,10 +604,21 @@ fn is_bloom_launch_target(target: &str, identifier: &str) -> bool {
 /// Running browser PWAs are relaunched through their Start Menu shortcut so the
 /// new window belongs to the web app rather than the bare browser.
 #[tauri::command]
-pub async fn launch_new_instance(app_path: String, app_name: Option<String>) {
+pub async fn launch_new_instance(
+    app_path: String,
+    app_name: Option<String>,
+    profile_id: Option<String>,
+) {
     tauri::async_runtime::spawn_blocking(move || {
         if app_path == "start" {
             return;
+        }
+        if let Some(prof_id) = profile_id {
+            if is_browser_host_process(&app_path) {
+                let arg = format!("--profile-directory=\"{}\"", prof_id);
+                launch_path_with_args(&app_path, Some(&arg));
+                return;
+            }
         }
         let target = pwa_launch_target(&app_path, app_name.as_deref()).unwrap_or(app_path);
         launch_path(&target);
@@ -648,6 +659,10 @@ fn is_pwa_shortcut_for(app: &AppInfo, name: &str, host_exe: &str) -> bool {
 
 /// Opens a file path, shortcut, or shell application id through the shell.
 fn launch_path(path: &str) {
+    launch_path_with_args(path, None);
+}
+
+fn launch_path_with_args(path: &str, args: Option<&str>) {
     unsafe {
         use windows::Win32::UI::Shell::ShellExecuteW;
         use windows::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
@@ -666,11 +681,12 @@ fn launch_path(path: &str) {
 
         if let Some(target) = shell_target {
             let wide_target: Vec<u16> = target.encode_utf16().chain(std::iter::once(0)).collect();
+            let wide_args: Option<Vec<u16>> = args.map(|a| a.encode_utf16().chain(std::iter::once(0)).collect());
             let res = ShellExecuteW(
                 None,
                 windows::core::PCWSTR(wide_open.as_ptr()),
                 windows::core::PCWSTR(wide_target.as_ptr()),
-                None,
+                wide_args.as_ref().map_or(windows::core::PCWSTR::null(), |w| windows::core::PCWSTR(w.as_ptr())),
                 None,
                 SW_SHOWNORMAL,
             );
@@ -747,12 +763,13 @@ fn launch_path(path: &str) {
             .chain(std::iter::once(0))
             .collect();
         let wide_open: Vec<u16> = "open".encode_utf16().chain(std::iter::once(0)).collect();
+        let wide_args: Option<Vec<u16>> = args.map(|a| a.encode_utf16().chain(std::iter::once(0)).collect());
 
         let res = ShellExecuteW(
             None,
             windows::core::PCWSTR(wide_open.as_ptr()),
             windows::core::PCWSTR(wide_path.as_ptr()),
-            None,
+            wide_args.as_ref().map_or(windows::core::PCWSTR::null(), |w| windows::core::PCWSTR(w.as_ptr())),
             None,
             SW_SHOWNORMAL,
         );
@@ -783,6 +800,9 @@ pub async fn get_active_windows() -> Vec<AppInfo> {
         }
 
         let mut grouped: HashMap<String, AppInfo> = HashMap::new();
+        let mut group_order: Vec<String> = Vec::new();
+
+        let separate_profiles = crate::utils::separate_browser_profiles_enabled();
 
         for app in apps {
             let path = app.path.to_lowercase();
@@ -795,7 +815,17 @@ pub async fn get_active_windows() -> Vec<AppInfo> {
                 || path.contains("brave.exe")
                 || path.contains("applicationframehost.exe")
             {
-                format!("{}:{}", path, name)
+                if separate_profiles {
+                    if let Some(ref prof_id) = app.profile_id {
+                        format!("{}:{}:{}", path, name, prof_id.to_lowercase())
+                    } else if let Some(ref prof) = app.profile_name {
+                        format!("{}:{}:{}", path, name, prof.to_lowercase())
+                    } else {
+                        format!("{}:{}", path, name)
+                    }
+                } else {
+                    format!("{}:{}", path, name)
+                }
             } else if let Some(ref exe) = app.executable {
                 format!("{}:{}", path, exe.to_lowercase())
             } else {
@@ -824,10 +854,27 @@ pub async fn get_active_windows() -> Vec<AppInfo> {
                         (app.hwnd.unwrap_or(0), win_title),
                     ]);
                 }
+                if separate_profiles {
+                    if existing.profile_icon.is_none() && app.profile_icon.is_some() {
+                        existing.profile_icon = app.profile_icon;
+                    }
+                    if existing.profile_name.is_none() && app.profile_name.is_some() {
+                        existing.profile_name = app.profile_name;
+                    }
+                    if existing.profile_id.is_none() && app.profile_id.is_some() {
+                        existing.profile_id = app.profile_id;
+                    }
+                }
             } else {
                 let mut new_app = app.clone();
                 new_app.all_hwnds = Some(vec![(app.hwnd.unwrap_or(0), win_title)]);
-                grouped.insert(key, new_app);
+                if !separate_profiles {
+                    new_app.profile_icon = None;
+                    new_app.profile_name = None;
+                    new_app.profile_id = None;
+                }
+                grouped.insert(key.clone(), new_app);
+                group_order.push(key);
             }
         }
 
@@ -837,7 +884,10 @@ pub async fn get_active_windows() -> Vec<AppInfo> {
             None
         };
 
-        let mut result_apps: Vec<AppInfo> = grouped.into_values().collect();
+        let mut result_apps: Vec<AppInfo> = group_order
+            .into_iter()
+            .filter_map(|k| grouped.remove(&k))
+            .collect();
 
         for app in &mut result_apps {
             if let Some(ref mut hwnds) = app.all_hwnds {
@@ -2096,6 +2146,7 @@ pub async fn load_pinned_apps(app: AppHandle) -> Vec<AppInfo> {
             hwnd: None,
             executable: Some("explorer.exe".into()),
             all_hwnds: None,
+            ..Default::default()
         },
         AppInfo {
             name: "Microsoft Edge".into(),
@@ -2105,6 +2156,7 @@ pub async fn load_pinned_apps(app: AppHandle) -> Vec<AppInfo> {
             hwnd: None,
             executable: Some("msedge.exe".into()),
             all_hwnds: None,
+            ..Default::default()
         },
         AppInfo {
             name: "Notepad".into(),
@@ -2114,6 +2166,7 @@ pub async fn load_pinned_apps(app: AppHandle) -> Vec<AppInfo> {
             hwnd: None,
             executable: Some("notepad.exe".into()),
             all_hwnds: None,
+            ..Default::default()
         },
         AppInfo {
             name: "Settings".into(),
@@ -2123,6 +2176,7 @@ pub async fn load_pinned_apps(app: AppHandle) -> Vec<AppInfo> {
             hwnd: None,
             executable: None,
             all_hwnds: None,
+            ..Default::default()
         },
     ]
 }
@@ -4632,6 +4686,7 @@ mod pwa_icon_tests {
             hwnd: None,
             executable: Some("brave.exe".into()),
             all_hwnds: None,
+            ..Default::default()
         };
         assert!(is_pwa_shortcut_for(&app, "youtube", "brave.exe"));
         assert!(is_pwa_shortcut_for(&app, "YouTube", "BRAVE.EXE"));
@@ -4672,6 +4727,7 @@ mod pwa_icon_tests {
                 hwnd: None,
                 executable: Some("brave.exe".into()),
                 all_hwnds: None,
+                ..Default::default()
             },
             AppInfo {
                 name: "Netflix".into(),
@@ -4681,6 +4737,7 @@ mod pwa_icon_tests {
                 hwnd: None,
                 executable: Some("msedge.exe".into()),
                 all_hwnds: None,
+                ..Default::default()
             },
         ]));
         assert_eq!(
@@ -5018,10 +5075,16 @@ pub async fn set_power_preset(guid: String) -> Result<(), String> {
     .map_err(|e| e.to_string())?
 }
 
-static LAST_NON_BLOOM_APP: std::sync::Mutex<Option<String>> = std::sync::Mutex::new(None);
+static LAST_NON_BLOOM_INFO: std::sync::Mutex<Option<ForegroundWindowInfo>> = std::sync::Mutex::new(None);
+
+#[derive(serde::Serialize, serde::Deserialize, Clone, Debug)]
+pub struct ForegroundWindowInfo {
+    pub name: String,
+    pub hwnd: isize,
+}
 
 #[tauri::command]
-pub async fn get_foreground_app_name() -> Result<String, String> {
+pub async fn get_foreground_window_info() -> Result<ForegroundWindowInfo, String> {
     tauri::async_runtime::spawn_blocking(|| unsafe {
         use windows::Win32::UI::WindowsAndMessaging::{
             GetAncestor, GetClassNameA, GetForegroundWindow, GetWindowTextW,
@@ -5035,12 +5098,15 @@ pub async fn get_foreground_app_name() -> Result<String, String> {
 
         let hwnd = GetForegroundWindow();
         if hwnd.0.is_null() {
-            if let Ok(guard) = LAST_NON_BLOOM_APP.lock() {
+            if let Ok(guard) = LAST_NON_BLOOM_INFO.lock() {
                 if let Some(ref last) = *guard {
                     return Ok(last.clone());
                 }
             }
-            return Ok("Desktop".into());
+            return Ok(ForegroundWindowInfo {
+                name: "Desktop".into(),
+                hwnd: 0,
+            });
         }
 
         let mut pid = 0u32;
@@ -5048,12 +5114,15 @@ pub async fn get_foreground_app_name() -> Result<String, String> {
         if pid == std::process::id() {
             // User is interacting with Bloom (dock, popovers, settings).
             // Retain the active app so focus indicators do not clear.
-            if let Ok(guard) = LAST_NON_BLOOM_APP.lock() {
+            if let Ok(guard) = LAST_NON_BLOOM_INFO.lock() {
                 if let Some(ref last) = *guard {
                     return Ok(last.clone());
                 }
             }
-            return Ok("Desktop".into());
+            return Ok(ForegroundWindowInfo {
+                name: "Desktop".into(),
+                hwnd: 0,
+            });
         }
 
         let root_hwnd = GetAncestor(hwnd, GA_ROOTOWNER);
@@ -5065,10 +5134,14 @@ pub async fn get_foreground_app_name() -> Result<String, String> {
 
         // Check if desktop shell
         if class_str == "Progman" || class_str == "WorkerW" || class_str == "Shell_TrayWnd" {
-            if let Ok(mut guard) = LAST_NON_BLOOM_APP.lock() {
-                *guard = Some("Desktop".into());
+            let info = ForegroundWindowInfo {
+                name: "Desktop".into(),
+                hwnd: target_hwnd.0 as isize,
+            };
+            if let Ok(mut guard) = LAST_NON_BLOOM_INFO.lock() {
+                *guard = Some(info.clone());
             }
-            return Ok("Desktop".into());
+            return Ok(info);
         }
 
         let mut text = [0u16; 512];
@@ -5160,14 +5233,24 @@ pub async fn get_foreground_app_name() -> Result<String, String> {
             }
         }
 
-        if let Ok(mut guard) = LAST_NON_BLOOM_APP.lock() {
-            *guard = Some(app_name.clone());
+        let info = ForegroundWindowInfo {
+            name: app_name,
+            hwnd: target_hwnd.0 as isize,
+        };
+
+        if let Ok(mut guard) = LAST_NON_BLOOM_INFO.lock() {
+            *guard = Some(info.clone());
         }
 
-        Ok(app_name)
+        Ok(info)
     })
     .await
     .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+pub async fn get_foreground_app_name() -> Result<String, String> {
+    get_foreground_window_info().await.map(|info| info.name)
 }
 
 #[tauri::command]
@@ -5471,14 +5554,14 @@ fn get_window_app_props(hwnd: HWND) -> (Option<String>, Option<String>, Option<S
     }
 }
 
-fn get_browser_profile_info(
+pub(crate) fn get_browser_profile_info(
     hwnd: HWND,
     lowercase_path: &str,
     window_aumid: Option<&str>,
-) -> (Option<String>, Option<String>) {
+) -> (Option<String>, Option<String>, Option<String>) {
     let local = match std::env::var("LOCALAPPDATA") {
         Ok(v) => v,
-        Err(_) => return (None, None),
+        Err(_) => return (None, None, None),
     };
 
     let (user_data_path, brand_prefix, default_pic_name, default_ico_name) =
@@ -5504,12 +5587,12 @@ fn get_browser_profile_info(
                 "Brave Profile.ico",
             )
         } else {
-            return (None, None);
+            return (None, None, None);
         };
 
     let user_data_dir = std::path::Path::new(&user_data_path);
     if !user_data_dir.is_dir() {
-        return (None, None);
+        return (None, None, None);
     }
 
     let (relaunch_cmd, relaunch_icon, relaunch_display_name, store_aumid) = get_window_app_props(hwnd);
@@ -5526,7 +5609,7 @@ fn get_browser_profile_info(
 
     let profile_folder = user_data_dir.join(target_dir);
     if !profile_folder.is_dir() {
-        return (None, None);
+        return (None, None, None);
     }
 
     let (mut display_name, gaia_pic_name) = get_profile_metadata_from_local_state(user_data_dir, target_dir);
@@ -5559,7 +5642,7 @@ fn get_browser_profile_info(
         get_cached_browser_profile_icon(&p_str)
     });
 
-    (icon_base64, display_name)
+    (icon_base64, display_name, Some(target_dir.to_string()))
 }
 
 struct RawAltTabWindow {
@@ -5712,10 +5795,10 @@ unsafe extern "system" fn enum_alttab_windows_proc(hwnd: HWND, lparam: LPARAM) -
                 path
             };
 
-            let (profile_icon, profile_name) = if is_browser_host && !is_browser_pwa {
+            let (profile_icon, profile_name, _) = if is_browser_host && !is_browser_pwa {
                 get_browser_profile_info(hwnd, &lowercase_path, window_aumid.as_deref())
             } else {
-                (None, None)
+                (None, None, None)
             };
 
             if !is_uwp_core_window {

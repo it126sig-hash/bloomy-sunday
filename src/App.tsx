@@ -91,8 +91,16 @@ function App() {
 		[notchRememberTab]
 	);
 	const [isHovered, setIsHovered] = useState(false);
-	// Expanded into a panel by a click. Hover alone only peeks.
-	const [isOpen, setIsOpen] = useState(false);
+	const [isPinned, setIsPinned] = useState(false);
+	const [isContentActive, setIsContentActive] = useState(false);
+	const isPinnedRef = useRef(isPinned);
+	isPinnedRef.current = isPinned;
+	const isContentActiveRef = useRef(isContentActive);
+	isContentActiveRef.current = isContentActive;
+	const isOpen = isPinned || isContentActive;
+	const caelestiaTabRef = useRef(caelestiaTab);
+	caelestiaTabRef.current = caelestiaTab;
+	const selectedShelfIdsRef = useRef<Set<string>>(new Set());
 	const [isReady, setIsReady] = useState(false);
 	const [scale, setScale] = useState(() =>
 		parseFloat(localStorage.getItem("bloom-scale") || "1.0")
@@ -534,11 +542,11 @@ function App() {
 	useEffect(() => {
 		const updateRect = () => {
 			if (windowLabel === "main") {
-				const isExpandedOrOpen = isOpen;
-				invoke("set_notch_open", { open: isExpandedOrOpen }).catch(() => {});
-				if (isExpandedOrOpen) {
-					const panelWidth = 720;
-					const panelHeight = 420;
+				const isExpanded = isOpen || (isNotchHovered && notchHoverExpand);
+				invoke("set_notch_open", { open: isOpen }).catch(() => {});
+				if (isExpanded) {
+					const panelWidth = 460;
+					const panelHeight = 230;
 					const x = Math.round(((window.innerWidth || 1920) - panelWidth) / 2);
 					invoke("update_notch_rect", {
 						rect: {
@@ -546,18 +554,6 @@ function App() {
 							y: 0,
 							width: panelWidth,
 							height: panelHeight
-						}
-					}).catch(() => {});
-				} else if (isNotchHovered && notchHoverExpand) {
-					const hoverWidth = 440;
-					const hoverHeight = 185;
-					const x = Math.round(((window.innerWidth || 1920) - hoverWidth) / 2);
-					invoke("update_notch_rect", {
-						rect: {
-							x: Math.max(0, x),
-							y: 0,
-							width: hoverWidth,
-							height: hoverHeight
 						}
 					}).catch(() => {});
 				} else {
@@ -788,22 +784,64 @@ function App() {
 			setIsEdgeHovered(event.payload);
 		});
 
-		const unlistenNotchPointerLeft = listen("notch-pointer-left", () => {
+		const handleOutsideClickOrBlur = () => {
+			if (shelfSelfDragRef.current) return;
 			setIsHovered(false);
 			setIsNotchHovered(false);
+			if (!isPinnedRef.current) {
+				setIsContentActive(false);
+				invoke("set_notch_open", { open: false }).catch(() => {});
+			}
+		};
+
+		const unlistenNotchPointerLeft = listen("notch-pointer-left", () => {
+			setIsHovered(false);
+			if (!isPinnedRef.current && !isContentActiveRef.current) {
+				setIsNotchHovered(false);
+			}
 		});
 
 		const unlistenNotchClose = listen("notch-close", () => {
-			setIsOpen(false);
-			setIsHovered(false);
-			setIsNotchHovered(false);
+			handleOutsideClickOrBlur();
 		});
 
 		const unlistenNotchTriggerClick = listen("notch-trigger-click", () => {
-			setIsOpen(true);
+			setIsContentActive(true);
+			getCurrentWebviewWindow().setFocus().catch(() => {});
 		});
 
+		const handleGlobalKeyDown = (e: KeyboardEvent) => {
+			if (e.key === "Escape") {
+				if (selectedShelfIdsRef.current.size > 0) {
+					setSelectedShelfIds(new Set());
+					return;
+				}
+				setIsPinned(false);
+				setIsContentActive(false);
+				invoke("set_notch_open", { open: false }).catch(() => {});
+				return;
+			}
+			if (caelestiaTabRef.current === 4) {
+				if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "a") {
+					e.preventDefault();
+					setSelectedShelfIds(new Set(shelfItemsRef.current.map((i) => i.id)));
+					return;
+				}
+				if ((e.key === "Delete" || e.key === "Backspace") && selectedShelfIdsRef.current.size > 0) {
+					e.preventDefault();
+					setShelfItems((prev) => prev.filter((i) => !selectedShelfIdsRef.current.has(i.id)));
+					setSelectedShelfIds(new Set());
+					return;
+				}
+			}
+		};
+		window.addEventListener("keydown", handleGlobalKeyDown, true);
+
+		window.addEventListener("blur", handleOutsideClickOrBlur);
+
 		return () => {
+			window.removeEventListener("keydown", handleGlobalKeyDown, true);
+			window.removeEventListener("blur", handleOutsideClickOrBlur);
 			unlistenVisibility.then((f) => f());
 			unlistenNotchOverlap.then((f) => f());
 			unlistenNotchEdgeHover.then((f) => f());
@@ -961,6 +999,7 @@ function App() {
 
 	// Multi-select for shelf items
 	const [selectedShelfIds, setSelectedShelfIds] = useState<Set<string>>(new Set());
+	selectedShelfIdsRef.current = selectedShelfIds;
 	const lastSelectedShelfIdRef = useRef<string | null>(null);
 
 	const toggleSelectShelfItem = (id: string) => {
@@ -1241,8 +1280,8 @@ function App() {
 			if (shelfSelfDragRef.current) return;
 			console.info("[shelf] drag-enter:", event.payload.paths ?? event.payload.text);
 			setIsDragHovering(true);
-			setIsOpen(true);
-			handleCaelestiaTabChange(2);
+			setIsContentActive(true);
+			handleCaelestiaTabChange(4);
 		};
 		const leave = () => {
 			setIsDragHovering(false);
@@ -1256,8 +1295,8 @@ function App() {
 			if (paths.length === 0 && !text) return;
 			if (paths.length > 0) addShelfItems(paths);
 			if (text) addShelfText(text);
-			setIsOpen(true);
-			handleCaelestiaTabChange(2);
+			setIsContentActive(true);
+			handleCaelestiaTabChange(4);
 		};
 
 		Promise.all([
@@ -1660,41 +1699,51 @@ function App() {
 		[sendBrightness]
 	);
 
-	// Close notch when clicking outside the notch area
-	useEffect(() => {
-		if (!isOpen) return;
-		const handlePointerDown = (e: PointerEvent | MouseEvent) => {
-			const target = e.target as Element | null;
-			if (
-				target?.closest?.(".caelestia-notch-wrapper") ||
-				target?.closest?.(".caelestia-top-panel") ||
-				target?.closest?.(".caelestia-top-handle")
-			) {
-				return;
-			}
-			setIsOpen(false);
-		};
-		window.addEventListener("pointerdown", handlePointerDown);
-		return () => {
-			window.removeEventListener("pointerdown", handlePointerDown);
-		};
-	}, [isOpen]);
 
 	return (
 		<div className="screen" style={{ overflow: "hidden", zoom: scale }}>
 			<CaelestiaTopPanel
 				position={notchPosition}
 				isOpen={isOpen}
+				isPinned={isPinned}
 				onToggle={() =>
-					setIsOpen((prev) => {
+					setIsPinned((prev) => {
 						const next = !prev;
-						if (next && !notchRememberTab) {
-							setCaelestiaTab(notchDefaultTab);
+						if (next) {
+							getCurrentWebviewWindow().setFocus().catch(() => {});
+							if (!notchRememberTab && !isContentActive) {
+								setCaelestiaTab(notchDefaultTab);
+							}
 						}
 						return next;
 					})
 				}
-				onClose={() => setIsOpen(false)}
+				onTogglePin={() =>
+					setIsPinned((prev) => {
+						const next = !prev;
+						if (next) {
+							getCurrentWebviewWindow().setFocus().catch(() => {});
+							if (!notchRememberTab && !isContentActive) {
+								setCaelestiaTab(notchDefaultTab);
+							}
+						}
+						return next;
+					})
+				}
+				onContentInteract={() => {
+					if (!isPinned && !isContentActive) {
+						if (!notchRememberTab) {
+							setCaelestiaTab(notchDefaultTab);
+						}
+					}
+					setIsContentActive(true);
+					getCurrentWebviewWindow().setFocus().catch(() => {});
+				}}
+				onClose={() => {
+					setIsPinned(false);
+					setIsContentActive(false);
+					invoke("set_notch_open", { open: false }).catch(() => {});
+				}}
 				activeTab={caelestiaTab}
 				onTabChange={handleCaelestiaTabChange}
 				time={time}
@@ -1714,6 +1763,9 @@ function App() {
 				cpuUsage={cpuUsage}
 				ramUsage={ramUsage}
 				batteryLevel={batteryLevel}
+				isCharging={isCharging}
+				hasBattery={hasBattery}
+				lowBatteryThreshold={lowBatteryThreshold}
 				onHoverChange={setIsNotchHovered}
 				shelfItems={shelfItems}
 				shelfThumbs={shelfThumbs}
