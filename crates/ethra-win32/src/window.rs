@@ -1,0 +1,189 @@
+use ethra_core::types::ScreenRect;
+use raw_window_handle::{HasWindowHandle, RawWindowHandle};
+use windows::core::BOOL;
+use windows::Win32::Foundation::{HWND, LPARAM, RECT};
+use windows::Win32::Graphics::Gdi::{
+    EnumDisplayMonitors, GetMonitorInfoW, MonitorFromPoint, HDC, HMONITOR, MONITORINFOEXW,
+    MONITOR_DEFAULTTOPRIMARY,
+};
+use windows::Win32::UI::WindowsAndMessaging::{
+    GetWindowLongPtrW, SetWindowLongPtrW, SetWindowPos, GWL_EXSTYLE, HWND_TOPMOST, SWP_FRAMECHANGED,
+    SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW,
+    WS_EX_TOPMOST, WS_EX_TRANSPARENT,
+};
+
+/// Extract a Win32 `HWND` from any `HasWindowHandle` provider (such as `slint::Window`).
+pub fn hwnd_from_handle<W: HasWindowHandle>(window: &W) -> Option<HWND> {
+    let handle = window.window_handle().ok()?;
+    match handle.as_raw() {
+        RawWindowHandle::Win32(win32) => {
+            let ptr = win32.hwnd.get() as *mut core::ffi::c_void;
+            if ptr.is_null() {
+                None
+            } else {
+                Some(HWND(ptr))
+            }
+        }
+        _ => None,
+    }
+}
+
+/// Apply non-taskbar, non-activating, always-on-top extended styles to an overlay `HWND`.
+pub fn apply_overlay_styles(hwnd: HWND) {
+    if hwnd.0.is_null() {
+        return;
+    }
+    unsafe {
+        let ex_style = GetWindowLongPtrW(hwnd, GWL_EXSTYLE);
+        let new_style = ex_style
+            | (WS_EX_TOOLWINDOW.0 as isize)
+            | (WS_EX_NOACTIVATE.0 as isize)
+            | (WS_EX_TOPMOST.0 as isize);
+        if new_style != ex_style {
+            SetWindowLongPtrW(hwnd, GWL_EXSTYLE, new_style);
+        }
+        let _ = SetWindowPos(
+            hwnd,
+            Some(HWND_TOPMOST),
+            0,
+            0,
+            0,
+            0,
+            SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_FRAMECHANGED,
+        );
+    }
+}
+
+/// Toggle `WS_EX_TRANSPARENT` so empty overlay areas pass mouse events through to desktop/apps.
+pub fn set_click_through(hwnd: HWND, click_through: bool) {
+    if hwnd.0.is_null() {
+        return;
+    }
+    unsafe {
+        let ex_style = GetWindowLongPtrW(hwnd, GWL_EXSTYLE);
+        let transparent_bit = WS_EX_TRANSPARENT.0 as isize;
+        let new_style = if click_through {
+            ex_style | transparent_bit
+        } else {
+            ex_style & !transparent_bit
+        };
+        if new_style != ex_style {
+            SetWindowLongPtrW(hwnd, GWL_EXSTYLE, new_style);
+        }
+    }
+}
+
+/// Returns the physical pixel bounds of the target monitor (or primary monitor if `None` / not found).
+pub fn get_monitor_rect(target_name: Option<&str>) -> ScreenRect {
+    struct SearchCtx<'a> {
+        target: Option<&'a str>,
+        found: Option<ScreenRect>,
+    }
+
+    unsafe extern "system" fn enum_proc(
+        hmonitor: HMONITOR,
+        _hdc: HDC,
+        _rect: *mut RECT,
+        lparam: LPARAM,
+    ) -> BOOL {
+        let ctx = &mut *(lparam.0 as *mut SearchCtx<'_>);
+        let mut info = MONITORINFOEXW::default();
+        info.monitorInfo.cbSize = std::mem::size_of::<MONITORINFOEXW>() as u32;
+        if GetMonitorInfoW(hmonitor, &mut info as *mut _ as *mut _).as_bool() {
+            let name_len = info
+                .szDevice
+                .iter()
+                .position(|&c| c == 0)
+                .unwrap_or(info.szDevice.len());
+            let name = String::from_utf16_lossy(&info.szDevice[..name_len]);
+            let rc = info.monitorInfo.rcMonitor;
+            let rect = ScreenRect {
+                x: rc.left,
+                y: rc.top,
+                width: rc.right - rc.left,
+                height: rc.bottom - rc.top,
+            };
+            if let Some(target) = ctx.target {
+                if name.eq_ignore_ascii_case(target) {
+                    ctx.found = Some(rect);
+                    return BOOL(0);
+                }
+            } else if (info.monitorInfo.dwFlags & 1) != 0 {
+                // MONITORINFOF_PRIMARY == 1
+                ctx.found = Some(rect);
+                return BOOL(0);
+            }
+        }
+        BOOL(1)
+    }
+
+    let wanted = target_name.filter(|s| !s.is_empty() && !s.eq_ignore_ascii_case("primary"));
+    let mut ctx = SearchCtx {
+        target: wanted,
+        found: None,
+    };
+    unsafe {
+        let _ = EnumDisplayMonitors(
+            None,
+            None,
+            Some(enum_proc),
+            LPARAM(&mut ctx as *mut _ as isize),
+        );
+        if let Some(rect) = ctx.found {
+            return rect;
+        }
+        // Fallback: primary monitor via MonitorFromPoint(0, 0)
+        let hmon = MonitorFromPoint(
+            windows::Win32::Foundation::POINT { x: 0, y: 0 },
+            MONITOR_DEFAULTTOPRIMARY,
+        );
+        let mut info = MONITORINFOEXW::default();
+        info.monitorInfo.cbSize = std::mem::size_of::<MONITORINFOEXW>() as u32;
+        if GetMonitorInfoW(hmon, &mut info as *mut _ as *mut _).as_bool() {
+            let rc = info.monitorInfo.rcMonitor;
+            return ScreenRect {
+                x: rc.left,
+                y: rc.top,
+                width: rc.right - rc.left,
+                height: rc.bottom - rc.top,
+            };
+        }
+    }
+    ScreenRect {
+        x: 0,
+        y: 0,
+        width: 1920,
+        height: 1080,
+    }
+}
+
+/// Position and resize the overlay `HWND` to cover the target monitor.
+pub fn position_overlay_on_monitor(hwnd: HWND, target_name: Option<&str>) -> ScreenRect {
+    let rect = get_monitor_rect(target_name);
+    if !hwnd.0.is_null() {
+        unsafe {
+            let _ = SetWindowPos(
+                hwnd,
+                Some(HWND_TOPMOST),
+                rect.x,
+                rect.y,
+                rect.width,
+                rect.height,
+                SWP_NOACTIVATE | SWP_NOZORDER,
+            );
+        }
+    }
+    rect
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn primary_monitor_has_positive_dimensions() {
+        let rect = get_monitor_rect(Some("primary"));
+        assert!(rect.width > 0);
+        assert!(rect.height > 0);
+    }
+}

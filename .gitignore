@@ -43,3 +43,6 @@ skills-lock.json
 
 # Development certificate
 devcert.pfx
+
+# Rust / Cargo workspace
+/target/

@@ -1,0 +1,28 @@
+export component OverlayWindow inherits Window {
+    title: "ETHRA Overlay";
+    no-frame: true;
+    background: transparent;
+    always-on-top: true;
+
+    in property <bool> poc-visible: true;
+
+    if poc-visible: Rectangle {
+        width: 240px;
+        height: 48px;
+        x: parent.width - self.width - 24px;
+        y: 24px;
+        border-radius: 14px;
+        background: #141418cc;
+        border-width: 1px;
+        border-color: #ffffff26;
+
+        Text {
+            text: "ETHRA Overlay PoC";
+            color: #f4f4f6;
+            font-size: 13px;
+            font-weight: 600;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+        }
+    }
+}
