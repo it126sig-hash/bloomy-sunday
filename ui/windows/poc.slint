@@ -1,0 +1,80 @@
+export component EthraPocControlWindow inherits Window {
+    title: "ETHRA Slint PoC Controls";
+    preferred-width: 360px;
+    preferred-height: 180px;
+    background: #111827FF;
+
+    in-out property <bool> click-through: true;
+    callback toggle-click-through();
+
+    VerticalLayout {
+        padding: 20px;
+        spacing: 12px;
+
+        Text {
+            text: "Two-window transparency PoC";
+            font-size: 18px;
+            color: #F8FAFC;
+        }
+
+        Text {
+            text: "Overlay click-through: " + (root.click-through ? "on" : "off");
+            color: #D5DEEA;
+        }
+
+        Rectangle {
+            height: 40px;
+            border-radius: 8px;
+            background: #344155FF;
+            border-width: 1px;
+            border-color: #8292A8FF;
+
+            Text {
+                text: root.click-through ? "Make overlay interactive" : "Enable click-through";
+                color: #FFFFFF;
+                horizontal-alignment: center;
+                vertical-alignment: center;
+            }
+
+            TouchArea {
+                clicked => {
+                root.click-through = !root.click-through;
+                root.toggle-click-through();
+                }
+            }
+        }
+    }
+}
+
+export component EthraPocOverlayWindow inherits Window {
+    title: "ETHRA Transparent PoC";
+    no-frame: true;
+    background: transparent;
+    always-on-top: true;
+    preferred-width: 300px;
+    preferred-height: 140px;
+
+    in property <bool> click-through: true;
+
+    Rectangle {
+        x: 12px;
+        y: 12px;
+        width: parent.width - 24px;
+        height: parent.height - 24px;
+        border-radius: 18px;
+        background: #172435E8;
+        border-width: 1px;
+        border-color: #DDE8F5B8;
+    }
+
+    Text {
+        x: 20px;
+        y: 28px;
+        width: parent.width - 40px;
+        text: root.click-through ? "Transparent overlay · click-through" : "Transparent overlay · interactive";
+        color: #FFFFFF;
+        font-size: 16px;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+}

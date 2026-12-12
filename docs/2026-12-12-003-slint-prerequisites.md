@@ -19,8 +19,9 @@
 | Fase | Lingkup | Agen | Status | Checkpoint Commit | Catatan |
 |---|---|---|---|---|---|
 | **A1** | Selaraskan inventaris dan roadmap dengan crate/host aktual | Orchestrator | `DONE` | `1c543f7` | Dokumen memperbarui target crate dari `bloom-*` menjadi `ethra-*` dan mencatat state migrasi aktual. |
-| **A2** | Scaffold `ethra-app` dan integrasi workspace | `bloom-rust` | `DONE` | `pending` | Host Slint mandiri berjalan sebagai anggota workspace; Tauri dan sidecar tetap tidak berubah. |
-| **B** | PoC dua window, renderer, Mica, tray, RGBA | `bloom-rust` | `TODO` | `-` | Manual gate Windows 11 diperlukan. |
+| **A2** | Scaffold `ethra-app` dan integrasi workspace | `bloom-rust` | `DONE` | `a8c5955` | Host Slint mandiri berjalan sebagai anggota workspace; Tauri dan sidecar tetap tidak berubah. |
+| **B1** | PoC dua window, transparency, click-through, renderer | `bloom-rust` | `DONE` | `pending` | Dua window terpisah; overlay transparan; mode interactive/click-through diverifikasi di desktop Windows. |
+| **B2–B3** | Mica, tray, RGBA dan hasil keputusan renderer | `bloom-rust` | `TODO` | `-` | Manual gate Windows 11 diperlukan. |
 | **C** | EventBus, WindowController, settings compatibility | `bloom-rust` | `TODO` | `-` | Pertahankan seluruh key dan string settings. |
 | **D** | Port domain backend core/Win32 | `bloom-rust` | `TODO` | `-` | Dipecah per domain, tiap subfase maksimal 4 file. |
 | **E** | Design system Slint untuk Settings | `bloom-frontend` | `TODO` | `-` | Theme dan komponen dasar. |
@@ -38,7 +39,12 @@
 ### 2026-12-12 — Fase A2 — Scaffold host Slint (`bloom-rust`)
 - **File:** `Cargo.toml`, `Cargo.lock`, `crates/ethra-app/Cargo.toml`, `crates/ethra-app/src/main.rs`.
 - **Temuan/Debug:** `ethra-app` membuka window Slint mandiri; tidak mengambil alih taskbar/AppBar dan tidak mengubah lifecycle sidecar Tauri.
-- **Verifikasi:** `cargo check --workspace` PASS, `git diff --check` bersih. **Commit:** tercatat setelah checkpoint.
+- **Verifikasi:** `cargo check --workspace` PASS, `git diff --check` bersih. **Commit:** `a8c5955`.
+
+### 2026-12-12 — Fase B1 — PoC window transparency (`bloom-rust`)
+- **File:** `crates/ethra-app/Cargo.toml`, `crates/ethra-app/build.rs`, `crates/ethra-app/src/main.rs`, `ui/windows/poc.slint`.
+- **Temuan/Debug:** Renderer Winit/software dipilih eksplisit; HWND overlay diatur setelah window tercipta; posisi awal pre-show sebelumnya diabaikan. CUA menunjukkan kedua surface dan alpha, serta klik diteruskan ke tombol di bawah hanya saat click-through aktif.
+- **Verifikasi:** `cargo check --workspace`, `cargo clippy --workspace --all-targets`, `git diff --check` PASS; inspeksi manual Windows PASS untuk transparency dan dua mode hit-test. **Commit:** tercatat setelah checkpoint.
 
 ## 4. Ringkasan File Final
 
