@@ -4,6 +4,7 @@ members = [
     "crates/ethra-core",
     "crates/ethra-win32",
     "crates/ethra-overlay",
+    "crates/ethra-app",
 ]
 exclude = ["src-tauri"]
 

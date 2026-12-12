@@ -18,8 +18,8 @@
 
 | Fase | Lingkup | Agen | Status | Checkpoint Commit | Catatan |
 |---|---|---|---|---|---|
-| **A1** | Selaraskan inventaris dan roadmap dengan crate/host aktual | Orchestrator | `DONE` | `pending` | Dokumen memperbarui target crate dari `bloom-*` menjadi `ethra-*` dan mencatat state migrasi aktual. |
-| **A2** | Scaffold `ethra-app` dan integrasi workspace | `bloom-rust` | `TODO` | `-` | Host Slint baru berjalan berdampingan dengan Tauri. |
+| **A1** | Selaraskan inventaris dan roadmap dengan crate/host aktual | Orchestrator | `DONE` | `1c543f7` | Dokumen memperbarui target crate dari `bloom-*` menjadi `ethra-*` dan mencatat state migrasi aktual. |
+| **A2** | Scaffold `ethra-app` dan integrasi workspace | `bloom-rust` | `DONE` | `pending` | Host Slint mandiri berjalan sebagai anggota workspace; Tauri dan sidecar tetap tidak berubah. |
 | **B** | PoC dua window, renderer, Mica, tray, RGBA | `bloom-rust` | `TODO` | `-` | Manual gate Windows 11 diperlukan. |
 | **C** | EventBus, WindowController, settings compatibility | `bloom-rust` | `TODO` | `-` | Pertahankan seluruh key dan string settings. |
 | **D** | Port domain backend core/Win32 | `bloom-rust` | `TODO` | `-` | Dipecah per domain, tiap subfase maksimal 4 file. |
@@ -33,7 +33,12 @@
 ### 2026-12-12 — Fase A1 — Sinkronisasi arsitektur aktual (`Orchestrator`)
 - **File:** `docs/slint-migration-plan.md`, `docs/code-inventory.md`, `implementation_plan-003-prerequisites.md`.
 - **Temuan/Debug:** Repo menjalankan workspace `ethra-core`, `ethra-win32`, `ethra-overlay`; belum memiliki `ethra-app`. `src-tauri` masih meng-host proses `ethra-overlay`. Key settings lama tetap berprefix `bloom-*`.
-- **Verifikasi:** Review dokumen dan struktur Cargo; `cargo check --workspace` PASS, `git diff --check` bersih. **Commit:** tercatat setelah checkpoint.
+- **Verifikasi:** Review dokumen dan struktur Cargo; `cargo check --workspace` PASS, `git diff --check` bersih. **Commit:** `1c543f7`.
+
+### 2026-12-12 — Fase A2 — Scaffold host Slint (`bloom-rust`)
+- **File:** `Cargo.toml`, `Cargo.lock`, `crates/ethra-app/Cargo.toml`, `crates/ethra-app/src/main.rs`.
+- **Temuan/Debug:** `ethra-app` membuka window Slint mandiri; tidak mengambil alih taskbar/AppBar dan tidak mengubah lifecycle sidecar Tauri.
+- **Verifikasi:** `cargo check --workspace` PASS, `git diff --check` bersih. **Commit:** tercatat setelah checkpoint.
 
 ## 4. Ringkasan File Final
 

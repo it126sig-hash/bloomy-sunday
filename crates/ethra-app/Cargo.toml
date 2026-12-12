@@ -1,0 +1,10 @@
+[package]
+name = "ethra-app"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+ethra-core = { path = "../ethra-core" }
+ethra-win32 = { path = "../ethra-win32" }
+slint = { workspace = true, features = ["unstable-winit-030"] }
