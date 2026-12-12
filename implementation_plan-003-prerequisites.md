@@ -15,7 +15,7 @@ Summary: Rencana menyelesaikan fondasi Slint Fase 0–3 yang menjadi prasyarat s
 - **Rujukan:** [`docs/slint-migration-plan.md`](docs/slint-migration-plan.md), Fase 0–3
 - **Inventaris:** [`docs/code-inventory.md`](docs/code-inventory.md)
 - **Work doc setelah persetujuan:** `docs/2026-12-12-003-slint-prerequisites.md`
-- **Status:** Menunggu review/persetujuan plan
+- **Status:** Disetujui; implementasi berjalan
 
 ## 2. Tujuan & Masalah
 
@@ -74,7 +74,7 @@ Semua fase baru dimulai setelah plan disetujui. Tiap subfase menyentuh maksimum 
 | Fase | Lingkup / subset file (maks. 4 per subfase) | Agen | Exit criteria → verifikasi | Checkpoint |
 |---|---|---|---|---|
 | **A — Arsitektur & kontrak migrasi** | (A1) dokumentasikan crate/host/cutover aktual di `docs/slint-migration-plan.md` + `docs/code-inventory.md`; (A2) scaffold `ethra-app` dan update workspace/manifests bila arsitektur disetujui | `bloom-explorer`, `bloom-rust`, `bloom-docs` sesuai subfase | Host/caller sidecar jelas, workspace graph konsisten, app legacy tetap dapat dijalankan; `cargo check --workspace` | `docs/refactor: [Fase A] selaraskan host Slint` |
-| **B — PoC Slint Windows** | (B1) dua window, transparent/frameless/topmost, click-through dan renderer; (B2) Mica window, tray/muda dan window move; (B3) RGBA/SharedPixelBuffer dan hasil keputusan renderer/backdrop — tiap subfase 1–4 file | `bloom-rust` | Build/check/clippy; manual Windows 11: alpha tidak hitam/flicker, click-through on/off, tidak muncul di Alt-Tab/taskbar, tray dan Mica berfungsi; hasil dicatat | `feat(slint): [Fase B] validasi PoC Windows` |
+| **B — PoC Slint Windows** | (B1) dua window, transparent/frameless/topmost, click-through dan renderer; (B2a1) Mica pada host; (B2a2) native move area untuk window frameless; (B2b) tray/muda dan event loop; (B3) RGBA/SharedPixelBuffer dan keputusan renderer/backdrop — tiap subfase 1–4 file | `bloom-rust` | Build/check/clippy; manual Windows 11: alpha tidak hitam/flicker, click-through on/off, tidak muncul di Alt-Tab/taskbar, tray dan Mica berfungsi; hasil dicatat | `feat(slint): [Fase B] validasi PoC Windows` |
 | **C — Kontrak core & settings** | (C1) event enum/EventBus + sink; (C2) `WindowController`/model window; (C3) settings store kompatibel + pemetaan seluruh key; perubahan maksimal 4 file per subfase | `bloom-rust` | Unit tests event/settings, parsing dan round-trip settings, tidak kehilangan key unknown; `cargo test --workspace` dan `cargo check --workspace` | `refactor(core): [Fase C] bentuk kontrak runtime` |
 | **D — Port domain backend** | Pecah D1 types/state/diagnostics/updater; D2 path/settings/weather/announcement/holiday; D3 window/hook/AppBar/taskbar cleanup; D4 audio/brightness/SMTC/FFT/icon/thumbnail; D5 notifications/Shelf/OLE/tray; D6 Wi-Fi/Bluetooth/dock extras. Tiap subfase 1–4 file, urutan dapat disesuaikan dependency | `bloom-rust` | `cargo check`, `cargo clippy --workspace --all-targets`, `cargo test --workspace`; zero `tauri::` di crate pure core/Win32; taskbar/AppBar lifecycle lulus review | `refactor(win32): [Fase Dn] port domain <nama>` |
 | **E — Theme & komponen Settings** | (E1) token/theme; (E2) switch/slider/select/button/row/card/sidebar; komponen dan theme dipecah 1–4 file per subfase | `bloom-frontend` | Semua file Slint ter-compile; contoh komponen interaktif dan tema light/dark/scale tersambung ke model | `feat(settings): [Fase E] siapkan design system` |

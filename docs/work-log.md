@@ -11,6 +11,7 @@
 | Urutan | Tanggal | Modul / Area | Mode / Tier | Judul Pekerjaan | Status | Work Doc / Referensi | Commit |
 |---|---|---|---|---|---|---|---|
 | `#001` | `2026-12-12` | `docs` / `orchestrator` | `CHORE` / `LITE` | Inventaris kode migrasi Slint, autorun `/bloom-orchestrator`, aturan wajib baca inventaris, log pekerjaan & tanggal+urutan plan | `COMPLETED` | [code-inventory.md](./code-inventory.md) | `docs(orchestrator)` |
+| `#003` | `2026-12-12` | `slint-migration` | `REFACTOR` / `FULL` | Menuntaskan prasyarat Slint sebelum Notch | `IN_PROGRESS` | [work doc #003](./2026-12-12-003-slint-prerequisites.md) | `A1 1c543f7`, `A2 a8c5955`, `B1 a8b6bff/92bc6f9` |
 
 ---
 
@@ -26,3 +27,12 @@
      - membaca `docs/code-inventory.md` sebelum memulai eksplorasi/perencanaan/implementasi,
      - mencantumkan **Tanggal (`YYYY-MM-DD`)** dan **Nomor Urut Plan (`#NNN`)** pada setiap plan pekerjaan (FULL maupun LITE),
      - mencatat pekerjaan yang sudah dikerjakan dan rinciannya di `docs/work-log.md` (plus work doc & `MODULE.md`).
+
+### `#003` — `[2026-12-12]` Prasyarat Slint Sebelum Notch — progres
+- **Status:** `IN_PROGRESS`
+- **Apa saja yang dikerjakan sampai checkpoint ini:**
+  1. Fase A1 menyelaraskan arsitektur migrasi dan inventaris dengan crate `ethra-*`, host Tauri/sidecar, serta state aktual; commit `1c543f7`.
+  2. Fase A2 menambahkan host Slint `ethra-app` ke workspace; commit `a8c5955`.
+  3. Fase B1 membuktikan dua window, alpha, click-through, dan jalur renderer; commit `a8b6bff` dan catatan lockfile `92bc6f9`.
+  4. Fase B2a1 menambahkan DWM Mica ke host Slint; verifikasi manual backdrop dan quality gate lulus, checkpoint akan dicatat setelah commit.
+  5. Fase B2a2 menambahkan fallback native caption drag setelah `WindowMoveArea` tidak menggeser jendela di PoC; verifikasi perpindahan dan interaktivitas tombol lulus, checkpoint akan dicatat setelah commit.

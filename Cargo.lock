@@ -1111,6 +1111,7 @@ dependencies = [
  "ethra-win32",
  "slint",
  "slint-build",
+ "windows 0.62.2",
 ]
 
 [[package]]
