@@ -35,6 +35,48 @@ unsafe extern "system" fn ctrl_handler(ctrl_type: u32) -> BOOL {
     BOOL(0)
 }
 
+static SLINT_OVERLAY_CHILD: std::sync::Mutex<Option<std::process::Child>> =
+    std::sync::Mutex::new(None);
+
+fn spawn_slint_overlay_sidecar() {
+    if !services::is_slint_overlay_hybrid() {
+        return;
+    }
+    let candidate = std::env::current_exe().ok().and_then(|exe| {
+        let sibling = exe.with_file_name("ethra-overlay.exe");
+        if sibling.exists() {
+            return Some(sibling);
+        }
+        let mut cur = exe.parent();
+        while let Some(dir) = cur {
+            for profile in ["debug", "release"] {
+                let dev_bin = dir.join("target").join(profile).join("ethra-overlay.exe");
+                if dev_bin.exists() {
+                    return Some(dev_bin);
+                }
+            }
+            cur = dir.parent();
+        }
+        None
+    });
+    if let Some(bin) = candidate {
+        if let Ok(child) = std::process::Command::new(bin).spawn() {
+            if let Ok(mut guard) = SLINT_OVERLAY_CHILD.lock() {
+                *guard = Some(child);
+            }
+        }
+    }
+}
+
+fn kill_slint_overlay_sidecar() {
+    if let Ok(mut guard) = SLINT_OVERLAY_CHILD.lock() {
+        if let Some(mut child) = guard.take() {
+            let _ = child.kill();
+            let _ = child.wait();
+        }
+    }
+}
+
 fn main() {
     // Configure WebView2 memory & process optimizations before any webviews are created
     if std::env::var_os("WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS").is_none() {
@@ -388,6 +430,7 @@ fn main() {
             let tx = setup_system_worker(app.handle().clone());
             let _ = COMMAND_SENDER.set(tx.clone());
             services::setup_keyboard_hook(app.handle().clone());
+            spawn_slint_overlay_sidecar();
             setup_taskbar_hook();
             setup_audio_visualization(app.handle().clone());
             setup_settings_watcher(app.handle().clone());
@@ -480,6 +523,7 @@ fn main() {
                             set_taskbar_visibility(true, true);
                             NATIVE_TASKBAR_HIDDEN.store(false, Ordering::Relaxed);
                             set_native_osd_suppressed(false);
+                            kill_slint_overlay_sidecar();
                             close_single_instance_handles();
 
                             ah.restart();
@@ -508,6 +552,7 @@ fn main() {
     app.run(|_, event| {
         if let tauri::RunEvent::Exit = event {
             diagnostics::record("exit", "restoring native taskbar");
+            kill_slint_overlay_sidecar();
             set_taskbar_visibility(true, true);
             NATIVE_TASKBAR_HIDDEN.store(false, Ordering::Relaxed);
             set_native_osd_suppressed(false);

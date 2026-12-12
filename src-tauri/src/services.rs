@@ -139,8 +139,20 @@ fn dock_win_number_enabled() -> bool {
         .unwrap_or(true)
 }
 
+/// Whether the Slint `ethra-overlay` sidecar handles overlay features (hybrid mode).
+pub(crate) fn is_slint_overlay_hybrid() -> bool {
+    static HYBRID: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *HYBRID.get_or_init(|| {
+        std::env::var("ETHRA_SLINT_OVERLAY")
+            .is_ok_and(|v| v == "1" || v.eq_ignore_ascii_case("true"))
+    })
+}
+
 /// Alt+Tab window switcher replacement setting (defaults to true).
 fn alttab_enabled() -> bool {
+    if is_slint_overlay_hybrid() {
+        return false;
+    }
     let Some(app) = KEYBOARD_HOOK_APP_HANDLE.get() else {
         return true;
     };
@@ -3209,6 +3221,9 @@ fn alttab_edge_armed_for(
     now: i64,
     scale: f64,
 ) -> bool {
+    if is_slint_overlay_hybrid() {
+        return false;
+    }
     if !in_alttab_edge_band(app_handle, cursor, scale) {
         MH_ALTTAB_EDGE_ENTER_MS.store(0, Ordering::Relaxed);
         MH_ALTTAB_EDGE_ARMED.store(false, Ordering::Relaxed);
