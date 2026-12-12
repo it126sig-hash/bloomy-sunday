@@ -1,0 +1,16 @@
+export global EthraTheme {
+    in-out property <bool> dark-mode: true;
+    in-out property <color> accent: #007aff;
+    in-out property <float> scale: 1.0;
+
+    out property <color> surface-bg: dark-mode ? #16141af0 : #f6f6f9f2;
+    out property <color> surface-border: dark-mode ? #ffffff18 : #00000018;
+    out property <color> group-bg: dark-mode ? #ffffff0f : #0000000a;
+    out property <color> group-bg-hover: dark-mode ? #ffffff1a : #00000014;
+    out property <color> item-selected-bg: dark-mode ? #007aff2e : #007aff24;
+    out property <color> item-selected-border: dark-mode ? #007aff70 : #007aff66;
+    out property <color> text-primary: dark-mode ? #f4f4f6 : #141418;
+    out property <color> text-muted: dark-mode ? #ffffff8c : #00000080;
+    out property <color> badge-bg: dark-mode ? #ffffff1f : #00000018;
+    out property <color> danger: #ff453a;
+}

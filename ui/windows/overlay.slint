@@ -1,28 +1,43 @@
+import { AltTabPanel, AltTabRow } from "../panels/alttab.slint";
+import { EthraTheme } from "../theme/tokens.slint";
+
+export { AltTabRow, EthraTheme }
+
 export component OverlayWindow inherits Window {
     title: "ETHRA Overlay";
     no-frame: true;
     background: transparent;
     always-on-top: true;
 
-    in property <bool> poc-visible: true;
+    in property <bool> alttab-open: false;
+    in property <[AltTabRow]> alttab-rows: [];
+    in-out property <int> alttab-selected-index: 0;
+    in property <string> alttab-position: "right";
+    in property <string> alttab-empty-message: "No windows found";
 
-    if poc-visible: Rectangle {
-        width: 240px;
-        height: 48px;
-        x: parent.width - self.width - 24px;
-        y: 24px;
-        border-radius: 14px;
-        background: #141418cc;
-        border-width: 1px;
-        border-color: #ffffff26;
+    callback alttab-select-row(int);
+    callback alttab-hover-row(int);
+    callback alttab-close();
 
-        Text {
-            text: "ETHRA Overlay PoC";
-            color: #f4f4f6;
-            font-size: 13px;
-            font-weight: 600;
-            horizontal-alignment: center;
-            vertical-alignment: center;
+    // Clicking outside the drawer closes Alt+Tab when open
+    if alttab-open: TouchArea {
+        width: parent.width;
+        height: parent.height;
+        clicked => {
+            root.alttab-close();
         }
+    }
+
+    alttab := AltTabPanel {
+        open: root.alttab-open;
+        rows: root.alttab-rows;
+        selected-index: root.alttab-selected-index;
+        position: root.alttab-position;
+        empty-message: root.alttab-empty-message;
+        container-width: root.width;
+        container-height: root.height;
+        select-row(idx) => { root.alttab-select-row(idx); }
+        hover-row(idx) => { root.alttab-hover-row(idx); }
+        request-close => { root.alttab-close(); }
     }
 }

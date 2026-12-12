@@ -1,0 +1,188 @@
+import { ListView } from "std-widgets.slint";
+import { EthraTheme } from "../theme/tokens.slint";
+
+export struct AltTabRow {
+    title: string,
+    app-name: string,
+    initial: string,
+    count: int,
+    icon: image,
+    has-icon: bool,
+}
+
+export component AltTabPanel inherits Rectangle {
+    in property <bool> open: false;
+    in property <[AltTabRow]> rows: [];
+    in property <int> selected-index: 0;
+    in property <string> position: "right";
+    in property <string> empty-message: "No windows found";
+    in property <length> container-width: 1920px;
+    in property <length> container-height: 1080px;
+
+    callback select-row(int);
+    callback hover-row(int);
+    callback request-close();
+
+    width: 350px;
+    height: min(720px, container-height * 0.86);
+    x: position == "left"
+        ? (open ? 0px : -self.width)
+        : (open ? container-width - self.width : container-width);
+    y: (container-height - self.height) / 2;
+    opacity: open ? 1.0 : 0.0;
+    visible: open || self.opacity > 0.01;
+
+    animate x { duration: 220ms; easing: cubic-bezier(0.32, 0.72, 0, 1); }
+    animate opacity { duration: 180ms; easing: ease-out; }
+
+    border-top-left-radius: position == "left" ? 0px : 22px;
+    border-bottom-left-radius: position == "left" ? 0px : 22px;
+    border-top-right-radius: position == "left" ? 22px : 0px;
+    border-bottom-right-radius: position == "left" ? 22px : 0px;
+    background: EthraTheme.surface-bg;
+    border-width: 1px;
+    border-color: EthraTheme.surface-border;
+    clip: true;
+
+    VerticalLayout {
+        padding: 12px;
+        spacing: 8px;
+
+        // Header bar
+        HorizontalLayout {
+            height: 28px;
+            padding-left: 6px;
+            padding-right: 6px;
+            spacing: 8px;
+
+            Text {
+                text: "ETHRA Switcher";
+                color: EthraTheme.text-muted;
+                font-size: 11px;
+                font-weight: 600;
+                vertical-alignment: center;
+                horizontal-stretch: 1;
+            }
+
+            Text {
+                text: rows.length + " windows";
+                color: EthraTheme.text-muted;
+                font-size: 11px;
+                vertical-alignment: center;
+            }
+        }
+
+        if rows.length == 0: Rectangle {
+            vertical-stretch: 1;
+            Text {
+                text: empty-message;
+                color: EthraTheme.text-muted;
+                font-size: 13px;
+                horizontal-alignment: center;
+                vertical-alignment: center;
+            }
+        }
+
+        if rows.length > 0: ListView {
+            vertical-stretch: 1;
+
+            for row[idx] in rows: Rectangle {
+                height: 56px;
+                border-radius: 14px;
+                background: idx == selected-index
+                    ? EthraTheme.item-selected-bg
+                    : (row-touch.has-hover ? EthraTheme.group-bg : transparent);
+                border-width: 1px;
+                border-color: idx == selected-index ? EthraTheme.item-selected-border : transparent;
+
+                animate background { duration: 120ms; }
+
+                row-touch := TouchArea {
+                    mouse-cursor: pointer;
+                    clicked => {
+                        root.select-row(idx);
+                    }
+                    moved => {
+                        if (idx != root.selected-index) {
+                            root.hover-row(idx);
+                        }
+                    }
+                }
+
+                HorizontalLayout {
+                    padding-left: 10px;
+                    padding-right: 10px;
+                    spacing: 12px;
+                    alignment: stretch;
+
+                    // App icon container
+                    Rectangle {
+                        width: 36px;
+                        height: 36px;
+                        y: (parent.height - self.height) / 2;
+                        border-radius: 10px;
+                        background: EthraTheme.group-bg;
+
+                        if row.has-icon: Image {
+                            width: 24px;
+                            height: 24px;
+                            x: (parent.width - self.width) / 2;
+                            y: (parent.height - self.height) / 2;
+                            source: row.icon;
+                            image-fit: contain;
+                        }
+
+                        if !row.has-icon: Text {
+                            text: row.initial;
+                            color: EthraTheme.text-primary;
+                            font-size: 14px;
+                            font-weight: 700;
+                            horizontal-alignment: center;
+                            vertical-alignment: center;
+                        }
+                    }
+
+                    // App name + window title
+                    VerticalLayout {
+                        horizontal-stretch: 1;
+                        alignment: center;
+                        spacing: 2px;
+
+                        Text {
+                            text: row.app-name;
+                            color: EthraTheme.text-primary;
+                            font-size: 13px;
+                            font-weight: 600;
+                            overflow: elide;
+                        }
+
+                        Text {
+                            text: row.title;
+                            color: EthraTheme.text-muted;
+                            font-size: 11px;
+                            overflow: elide;
+                        }
+                    }
+
+                    // Multi-window count badge
+                    if row.count > 1: Rectangle {
+                        width: 24px;
+                        height: 20px;
+                        y: (parent.height - self.height) / 2;
+                        border-radius: 10px;
+                        background: EthraTheme.badge-bg;
+
+                        Text {
+                            text: row.count;
+                            color: EthraTheme.text-primary;
+                            font-size: 11px;
+                            font-weight: 600;
+                            horizontal-alignment: center;
+                            vertical-alignment: center;
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
