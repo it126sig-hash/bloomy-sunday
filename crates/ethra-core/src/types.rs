@@ -1,3 +1,5 @@
+use serde::{Deserialize, Serialize};
+
 /// Raw RGBA image data ready to upload to a UI texture without Base64 encoding.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RgbaImageData {
@@ -7,7 +9,7 @@ pub struct RgbaImageData {
 }
 
 /// Logical/physical rectangle in screen coordinates.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 pub struct ScreenRect {
     pub x: i32,
     pub y: i32,

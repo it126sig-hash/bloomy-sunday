@@ -27,7 +27,9 @@
 | **B3** | SharedPixelBuffer RGBA, font dan hasil renderer/backdrop | `bloom-rust` | `DONE` | `9c27f22` | Software renderer menampilkan sample RGBA per-pixel alpha dan font Syne; build/test lulus dan inspeksi visual PoC lulus. |
 | **C** | EventBus, WindowController, settings compatibility | `bloom-rust` | `IN_PROGRESS` | `-` | C1 settings raw-map store selesai; EventBus dan WindowController masih menunggu. |
 | **C1** | Settings store raw-map kompatibel | `bloom-rust` + `bloom-qa` | `DONE` | `24474d9` | Key `bloom-*` tak dikenal dipertahankan; nilai string; malformed JSON ditolak. Mutex saat ini melindungi writer dalam proses yang sama. |
-| **C2** | ShellEvent, EventSink dan WindowController | `bloom-rust` | `TODO` | `-` | Kontrak strongly typed sebelum port domain. |
+| **C2a** | ShellEvent inti, EventSink dan kontrak WindowController | `bloom-rust` + `bloom-qa` | `DONE` | `pending` | 10 event inti dan DTO payload bertipe cocok dengan kontrak Tauri; tidak ada emitter yang dipindah. |
+| **C2b** | Lengkapi katalog event 31+ dan payload domain | `bloom-rust` | `TODO` | `-` | Termasuk Alt+Tab, Shelf, updater, notifications, pairing, system accent dan interaksi dock/notch. |
+| **C3** | Adapter WindowController dan EventSink ke host Slint | `bloom-rust` | `TODO` | `-` | Implementasi runtime setelah kontrak core lengkap. |
 | **D** | Port domain backend core/Win32 | `bloom-rust` | `TODO` | `-` | Dipecah per domain, tiap subfase maksimal 4 file. |
 | **E** | Design system Slint untuk Settings | `bloom-frontend` | `TODO` | `-` | Theme dan komponen dasar. |
 | **F** | Migrasi Settings window dan bridge | `bloom-rust` + `bloom-frontend` | `TODO` | `-` | Keenam tab dan operasi file/settings. |
@@ -85,6 +87,13 @@
 - **Verifikasi:** QA independen PASS; `cargo check --workspace --locked`, `cargo clippy --workspace --all-targets --locked`, `cargo test --workspace --locked` (9 `ethra-core` + 1 `ethra-win32` lulus), dan `git diff --check` PASS. Enam test baru mencakup unknown-key round-trip, BOM, file hilang, malformed refusal, serialisasi string dan concurrent update.
 - **Batas diketahui:** Mutex belum menyerialkan proses Tauri dan Slint satu sama lain; untuk update parsial gunakan `update_raw_settings`, sedangkan `write_raw_settings` mengganti seluruh map.
 - **Status:** `DONE`; checkpoint `24474d9`.
+
+### 2026-12-13 — Fase C2a — Event inti dan kontrak kendali window (`bloom-rust` + `bloom-qa`)
+- **File:** `crates/ethra-core/src/{events.rs,types.rs,window.rs,lib.rs}`.
+- **Implementasi:** Menambahkan `ShellEvent` dan DTO typed untuk 10 event inti, nama event stabil, `EventSink: Send + Sync`, `WindowId`, `WindowControlError`, dan `WindowController` untuk geometry, show/hide, click-through, HWND opsional, serta skala monitor. DTO media, volume, brightness dan settings disamakan dengan payload Tauri; caller Tauri belum dialihkan.
+- **Verifikasi:** QA independen PASS; `cargo check --workspace --locked`, `cargo clippy --workspace --all-targets --locked`, `cargo test --workspace --locked` (14 lulus), `git diff --check` PASS.
+- **Batas diketahui:** Katalog belum mencakup semua event 31+; belum ada runtime adapter. `ShellEvent` terserialisasi sebagai enum bertag, sehingga adapter perlu memilih `event_name()` dan men-serialize payload variant saja agar bentuk payload tetap kompatibel.
+- **Status:** `DONE`; checkpoint menunggu commit.
 
 ## 4. Ringkasan File Final
 
