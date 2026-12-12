@@ -42,11 +42,22 @@ pub fn init_controls_bridge(ui: &OverlayWindow, settings: &EthraSettings) {
 
     apply_controls_settings(ui, settings);
 
-    let (init_vol, init_muted) = get_master_volume();
-    ui.set_controls_volume(init_vol);
-    ui.set_controls_muted(init_muted);
-    if let Some(b) = get_brightness() {
-        ui.set_controls_brightness(b as i32);
+    // Seed initial volume/brightness off the main thread so COM MTA/WMI never runs on the STA UI thread.
+    {
+        let weak_seed = ui.as_weak();
+        std::thread::spawn(move || {
+            let (init_vol, init_muted) = get_master_volume();
+            let init_bright = get_brightness();
+            let _ = slint::invoke_from_event_loop(move || {
+                if let Some(ui) = weak_seed.upgrade() {
+                    ui.set_controls_volume(init_vol);
+                    ui.set_controls_muted(init_muted);
+                    if let Some(b) = init_bright {
+                        ui.set_controls_brightness(b as i32);
+                    }
+                }
+            });
+        });
     }
 
     // Volume slider change

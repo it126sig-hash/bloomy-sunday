@@ -14,6 +14,11 @@ use std::time::Duration;
 slint::include_modules!();
 
 fn main() -> Result<(), slint::PlatformError> {
+    // Ensure STA/OLE is initialized on the main thread before Slint/winit creates windows.
+    unsafe {
+        let _ = windows::Win32::System::Ole::OleInitialize(None);
+    }
+
     let ui = OverlayWindow::new()?;
     ui.show()?;
 
