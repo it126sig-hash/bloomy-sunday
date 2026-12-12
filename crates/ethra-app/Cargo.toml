@@ -8,6 +8,7 @@ license.workspace = true
 ethra-core = { path = "../ethra-core" }
 ethra-win32 = { path = "../ethra-win32" }
 slint = { workspace = true, features = ["unstable-winit-030"] }
+tray-icon = { version = "=0.25.1", default-features = false }
 windows.workspace = true
 
 [build-dependencies]

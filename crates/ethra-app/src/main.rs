@@ -5,7 +5,10 @@ use ethra_win32::window::{
 };
 use slint::winit_030::WinitWindowAccessor;
 use slint::{ComponentHandle, PhysicalPosition};
+use std::error::Error;
 use std::time::Duration;
+use tray_icon::menu::{Menu, MenuEvent, MenuItem, PredefinedMenuItem};
+use tray_icon::{Icon, TrayIcon, TrayIconBuilder};
 use windows::Win32::Graphics::Dwm::{
     DwmSetWindowAttribute, DWMSBT_MAINWINDOW, DWMWA_SYSTEMBACKDROP_TYPE,
 };
@@ -70,7 +73,58 @@ fn schedule_mica_setup(window: slint::Weak<EthraPocControlWindow>) {
     }
 }
 
-fn main() -> Result<(), slint::PlatformError> {
+fn create_tray_icon() -> Result<TrayIcon, Box<dyn Error>> {
+    let mut rgba = vec![0_u8; 32 * 32 * 4];
+    for y in 0..32 {
+        for x in 0..32 {
+            let offset = (y * 32 + x) * 4;
+            let dx = x as i32 - 16;
+            let dy = y as i32 - 16;
+            if dx * dx + dy * dy <= 15 * 15 {
+                rgba[offset..offset + 4].copy_from_slice(&[91, 110, 225, 255]);
+            }
+            if (10..22).contains(&x) && (10..22).contains(&y) {
+                rgba[offset..offset + 4].copy_from_slice(&[255, 255, 255, 255]);
+            }
+        }
+    }
+    let icon = Icon::from_rgba(rgba, 32, 32)?;
+    let build_tray_icon = || -> Result<TrayIcon, Box<dyn Error>> {
+        let show_controls = MenuItem::with_id("show-controls", "Show Controls", true, None);
+        let separator = PredefinedMenuItem::separator();
+        let quit = MenuItem::with_id("quit", "Quit PoC", true, None);
+        let menu = Menu::with_items(&[&show_controls, &separator, &quit])?;
+
+        Ok(TrayIconBuilder::new()
+            .with_tooltip("ETHRA Slint PoC")
+            .with_icon(icon.clone())
+            .with_menu(Box::new(menu))
+            .build()?)
+    };
+
+    let tray_icon = build_tray_icon()?;
+    if let Err(first_error) = tray_icon.set_icon(Some(icon.clone())) {
+        eprintln!(
+            "Tray icon registration check failed after initial add: {first_error}; retrying once"
+        );
+        drop(tray_icon);
+
+        let retry_icon = build_tray_icon()?;
+        if let Err(retry_error) = retry_icon.set_icon(Some(icon)) {
+            eprintln!(
+                "Tray icon registration retry failed: {retry_error}; keeping the PoC running"
+            );
+        } else {
+            eprintln!("Tray icon registration verified after retry");
+        }
+        return Ok(retry_icon);
+    }
+
+    eprintln!("Tray icon registration verified");
+    Ok(tray_icon)
+}
+
+fn main() -> Result<(), Box<dyn Error>> {
     slint::BackendSelector::new()
         .backend_name("winit".into())
         .renderer_name("software".into())
@@ -101,10 +155,38 @@ fn main() -> Result<(), slint::PlatformError> {
         }
     });
 
+    let controls_for_menu = controls.as_weak();
+    MenuEvent::set_event_handler(Some(move |event: MenuEvent| {
+        let menu_id = event.id().as_ref().to_owned();
+        let controls = controls_for_menu.clone();
+        let _ = slint::invoke_from_event_loop(move || match menu_id.as_str() {
+            "show-controls" => {
+                if let Some(controls) = controls.upgrade() {
+                    let _ = controls.window().show();
+                    controls.window().with_winit_window(|native_window| {
+                        native_window.set_visible(true);
+                        native_window.focus_window();
+                    });
+                }
+            }
+            "quit" => {
+                let _ = slint::quit_event_loop();
+            }
+            _ => {}
+        });
+    }));
+    let _tray_icon = match create_tray_icon() {
+        Ok(tray_icon) => Some(tray_icon),
+        Err(error) => {
+            eprintln!("Tray icon creation failed: {error}; keeping the PoC running");
+            None
+        }
+    };
+
     controls.show()?;
     overlay.show()?;
     schedule_mica_setup(controls.as_weak());
     schedule_native_setup(overlay.as_weak());
 
-    slint::run_event_loop()
+    Ok(slint::run_event_loop()?)
 }
