@@ -4,7 +4,6 @@ mod bridge;
 mod models;
 
 use ethra_core::settings::{default_settings_path, load_settings, watch_settings_file};
-use ethra_win32::window::{apply_overlay_styles, hwnd_from_handle, set_click_through};
 use slint::{ComponentHandle, SharedString, Timer, TimerMode};
 use std::sync::Arc;
 use std::time::Duration;
@@ -33,22 +32,21 @@ fn main() -> Result<(), slint::PlatformError> {
         .map(load_settings)
         .unwrap_or_default();
 
-    if let Some(hwnd) = hwnd_from_handle(&ui.window().window_handle()) {
-        apply_overlay_styles(hwnd);
-        set_click_through(hwnd, true);
-    }
-    bridge::sync_overlay_window_bounds(&ui, Some(&initial_settings.overlay_display));
-
-    // Re-apply bounds once the winit event loop is running so winit doesn't revert initial size.
-    {
-        let weak_bounds = ui.as_weak();
+    // The native window is created lazily by the event loop, so (re)apply the native setup
+    // (taskbar skip, bounds, click-through) a few times shortly after it starts.
+    for delay_ms in [50u64, 300, 1000] {
+        let weak_native = ui.as_weak();
         let disp = initial_settings.overlay_display.clone();
         let timer = Timer::default();
-        timer.start(TimerMode::SingleShot, Duration::from_millis(50), move || {
-            if let Some(ui) = weak_bounds.upgrade() {
-                bridge::sync_overlay_window_bounds(&ui, Some(&disp));
-            }
-        });
+        timer.start(
+            TimerMode::SingleShot,
+            Duration::from_millis(delay_ms),
+            move || {
+                if let Some(ui) = weak_native.upgrade() {
+                    bridge::setup_native_window(&ui, Some(&disp));
+                }
+            },
+        );
         std::mem::forget(timer);
     }
 

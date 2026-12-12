@@ -175,9 +175,35 @@ pub fn get_monitor_rect(target_name: Option<&str>) -> ScreenRect {
     }
 }
 
-/// Position and resize the overlay `HWND` to cover the target monitor.
+/// Work area (monitor bounds minus the taskbar / AppBars) of the target monitor.
+pub fn get_work_area_rect(target_name: Option<&str>) -> ScreenRect {
+    let full = get_monitor_rect(target_name);
+    unsafe {
+        let hmon = MonitorFromPoint(
+            windows::Win32::Foundation::POINT {
+                x: full.x + full.width / 2,
+                y: full.y + full.height / 2,
+            },
+            MONITOR_DEFAULTTOPRIMARY,
+        );
+        let mut info = MONITORINFOEXW::default();
+        info.monitorInfo.cbSize = std::mem::size_of::<MONITORINFOEXW>() as u32;
+        if GetMonitorInfoW(hmon, &mut info as *mut _ as *mut _).as_bool() {
+            let rc = info.monitorInfo.rcWork;
+            return ScreenRect {
+                x: rc.left,
+                y: rc.top,
+                width: rc.right - rc.left,
+                height: rc.bottom - rc.top,
+            };
+        }
+    }
+    full
+}
+
+/// Position and resize the overlay `HWND` to cover the target monitor's work area.
 pub fn position_overlay_on_monitor(hwnd: HWND, target_name: Option<&str>) -> ScreenRect {
-    let rect = get_monitor_rect(target_name);
+    let rect = get_work_area_rect(target_name);
     if !hwnd.0.is_null() {
         unsafe {
             let _ = SetWindowPos(

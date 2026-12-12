@@ -140,7 +140,7 @@ pub fn init_alttab_bridge(ui: &OverlayWindow, initial_settings: &EthraSettings) 
             let Some(ui) = ui_weak.upgrade() else {
                 return;
             };
-            cycle_selection(&ui, &state_ref, delta);
+            cycle_selection(&ui, &state_ref, delta, true);
         });
     }
 
@@ -288,7 +288,7 @@ fn handle_alttab_event(
 ) {
     match event {
         AltTabEvent::Open(payload) => open_panel(ui, state_ref, payload),
-        AltTabEvent::Cycle(dir) => cycle_selection(ui, state_ref, dir),
+        AltTabEvent::Cycle(dir) => cycle_selection(ui, state_ref, dir, false),
         AltTabEvent::Confirm => {
             let is_pinned = state_ref.borrow().is_pinned;
             if !is_pinned {
@@ -302,7 +302,12 @@ fn handle_alttab_event(
     }
 }
 
-fn cycle_selection(ui: &OverlayWindow, state_ref: &Rc<RefCell<AltTabUiState>>, dir: i32) {
+fn cycle_selection(
+    ui: &OverlayWindow,
+    state_ref: &Rc<RefCell<AltTabUiState>>,
+    dir: i32,
+    peek: bool,
+) {
     let target_hwnd = {
         let mut st = state_ref.borrow_mut();
         if st.filtered_windows.is_empty() {
@@ -313,7 +318,7 @@ fn cycle_selection(ui: &OverlayWindow, state_ref: &Rc<RefCell<AltTabUiState>>, d
         ui.set_alttab_selected_index(next as i32);
         Some(st.filtered_windows[next].hwnd)
     };
-    if let Some(hwnd) = target_hwnd {
+    if let (true, Some(hwnd)) = (peek, target_hwnd) {
         schedule_peek(ui, state_ref, hwnd);
     }
 }
