@@ -27,7 +27,7 @@
 | **B3** | SharedPixelBuffer RGBA, font dan hasil renderer/backdrop | `bloom-rust` | `DONE` | `9c27f22` | Software renderer menampilkan sample RGBA per-pixel alpha dan font Syne; build/test lulus dan inspeksi visual PoC lulus. |
 | **C** | EventBus, WindowController, settings compatibility | `bloom-rust` | `IN_PROGRESS` | `-` | C1 settings raw-map store selesai; EventBus dan WindowController masih menunggu. |
 | **C1** | Settings store raw-map kompatibel | `bloom-rust` + `bloom-qa` | `DONE` | `24474d9` | Key `bloom-*` tak dikenal dipertahankan; nilai string; malformed JSON ditolak. Mutex saat ini melindungi writer dalam proses yang sama. |
-| **C2a** | ShellEvent inti, EventSink dan kontrak WindowController | `bloom-rust` + `bloom-qa` | `DONE` | `pending` | 10 event inti dan DTO payload bertipe cocok dengan kontrak Tauri; tidak ada emitter yang dipindah. |
+| **C2a** | ShellEvent inti, EventSink dan kontrak WindowController | `bloom-rust` + `bloom-qa` | `DONE` | `532db39` | 10 event inti dan DTO payload bertipe cocok dengan kontrak Tauri; tidak ada emitter yang dipindah. |
 | **C2b** | Lengkapi katalog event 31+ dan payload domain | `bloom-rust` | `TODO` | `-` | Termasuk Alt+Tab, Shelf, updater, notifications, pairing, system accent dan interaksi dock/notch. |
 | **C3** | Adapter WindowController dan EventSink ke host Slint | `bloom-rust` | `TODO` | `-` | Implementasi runtime setelah kontrak core lengkap. |
 | **D** | Port domain backend core/Win32 | `bloom-rust` | `TODO` | `-` | Dipecah per domain, tiap subfase maksimal 4 file. |
@@ -93,7 +93,7 @@
 - **Implementasi:** Menambahkan `ShellEvent` dan DTO typed untuk 10 event inti, nama event stabil, `EventSink: Send + Sync`, `WindowId`, `WindowControlError`, dan `WindowController` untuk geometry, show/hide, click-through, HWND opsional, serta skala monitor. DTO media, volume, brightness dan settings disamakan dengan payload Tauri; caller Tauri belum dialihkan.
 - **Verifikasi:** QA independen PASS; `cargo check --workspace --locked`, `cargo clippy --workspace --all-targets --locked`, `cargo test --workspace --locked` (14 lulus), `git diff --check` PASS.
 - **Batas diketahui:** Katalog belum mencakup semua event 31+; belum ada runtime adapter. `ShellEvent` terserialisasi sebagai enum bertag, sehingga adapter perlu memilih `event_name()` dan men-serialize payload variant saja agar bentuk payload tetap kompatibel.
-- **Status:** `DONE`; checkpoint menunggu commit.
+- **Status:** `DONE`; checkpoint `532db39`.
 
 ## 4. Ringkasan File Final
 
