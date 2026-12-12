@@ -7,8 +7,9 @@ use ethra_core::settings::{default_settings_path, load_settings, watch_settings_
 use ethra_win32::window::{
     apply_overlay_styles, hwnd_from_handle, position_overlay_on_monitor, set_click_through,
 };
-use slint::ComponentHandle;
+use slint::{ComponentHandle, SharedString, Timer, TimerMode};
 use std::sync::Arc;
+use std::time::Duration;
 
 slint::include_modules!();
 
@@ -30,6 +31,19 @@ fn main() -> Result<(), slint::PlatformError> {
 
     bridge::alttab::init_alttab_bridge(&ui, &initial_settings);
     bridge::controls::init_controls_bridge(&ui, &initial_settings);
+
+    if std::env::args().any(|a| a == "--splash") {
+        ui.set_splash_status(SharedString::from("Starting ETHRA..."));
+        ui.set_splash_visible(true);
+        let weak_splash = ui.as_weak();
+        let timer = Timer::default();
+        timer.start(TimerMode::SingleShot, Duration::from_millis(1800), move || {
+            if let Some(ui) = weak_splash.upgrade() {
+                ui.set_splash_visible(false);
+            }
+        });
+        std::mem::forget(timer);
+    }
 
     if let Some(path) = settings_path {
         let weak = ui.as_weak();

@@ -1,5 +1,7 @@
 import { AltTabEdgeBar, AltTabPanel, AltTabRow } from "../panels/alttab.slint";
 import { ControlsOsdPanel, MixerTileRow } from "../panels/controls_osd.slint";
+import { ScreenCorners } from "../panels/screen_corners.slint";
+import { SplashPanel } from "../panels/splash.slint";
 import { EthraTheme } from "../theme/tokens.slint";
 
 export { AltTabRow, MixerTileRow, EthraTheme }
@@ -32,6 +34,11 @@ export component OverlayWindow inherits Window {
     in-out property <int> controls-brightness: 50;
     in-out property <bool> mixer-expanded: false;
     in property <[MixerTileRow]> mixer-rows: [];
+
+    in property <bool> corners-enabled: true;
+    in property <length> corner-size: 26px;
+    in property <bool> splash-visible: false;
+    in property <string> splash-status: "";
 
     callback alttab-select-row(int);
     callback alttab-hover-row(int);
@@ -118,5 +125,19 @@ export component OverlayWindow inherits Window {
         dismiss-context-menu => { root.alttab-dismiss-context-menu(); }
         context-new-instance => { root.alttab-context-new-instance(); }
         context-close-window => { root.alttab-context-close-window(); }
+    }
+
+    SplashPanel {
+        width: parent.width;
+        height: parent.height;
+        visible-splash: root.splash-visible;
+        status-text: root.splash-status;
+    }
+
+    ScreenCorners {
+        width: parent.width;
+        height: parent.height;
+        corners-enabled: root.corners-enabled && !root.splash-visible;
+        corner-size: root.corner-size;
     }
 }

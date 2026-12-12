@@ -38,9 +38,12 @@ unsafe extern "system" fn ctrl_handler(ctrl_type: u32) -> BOOL {
 static SLINT_OVERLAY_CHILD: std::sync::Mutex<Option<std::process::Child>> =
     std::sync::Mutex::new(None);
 
-fn spawn_slint_overlay_sidecar() {
+fn spawn_slint_overlay_sidecar(app: &tauri::AppHandle) {
     if !services::is_slint_overlay_hybrid() {
         return;
+    }
+    if let Some(ov) = app.get_webview_window("overlay") {
+        let _ = ov.close();
     }
     let candidate = std::env::current_exe().ok().and_then(|exe| {
         let sibling = exe.with_file_name("ethra-overlay.exe");
@@ -430,7 +433,7 @@ fn main() {
             let tx = setup_system_worker(app.handle().clone());
             let _ = COMMAND_SENDER.set(tx.clone());
             services::setup_keyboard_hook(app.handle().clone());
-            spawn_slint_overlay_sidecar();
+            spawn_slint_overlay_sidecar(app.handle());
             setup_taskbar_hook();
             setup_audio_visualization(app.handle().clone());
             setup_settings_watcher(app.handle().clone());

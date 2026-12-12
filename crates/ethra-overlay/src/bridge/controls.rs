@@ -30,6 +30,8 @@ thread_local! {
 pub fn apply_controls_settings(ui: &OverlayWindow, settings: &EthraSettings) {
     ui.set_volume_overlay_enabled(settings.volume_overlay_enabled);
     ui.set_brightness_overlay_enabled(settings.brightness_overlay_enabled);
+    ui.set_corners_enabled(settings.corners_enabled);
+    ui.set_corner_size(settings.corner_size as f32);
 }
 
 pub fn init_controls_bridge(ui: &OverlayWindow, settings: &EthraSettings) {
