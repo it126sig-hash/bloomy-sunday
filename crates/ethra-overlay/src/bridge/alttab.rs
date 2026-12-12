@@ -13,7 +13,7 @@ use ethra_win32::alttab::{
 use ethra_win32::icon::get_window_icon_rgba;
 use ethra_win32::mouse::{set_edge_trigger_config, start_mouse_hook};
 use ethra_win32::peek::{peek_window, unpeek_window};
-use ethra_win32::window::hwnd_from_handle;
+use ethra_win32::window::{hwnd_from_handle, re_assert_topmost};
 use slint::{ComponentHandle, Image, ModelRc, SharedString, Timer, TimerMode, VecModel, Weak};
 use std::cell::RefCell;
 use std::rc::Rc;
@@ -30,6 +30,7 @@ struct AltTabUiState {
     is_pinned: bool,
     current_peek_hwnd: Option<isize>,
     peek_timer: Option<Timer>,
+    topmost_timer: Option<Timer>,
 }
 
 thread_local! {
@@ -382,6 +383,7 @@ fn open_panel(
     ui.set_alttab_selected_index(initial_idx as i32);
     ui.set_alttab_open(true);
     sync_overlay_click_through(ui);
+    keep_topmost_while_open(ui, state_ref);
 
     if payload.pinned {
         ui.invoke_focus_alttab_search();
@@ -392,6 +394,7 @@ fn close_panel(ui: &OverlayWindow, state_ref: &Rc<RefCell<AltTabUiState>>) {
     cancel_peek(ui, state_ref);
     {
         let mut st = state_ref.borrow_mut();
+        st.topmost_timer = None;
         st.is_open = false;
         st.is_pinned = false;
         st.context_index = None;
@@ -450,6 +453,20 @@ fn schedule_peek(ui: &OverlayWindow, state_ref: &Rc<RefCell<AltTabUiState>>, tar
         },
     );
     state_ref.borrow_mut().peek_timer = Some(timer);
+}
+
+/// Other windows can take the topmost slot when they gain focus; keep the drawer above them.
+fn keep_topmost_while_open(ui: &OverlayWindow, state_ref: &Rc<RefCell<AltTabUiState>>) {
+    let weak = ui.as_weak();
+    let timer = Timer::default();
+    timer.start(TimerMode::Repeated, Duration::from_millis(150), move || {
+        if let Some(ui) = weak.upgrade() {
+            if let Some(hwnd) = hwnd_from_handle(&ui.window().window_handle()) {
+                re_assert_topmost(hwnd);
+            }
+        }
+    });
+    state_ref.borrow_mut().topmost_timer = Some(timer);
 }
 
 fn cancel_peek(ui: &OverlayWindow, state_ref: &Rc<RefCell<AltTabUiState>>) {

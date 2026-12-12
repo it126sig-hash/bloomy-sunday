@@ -17,6 +17,13 @@ fn main() -> Result<(), slint::PlatformError> {
         let _ = windows::Win32::System::Ole::OleInitialize(None);
     }
 
+    // OpenGL (femtovg) swapchains lose per-pixel alpha on Windows after a resize, which
+    // renders the transparent overlay as a black screen. The software renderer keeps alpha.
+    slint::BackendSelector::new()
+        .backend_name("winit".into())
+        .renderer_name("software".into())
+        .select()?;
+
     let ui = OverlayWindow::new()?;
     ui.show()?;
 
