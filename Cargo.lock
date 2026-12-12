@@ -1110,6 +1110,7 @@ dependencies = [
  "ethra-core",
  "ethra-win32",
  "slint",
+ "slint-build",
 ]
 
 [[package]]
