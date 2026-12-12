@@ -5,6 +5,8 @@
 > **Lisensi:** `GPL-3.0-only` (kompatibel 100% dengan lisensi GNU GPLv3 milik Slint)  
 > **Mode Eksekusi:** Dirancang agar modular, terverifikasi, dan ramah untuk dikerjakan secara bertahap oleh AI Agent.
 
+> **Status implementasi aktual (2026-12-12):** Workspace Slint saat ini memakai crate `ethra-core`, `ethra-win32`, dan `ethra-overlay`; host Slint terpadu `ethra-app` belum tersedia. `src-tauri` masih menjadi aplikasi aktif dan meluncurkan Overlay Slint sebagai sidecar. Fase 0–3 belum lulus gate; lihat status terkini dan inventaris file di [code-inventory.md](./code-inventory.md). Nama package Slint memakai prefix `ethra-*`; key settings dan direktori data pengguna tetap memakai prefix/path `bloom-*`.
+
 ---
 
 ## 1. Ringkasan & Tujuan Migrasi
@@ -35,7 +37,7 @@ flowchart LR
     subgraph New["Target (Pure Rust + Slint)"]
         UI["4x Slint Window (.slint)<br/>(Notch, Dock, Overlay, Settings)"]
         BR["UI Bridge & EventBus<br/>(invoke_from_event_loop +<br/>SharedPixelBuffer + Models)"]
-        BE2["bloom-core + bloom-win32<br/>(Pure Rust, bebas Tauri)"]
+        BE2["ethra-core + ethra-win32<br/>(Pure Rust, bebas Tauri)"]
         UI <--> BR <--> BE2
     end
 ```
@@ -70,7 +72,7 @@ flowchart LR
 
 Berdasarkan analisis kode saat ini, modul backend memiliki tingkat ketergantungan Tauri yang berbeda:
 
-- **Coupling Sangat Rendah (siap langsung dipindah ke `bloom-core`/`bloom-win32`):**
+- **Coupling Sangat Rendah (siap langsung dipindah ke `ethra-core`/`ethra-win32`):**
   `types.rs`, `diagnostics.rs`, `shelf_preview.rs`, `tray.rs`, `state.rs` (1 ref), `shelf.rs` (1 ref).
 - **Coupling Sedang (hanya butuh pengganti `app.emit(...)` & path resolver `%APPDATA%`):**
   `utils.rs` (6 ref), `updater.rs` (5 ref), `dock_extras.rs` (7 ref), `notifications.rs` (8 ref), `wifi.rs` (12 ref), `bluetooth.rs` (12 ref).
@@ -107,8 +109,8 @@ Sebelum migrasi penuh, ada **5 risiko teknis spesifik Slint di Windows** yang ha
 - **Audio Visualizer (FFT):** Jangan kirim array besar lewat JSON setiap 16ms. Gunakan `ModelRc<f32>` (berisi 8–24 bar level) yang di-update via `VecModel::set_row_data` pada ~30–60 FPS hanya saat media aktif & notch terbuka.
 
 ### 3.4 Shelf Drag-and-Drop (Inbound & Outbound)
-- **Drag-In (dari Explorer ke Shelf):** Pasang Win32 `DragAcceptFiles` (`WM_DROPFILES`) atau COM `RegisterDragDrop` pada `HWND` window `notch` (atau subclass `WndProc` di `bloom-win32`).
-- **Drag-Out (dari Shelf ke aplikasi lain):** Implementasikan helper Win32 OLE `DoDragDrop` dengan `CF_HDROP` `IDataObject` di `bloom-win32/src/drag_drop.rs` untuk menggantikan `tauri-plugin-drag`.
+- **Drag-In (dari Explorer ke Shelf):** Pasang Win32 `DragAcceptFiles` (`WM_DROPFILES`) atau COM `RegisterDragDrop` pada `HWND` window `notch` (atau subclass `WndProc` di `ethra-win32`).
+- **Drag-Out (dari Shelf ke aplikasi lain):** Implementasikan helper Win32 OLE `DoDragDrop` dengan `CF_HDROP` `IDataObject` di `ethra-win32/src/drag_drop.rs` untuk menggantikan `tauri-plugin-drag`.
 
 ### 3.5 Threading Model: Slint Event Loop + Tokio + Win32 Hooks
 - Slint **wajib** menjalankan `slint::run_event_loop()` di main thread.
@@ -128,13 +130,13 @@ bloom/
 ├── docs/
 │   └── slint-migration-plan.md # Dokumen ini
 ├── crates/
-│   ├── bloom-core/             # Pure Rust: state, settings.json, types, theme tokens,
+│   ├── ethra-core/             # Pure Rust: state, settings.json, types, theme tokens,
 │   │                           # weather, announcement, updater, indonesia_holidays, EventBus
-│   ├── bloom-win32/            # Pure Win32/WinRT: AppBar, taskbar hide/restore + watchdog,
+│   ├── ethra-win32/            # Pure Win32/WinRT: AppBar, taskbar hide/restore + watchdog,
 │   │                           # mouse/keyboard/winevent hooks, audio/FFT, SMTC media,
 │   │                           # brightness, wifi, bluetooth, tray scraper, thumbnails,
 │   │                           # dock_extras, shelf, OLE drag-drop, notifications
-│   └── bloom-app/              # Binary utama Slint (pengganti src-tauri + src/)
+│   └── ethra-app/              # Binary utama Slint (pengganti src-tauri + src/)
 │       ├── build.rs            # slint_build::compile(...)
 │       ├── Cargo.toml
 │       └── src/
@@ -176,32 +178,32 @@ Setiap fase didesain agar bisa diselesaikan dalam 1–3 sesi pengembangan, memil
 **Tujuan:** Membuktikan tidak ada *blocker* fatal pada Slint di Windows 11 sebelum memindahkan puluhan ribu baris kode.
 
 - **Tugas:**
-  1. Setup Cargo workspace minimal (`crates/bloom-app`) dengan `slint` (`backend-winit`, `renderer-skia`, `raw-window-handle-06`) dan `windows = "0.62"`.
+  1. Pertahankan workspace `ethra-core`, `ethra-win32`, dan `ethra-overlay`; tambahkan host Slint `crates/ethra-app` berdampingan dengan aplikasi Tauri. Versi Slint saat ini dipin ke `=1.19.1`, Winit diaktifkan oleh crate overlay, dan runtime overlay saat ini memilih software renderer.
   2. Buat PoC 2 window bersamaan:
      - Window 1: Frameless, transparent, `always-on-top`, `WS_EX_TOOLWINDOW`, toggle `WS_EX_TRANSPARENT` via hotkey/timer.
      - Window 2: Frameless + Mica (`window-vibrancy` / `DwmSetWindowAttribute`) + `WindowMoveArea` untuk drag.
   3. Uji `tray-icon` + `muda` berjalan bersama `slint::run_event_loop()`.
   4. Uji render `SharedPixelBuffer` (gambar RGBA in-memory) & font custom `.ttf`.
-  5. Dokumentasikan hasil pemilihan renderer (`skia` vs `femtovg`) dan strategi backdrop di log keputusan.
+  5. Uji renderer yang tersedia pada kombinasi window transparan, resize, dan click-through. Jangan mengasumsikan Skia/Femtovg: software renderer adalah baseline saat ini karena kode Overlay menyebut alpha Femtovg hilang setelah resize. Catat hasil renderer dan strategi backdrop di log keputusan.
 - **Verification Gate:**
   - `cargo check --locked` & `cargo clippy --all-targets` lolos tanpa error.
-  - PoC jalan di Windows 11: window transparan benar-benar tembus pandang, tidak muncul di taskbar/Alt-Tab, klik tembus saat click-through ON dan tertangkap saat OFF, Mica tampil di window 2, tray menu merespons.
+  - PoC jalan di Windows 11 dalam satu proses Slint: dua window tampil bersama; window transparan tidak hitam/flicker, tidak muncul di taskbar/Alt-Tab, klik tembus saat click-through ON dan tertangkap saat OFF, Mica tampil di window 2, tray menu merespons, dan RGBA in-memory tampil benar.
 
 ---
 
-### Fase 1: Decoupling Backend Rust (`bloom-core` & `bloom-win32`)
+### Fase 1: Decoupling Backend Rust (`ethra-core` & `ethra-win32`)
 **Tujuan:** Memisahkan seluruh logika bisnis & Win32 dari `tauri::AppHandle` sehingga 100% independen dari Tauri.
 
 - **Tugas:**
-  1. Definisikan `enum ShellEvent` di `bloom-core` untuk menggantikan 31 string event `app.emit(...)` (`MediaUpdate`, `WindowsChanged`, `BrightnessChange`, `DockOverlap`, `NotchOverlap`, `AltTabCycle`, `WifiChanged`, `BluetoothChanged`, `ShelfDragDrop`, `SettingsChanged`, dll.).
+  1. Definisikan `enum ShellEvent` di `ethra-core` untuk menggantikan 31 string event `app.emit(...)` (`MediaUpdate`, `WindowsChanged`, `BrightnessChange`, `DockOverlap`, `NotchOverlap`, `AltTabCycle`, `WifiChanged`, `BluetoothChanged`, `ShelfDragDrop`, `SettingsChanged`, dll.).
   2. Definisikan trait `WindowController` (get/set rect, show/hide, set click-through, get `HWND`, get monitor scale factor) dan `EventSink` (`fn emit(&self, event: ShellEvent)`).
-  3. Pindahkan modul bebas/minim Tauri ke `bloom-core`: `types`, `state`, `settings` (dari `utils.rs`, tetap baca/tulis `%APPDATA%/bloom/settings.json` sesuai `SETTINGS.md`), `diagnostics`, `updater`, plus port logika `useWeather.ts`, `useAnnouncement.ts`, dan `indonesiaHolidays.ts` ke Rust.
-  4. Pindahkan modul Win32 ke `bloom-win32`: `services.rs` (hooks, AppBar, taskbar hide/restore, watchdog, audio visualizer, thumbnail capture), `tray.rs`, `wifi.rs`, `bluetooth.rs`, `dock_extras.rs`, `shelf.rs`, `shelf_preview.rs`, `notifications.rs`, dan fungsi non-Tauri dari `commands.rs`.
+  3. Pindahkan modul bebas/minim Tauri ke `ethra-core`: `types`, `state`, `settings` (dari `utils.rs`, tetap baca/tulis `%APPDATA%/bloom/settings.json` sesuai `SETTINGS.md`), `diagnostics`, `updater`, plus port logika `useWeather.ts`, `useAnnouncement.ts`, dan `indonesiaHolidays.ts` ke Rust.
+  4. Pindahkan modul Win32 ke `ethra-win32`: `services.rs` (hooks, AppBar, taskbar hide/restore, watchdog, audio visualizer, thumbnail capture), `tray.rs`, `wifi.rs`, `bluetooth.rs`, `dock_extras.rs`, `shelf.rs`, `shelf_preview.rs`, `notifications.rs`, dan fungsi non-Tauri dari `commands.rs`.
   5. Ubah fungsi ikon & thumbnail agar menyediakan raw RGBA (`Vec<u8>`, `u32`, `u32`) alih-alih wajib encode Base64.
   6. Pertahankan seluruh safety mechanism taskbar (`--taskbar-watchdog`, marker file crash-recovery, `SetConsoleCtrlHandler`, single-instance mutex/event).
 - **Verification Gate:**
-  - `cargo test --workspace` lolos (termasuk unit test existing dari `src-tauri` yang dipindahkan ke `bloom-core`/`bloom-win32`).
-  - Zero referensi `tauri::` di dalam `crates/bloom-core` dan `crates/bloom-win32`.
+  - `cargo test --workspace` lolos (termasuk unit test existing dari `src-tauri` yang dipindahkan ke `ethra-core`/`ethra-win32`).
+  - Zero referensi `tauri::` di dalam `crates/ethra-core` dan `crates/ethra-win32`.
 
 ---
 
@@ -213,7 +215,7 @@ Setiap fase didesain agar bisa diselesaikan dalam 1–3 sesi pengembangan, memil
   2. Buat pustaka komponen dasar di `ui/components/`: `BloomSwitch`, `BloomSlider`, `BloomSelect`, `BloomButton`, `SettingRow`, `SectionCard`, `TabSidebar`.
   3. Konversi ikon SVG yang dibutuhkan ke `ui/assets/icons/` dan font `Syne` ke `.ttf`.
   4. Bangun `ui/windows/settings.slint` beserta 6 tab (`General`, `Appearance`, `Notch`, `Dock`, `Overlays`, `About`) + banner announcement.
-  5. Implementasikan `crates/bloom-app/src/bridge/settings.rs`: baca/tulis settings.json, file dialog import/export via `rfd`, toggle autostart, cek/instal update, Mica backdrop, resize sesuai `scale`, dan system tray (`Open Settings`, `Restart`, `Quit`).
+  5. Implementasikan `crates/ethra-app/src/bridge/settings.rs`: baca/tulis settings.json, file dialog import/export via `rfd`, toggle autostart, cek/instal update, Mica backdrop, resize sesuai `scale`, dan system tray (`Open Settings`, `Restart`, `Quit`).
 - **Verification Gate:**
   - Semua 6 tab Settings tampil rapi, responsif terhadap perubahan tema & `scale`.
   - Mengubah setting tersimpan ke `%APPDATA%/bloom/settings.json` dan perubahan eksternal pada file terdeteksi otomatis.
@@ -227,10 +229,10 @@ Setiap fase didesain agar bisa diselesaikan dalam 1–3 sesi pengembangan, memil
 - **Tugas:**
   1. Bangun `ui/windows/overlay.slint` mencakup:
      - **Volume OSD** & **Brightness OSD** (slider interaktif + auto-hide timer + animasi masuk/keluar).
-     - **Per-App Volume Mixer** (daftar `AudioSession` + ikon aplikasi `SharedPixelBuffer` + mute toggle + pelaporan `volume_mixer_rect` ke `bloom-win32` agar click-through mati saat kursor di area mixer).
+     - **Per-App Volume Mixer** (daftar `AudioSession` + ikon aplikasi `SharedPixelBuffer` + mute toggle + pelaporan `volume_mixer_rect` ke `ethra-win32` agar click-through mati saat kursor di area mixer).
      - **Alt+Tab Switcher** (`ui/panels/alttab.slint`): grid window aktif, live DWM thumbnail (`SharedPixelBuffer`), siklus keyboard (`AltTabCycle`, `AltTabConfirm`, `AltTabClose`), tutup window langsung dari switcher.
      - **Splash screen** (opsional saat startup).
-  2. Hubungkan `WH_KEYBOARD_LL` & `WH_MOUSE_LL` dari `bloom-win32` ke `bridge/overlay.rs`.
+  2. Hubungkan `WH_KEYBOARD_LL` & `WH_MOUSE_LL` dari `ethra-win32` ke `bridge/overlay.rs`.
 - **Verification Gate:**
   - Tombol hardware volume/brightness memunculkan OSD halus, native Windows OSD tetap tersembunyi.
   - `Alt+Tab` menampilkan thumbnail live dengan cepat tanpa lag, pindah fokus window akurat, tidak pernah nyangkut saat `Alt` dilepas.
@@ -245,7 +247,7 @@ Setiap fase didesain agar bisa diselesaikan dalam 1–3 sesi pengembangan, memil
   1. Pecah UI menjadi sub-panel modular di `ui/panels/`:
      - `NotchHeader` / `TriggerIndicator` (pill/bar collapsed state, hover/click expand, smart overlap auto-hide).
      - `MediaWidget` (SMTC controls: play/pause/prev/next/seek, source selector, album art RGBA, audio visualizer FFT 30–60fps).
-     - `CalendarPanel` (`NotchCalendar` + tanggal merah dari modul `indonesia_holidays` di `bloom-core`).
+     - `CalendarPanel` (`NotchCalendar` + tanggal merah dari modul `indonesia_holidays` di `ethra-core`).
      - `WeatherWidget` (data dari Tokio weather worker).
      - `NotificationPanel` (Windows Toast history, unread badge, clear/remove/open app).
      - `ShelfPanel` (daftar max 10 file, preview thumbnail dari `shelf_preview`, copy/open/prune).
@@ -325,7 +327,7 @@ Karena migrasi ini akan dikerjakan dengan bantuan AI Agent, terapkan aturan beri
    - Berikan contoh 1 file komponen `.slint` + 1 file `bridge/*.rs` yang sudah berjalan (dari Fase 0/2) sebagai pola kanonis yang wajib diikuti AI di fase-fase berikutnya.
 4. **Satu Source of Truth untuk Settings & Events**
    - Pertahankan nama key `bloom-*` persis seperti di `SETTINGS.md` agar tidak ada migrasi data pengguna yang berisiko merusak config lama.
-   - Semua event dari `bloom-win32` ke UI harus lewat enum `ShellEvent` yang strongly-typed (bukan string literal rawan typo).
+   - Semua event dari `ethra-win32` ke UI harus lewat enum `ShellEvent` yang strongly-typed (bukan string literal rawan typo).
 5. **Aturan Keselamatan Taskbar (Non-Negotiable)**
    - Setiap kali AI menambah jalur exit, restart, panic handler, atau window close, wajib memanggil `restore_taskbar_and_release_appbars()`.
    - Saat development oleh AI Agent, sediakan flag environment `BLOOM_DEV_KEEP_TASKBAR=1` agar selama uji coba UI Slint, taskbar Windows developer tidak hilang jika build sedang eksperimental.

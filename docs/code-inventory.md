@@ -16,33 +16,48 @@
 | Asset Font & SVG lokal | 13 file | 1 font (`syne-800.woff2`) + 11 SF SVG + `react.svg` |
 | Ikon `lucide-react` terpakai | 115 ikon | Perlu diekspor sebagai SVG lokal untuk Slint (`ui/assets/icons/`) |
 | `#[tauri::command]` terdaftar | 133 command | Tersebar di 7 file Rust, didaftarkan di `main.rs` |
-| Event `app.emit` / `listen` | 35+ event | Dipetakan ke strongly-typed `enum ShellEvent` di `bloom-core` |
+| Event `app.emit` / `listen` | 35+ event | Dipetakan ke strongly-typed `enum ShellEvent` di `ethra-core` |
 | Key Settings (`bloom-*`) | 87 key | Tersimpan sebagai flat string JSON di `%APPDATA%/bloom/settings.json` (lihat `SETTINGS.md`) |
 | WebView Windows | 4 window | `main` (Notch), `dock`, `overlay`, `settings` |
+
+### 1.1 Workspace Slint yang Sudah Ada (snapshot 2026-12-12)
+
+Roadmap migrasi memakai crate target `ethra-*` yang sudah dibuat di Cargo workspace. Status migrasi saat inventaris ini diperbarui masih parsial; data berikut melengkapi peta kode Tauri legacy di bawah.
+
+| Area | File saat ini | Cakupan yang ditemukan | Gap untuk Fase 0–3 |
+|---|---|---|---|
+| Workspace | `Cargo.toml`, `crates/ethra-core/Cargo.toml`, `crates/ethra-win32/Cargo.toml`, `crates/ethra-overlay/Cargo.toml` | Slint dipin ke `=1.19.1`; members `ethra-core`, `ethra-win32`, `ethra-overlay`; `src-tauri` dikecualikan | Belum ada crate host Slint `ethra-app` |
+| Core | `crates/ethra-core/src/{alttab,audio,settings,types}.rs` | Model Alt+Tab, audio, tipe dan subset setting Overlay | Belum ada `ShellEvent`/EventBus, `EventSink`, `WindowController`, settings store penuh atau domain cuaca/notifikasi/Shelf |
+| Win32 | `crates/ethra-win32/src/{alttab,audio,brightness,icon,mouse,peek,window}.rs` | Sebagian Alt+Tab, audio, brightness, icon, mouse, peek dan window helper | Belum mencakup seluruh AppBar/taskbar lifecycle, SMTC/FFT, notifications, Shelf/OLE, tray dan domain lain roadmap |
+| Overlay Slint | `crates/ethra-overlay/{build.rs,src/main.rs,src/models.rs,src/bridge/*}`; `ui/windows/overlay.slint`; `ui/panels/{alttab,controls_osd,screen_corners,splash}.slint` | Overlay sidecar, Alt+Tab, controls OSD, screen corners dan splash | Belum ada bukti paritas penuh per-app mixer/RGBA, integrasi semua hook/click-through dan cleanup end-to-end |
+| Host aktif | `src-tauri/src/main.rs` | Tauri meluncurkan/menghentikan sidecar Slint `ethra-overlay` | Belum ada host Slint terpadu; Tauri/React tetap jalur aplikasi utama |
+| Settings | `src/Settings.tsx`, `src/settings/*`, `SETTINGS.md`; `crates/ethra-core/src/settings.rs` | React masih sumber perilaku 87 key; Rust memetakan subset settings Overlay | Window Slint enam tab dan bridge Settings belum ada |
+
+**Status gate:** Fase 0 belum dibuktikan lengkap (dua window dalam satu proses, Mica/tray/RGBA dan matriks renderer); Fase 1 parsial; Fase 2 belum dimulai; Fase 3 parsial. Fase 4 (Notch) menunggu penyelesaian dan QA gate Fase 0–3. Package Slint memakai prefix `ethra-*`; key/path settings pengguna tetap memakai `bloom-*` dan `%APPDATA%/bloom`.
 
 ---
 
 ## 2. Inventaris Backend Rust (`src-tauri/src/`)
 
-Setiap file dipetakan ke target crate Workspace Slint (`bloom-core`, `bloom-win32`, `bloom-app`) dan fase migrasi di [slint-migration-plan.md](./slint-migration-plan.md).
+Setiap file dipetakan ke target crate Workspace Slint (`ethra-core`, `ethra-win32`, `ethra-app`) dan fase migrasi di [slint-migration-plan.md](./slint-migration-plan.md).
 
 | File | Baris | Ref Tauri | Unit Test | Tanggung Jawab Utama | Target Crate Slint | Fase Migrasi |
 |---|---:|---:|---:|---|---|---|
-| `src-tauri/src/types.rs` | 125 | 0 | 0 | DTO & struct bersama (`MediaInfo`, `AppInfo`, `AltTabWindowInfo`, `AudioSessionInfo`, `WifiStatus`, `VirtualDesktopInfo`, `IntRect`, `SystemCommand`, dll.) | `bloom-core` | Fase 1 |
-| `src-tauri/src/diagnostics.rs` | 112 | 0 | 1 | Logging & diagnostik runtime | `bloom-core` | Fase 1 |
-| `src-tauri/src/shelf_preview.rs` | 295 | 0 | 2 | Generator thumbnail/preview file Shelf (gambar, PDF, Office ZIP) | `bloom-win32` / `bloom-core` | Fase 1 → 4 |
-| `src-tauri/src/tray.rs` | 903 | 0 | 3 | Scraper ikon system tray Windows (UIA/Win32), aktivasi & native context menu | `bloom-win32` | Fase 1 → 5C |
-| `src-tauri/src/state.rs` | 90 | 2 | 0 | Global atomics & locks (`SHUTTING_DOWN`, `NATIVE_TASKBAR_HIDDEN`, `APPBAR`, rects, caches, single-instance handles). Hanya butuh ganti `AppHandle` + `PhysicalPosition`/`PhysicalSize`. | `bloom-core` | Fase 1 |
-| `src-tauri/src/shelf.rs` | 261 | 5 | 0 | Win32 OLE drop target pada window `main`/notch + emit `shelf-drag-*` | `bloom-win32` | Fase 1 → 4 |
-| `src-tauri/src/utils.rs` | 1.558 | 6 | 11 | Cache & IO `settings.json`, `pinned_apps.json`, path `%APPDATA%/bloom`, helper monitor/DPI, icon extraction & caching | `bloom-core` (IO/settings) + `bloom-win32` (icon/monitor) | Fase 1 |
-| `src-tauri/src/dock_extras.rs` | 489 | 8 | 4 | Folder/drives/recycle bin dock extras, buka & eject drive | `bloom-win32` | Fase 1 → 5C |
-| `src-tauri/src/notifications.rs` | 256 | 11 | 0 | WinRT `UserNotificationListener` (riwayat toast Windows, clear/remove/open app) | `bloom-win32` | Fase 1 → 4 |
-| `src-tauri/src/wifi.rs` | 818 | 14 | 4 | Native Wi-Fi API (`Win32_NetworkManagement_WiFi`): list SSID, scan, connect, disconnect, forget, event watcher | `bloom-win32` | Fase 1 → 5D |
-| `src-tauri/src/bluetooth.rs` | 692 | 14 | 2 | WinRT Bluetooth (`Devices_Bluetooth`, `Devices_Radios`): list, connect, discovery, pair/unpair | `bloom-win32` | Fase 1 → 5D |
-| `src-tauri/src/updater.rs` | 442 | 16 | 6 | Cek rilis GitHub (`latest.json`), verifikasi signature, download & install update | `bloom-core` | Fase 1 → 2/6 |
-| `src-tauri/src/main.rs` | 532 | 26 | 0 | Entrypoint, single-instance mutex/event, `--taskbar-watchdog`, crash recovery marker, tray menu (`Open Settings`/`Restart`/`Quit`), `generate_handler!`, setup 4 window | `bloom-app/src/main.rs` | Fase 0 → 1 |
-| `src-tauri/src/services.rs` | 5.192 | 87 | 6 | Long-lived workers & hooks: `WH_KEYBOARD_LL` (Alt+Tab, Win+1..9, volume/brightness keys), `WH_MOUSE_LL` (click-through, edge hover, outside-click), `SetWinEventHook`, AppBar, taskbar hide/restore, WASAPI audio + FFT visualizer (`rustfft`), SMTC media, WMI brightness, DWM thumbnail capture, system accent watcher | `bloom-win32` (pecah per sub-modul saat migrasi) | Fase 1 |
-| `src-tauri/src/commands.rs` | 5.786 | 241 | 15 | Permukaan IPC utama (~107 command) + banyak logika Win32 (app launch, icon/thumbnail, audio sessions, power presets, virtual desktop, monitor/AppBar sync, autostart registry) | Pisah: logika Win32 → `bloom-win32`, adapter UI → `bloom-app/src/bridge/*` | Fase 1 → 5 |
+| `src-tauri/src/types.rs` | 125 | 0 | 0 | DTO & struct bersama (`MediaInfo`, `AppInfo`, `AltTabWindowInfo`, `AudioSessionInfo`, `WifiStatus`, `VirtualDesktopInfo`, `IntRect`, `SystemCommand`, dll.) | `ethra-core` | Fase 1 |
+| `src-tauri/src/diagnostics.rs` | 112 | 0 | 1 | Logging & diagnostik runtime | `ethra-core` | Fase 1 |
+| `src-tauri/src/shelf_preview.rs` | 295 | 0 | 2 | Generator thumbnail/preview file Shelf (gambar, PDF, Office ZIP) | `ethra-win32` / `ethra-core` | Fase 1 → 4 |
+| `src-tauri/src/tray.rs` | 903 | 0 | 3 | Scraper ikon system tray Windows (UIA/Win32), aktivasi & native context menu | `ethra-win32` | Fase 1 → 5C |
+| `src-tauri/src/state.rs` | 90 | 2 | 0 | Global atomics & locks (`SHUTTING_DOWN`, `NATIVE_TASKBAR_HIDDEN`, `APPBAR`, rects, caches, single-instance handles). Hanya butuh ganti `AppHandle` + `PhysicalPosition`/`PhysicalSize`. | `ethra-core` | Fase 1 |
+| `src-tauri/src/shelf.rs` | 261 | 5 | 0 | Win32 OLE drop target pada window `main`/notch + emit `shelf-drag-*` | `ethra-win32` | Fase 1 → 4 |
+| `src-tauri/src/utils.rs` | 1.558 | 6 | 11 | Cache & IO `settings.json`, `pinned_apps.json`, path `%APPDATA%/bloom`, helper monitor/DPI, icon extraction & caching | `ethra-core` (IO/settings) + `ethra-win32` (icon/monitor) | Fase 1 |
+| `src-tauri/src/dock_extras.rs` | 489 | 8 | 4 | Folder/drives/recycle bin dock extras, buka & eject drive | `ethra-win32` | Fase 1 → 5C |
+| `src-tauri/src/notifications.rs` | 256 | 11 | 0 | WinRT `UserNotificationListener` (riwayat toast Windows, clear/remove/open app) | `ethra-win32` | Fase 1 → 4 |
+| `src-tauri/src/wifi.rs` | 818 | 14 | 4 | Native Wi-Fi API (`Win32_NetworkManagement_WiFi`): list SSID, scan, connect, disconnect, forget, event watcher | `ethra-win32` | Fase 1 → 5D |
+| `src-tauri/src/bluetooth.rs` | 692 | 14 | 2 | WinRT Bluetooth (`Devices_Bluetooth`, `Devices_Radios`): list, connect, discovery, pair/unpair | `ethra-win32` | Fase 1 → 5D |
+| `src-tauri/src/updater.rs` | 442 | 16 | 6 | Cek rilis GitHub (`latest.json`), verifikasi signature, download & install update | `ethra-core` | Fase 1 → 2/6 |
+| `src-tauri/src/main.rs` | 532 | 26 | 0 | Entrypoint, single-instance mutex/event, `--taskbar-watchdog`, crash recovery marker, tray menu (`Open Settings`/`Restart`/`Quit`), `generate_handler!`, setup 4 window | `ethra-app/src/main.rs` | Fase 0 → 1 |
+| `src-tauri/src/services.rs` | 5.192 | 87 | 6 | Long-lived workers & hooks: `WH_KEYBOARD_LL` (Alt+Tab, Win+1..9, volume/brightness keys), `WH_MOUSE_LL` (click-through, edge hover, outside-click), `SetWinEventHook`, AppBar, taskbar hide/restore, WASAPI audio + FFT visualizer (`rustfft`), SMTC media, WMI brightness, DWM thumbnail capture, system accent watcher | `ethra-win32` (pecah per sub-modul saat migrasi) | Fase 1 |
+| `src-tauri/src/commands.rs` | 5.786 | 241 | 15 | Permukaan IPC utama (~107 command) + banyak logika Win32 (app launch, icon/thumbnail, audio sessions, power presets, virtual desktop, monitor/AppBar sync, autostart registry) | Pisah: logika Win32 → `ethra-win32`, adapter UI → `ethra-app/src/bridge/*` | Fase 1 → 5 |
 | `src-tauri/src/lib.rs` | 1 | 0 | 0 | Stub kosong | Dihapus di workspace baru | Fase 7 |
 
 ---
@@ -58,7 +73,7 @@ Dikelompokkan berdasarkan 4 window UI sesuai urutan prioritas migrasi di [slint-
 | `settings.html` | — | HTML entry window `settings` | Dihapus (diganti `ui/windows/settings.slint`) |
 | `src/Settings.tsx` | 321 | Shell window Settings, navigasi 6 tab, announcement banner, Mica | `ui/windows/settings.slint` + `bridge/settings.rs` |
 | `src/Settings.css` | 1.001 | Styling Settings | `ui/theme/tokens.slint` + `ui/components/*` |
-| `src/settings/useSettings.ts` | 1.245 | State seluruh 87 key `bloom-*`, import/export/reset, autostart, update | `bridge/settings.rs` + `bloom-core` |
+| `src/settings/useSettings.ts` | 1.245 | State seluruh 87 key `bloom-*`, import/export/reset, autostart, update | `bridge/settings.rs` + `ethra-core` |
 | `src/settings/GeneralTab.tsx` | 101 | Tab General (autostart, scale, bahasa/format, backup) | `ui/panels/settings_general.slint` |
 | `src/settings/AppearanceTab.tsx` | 583 | Tab Appearance (tema, accent, opacity, blur/brightness/saturation, corners) | `ui/panels/settings_appearance.slint` |
 | `src/settings/NotchTab.tsx` | 343 | Tab Notch (mode, posisi, display, hover/edge, calendar, weather, media, shelf) | `ui/panels/settings_notch.slint` |
@@ -66,7 +81,7 @@ Dikelompokkan berdasarkan 4 window UI sesuai urutan prioritas migrasi di [slint-
 | `src/settings/OverlaysTab.tsx` | 98 | Tab Overlays (Volume/Brightness OSD, edge trigger, Alt+Tab) | `ui/panels/settings_overlays.slint` |
 | `src/settings/AboutTab.tsx` | 128 | Tab About (versi, cek/install update, tautan) | `ui/panels/settings_about.slint` |
 | `src/settings/SettingRow.tsx` | 30 | Komponen baris setting reusable | `ui/components/setting_row.slint` |
-| `src/settings/types.ts` | 24 | Tipe tab & state settings | `bloom-core` |
+| `src/settings/types.ts` | 24 | Tipe tab & state settings | `ethra-core` |
 | `src/settings/index.ts` | 9 | Barrel exports | — |
 
 ### 3.2 Prioritas #2 — Window `overlay` (Fase 3)
@@ -92,8 +107,8 @@ Dikelompokkan berdasarkan 4 window UI sesuai urutan prioritas migrasi di [slint-
 | `src/components/CaelestiaTopPanel.css` | 3.284 | Styling Caelestia Top Panel | `ui/panels/caelestia_top_panel.slint` |
 | `src/components/NotchCalendar.tsx` | 321 | Kalender bulanan + hari libur Indonesia | `ui/panels/calendar_panel.slint` |
 | `src/components/ShelfTypeIcon.tsx` | 114 | Ikon berdasarkan tipe file Shelf | `ui/components/shelf_type_icon.slint` |
-| `src/utils/indonesiaHolidays.ts` | 139 | Data & logika tanggal merah Indonesia | Port ke `bloom-core/src/indonesia_holidays.rs` |
-| `src/hooks/useWeather.ts` | 321 | Fetch cuaca (Open-Meteo, geocoding, ipapi) + cache | Port ke Tokio worker di `bloom-core/src/weather.rs` |
+| `src/utils/indonesiaHolidays.ts` | 139 | Data & logika tanggal merah Indonesia | Port ke `ethra-core/src/indonesia_holidays.rs` |
+| `src/hooks/useWeather.ts` | 321 | Fetch cuaca (Open-Meteo, geocoding, ipapi) + cache | Port ke Tokio worker di `ethra-core/src/weather.rs` |
 
 ### 3.4 Prioritas #4 — Window `dock` & Quick Panels (Fase 5A–5D)
 
@@ -102,8 +117,8 @@ Dikelompokkan berdasarkan 4 window UI sesuai urutan prioritas migrasi di [slint-
 | `dock.html` + `src/dock-main.tsx` | 10 | Entry window `dock` | Dihapus (`ui/windows/dock.slint`) |
 | `src/Dock.tsx` | 3.708 | **File terbesar frontend:** Pinned + running apps, grouping browser profile/PWA, context menu, drag-to-reorder (`@dnd-kit`), hover preview, Win+1..9, dock extras, quick panels host | Pecah ke `ui/windows/dock.slint` + `ui/panels/*` + `bridge/dock.rs` (Fase 5A–5D) |
 | `src/Dock.css` | 2.008 | Styling Dock | `ui/windows/dock.slint` |
-| `src/dockApps.ts` | 131 | Helper identitas aplikasi & grouping browser/profile | Port ke `bloom-core` (dengan unit test dari `scripts/dockApps.test.ts`) |
-| `src/dockExtras.ts` | 75 | Helper struktur item dock extras | Port ke `bloom-core` (dengan unit test dari `scripts/dockExtras.test.ts`) |
+| `src/dockApps.ts` | 131 | Helper identitas aplikasi & grouping browser/profile | Port ke `ethra-core` (dengan unit test dari `scripts/dockApps.test.ts`) |
+| `src/dockExtras.ts` | 75 | Helper struktur item dock extras | Port ke `ethra-core` (dengan unit test dari `scripts/dockExtras.test.ts`) |
 | `src/components/morph/useHoverMorph.ts` | 105 | Logika animasi hover morph dock | Slint `animate` + state machine (Fase 5B) |
 | `src/components/morph/AppHoverPopover.tsx` + `.css` | 157 | Popover preview multi-window + peek/unpeek | `ui/panels/app_hover_popover.slint` (Fase 5B) |
 | `src/components/DockSystrayView.tsx` | 147 | Mirror ikon system tray Windows di dock | `ui/panels/dock_systray.slint` (Fase 5C) |
@@ -117,12 +132,12 @@ Dikelompokkan berdasarkan 4 window UI sesuai urutan prioritas migrasi di [slint-
 
 | File | Baris | Peran | Target Slint |
 |---|---:|---|---|
-| `src/theme.ts` | 431 | Token tema (dark/light, accent Windows, opacity, brightness, saturation, CSS vars) | `ui/theme/tokens.slint` + `bloom-core` (Fase 2) |
+| `src/theme.ts` | 431 | Token tema (dark/light, accent Windows, opacity, brightness, saturation, CSS vars) | `ui/theme/tokens.slint` + `ethra-core` (Fase 2) |
 | `src/hooks/useSettingsSync.ts` | 71 | Listener `settings-changed` / `settings-external-changed`, normalisasi string → bool/num | Diganti `EventBus` → `ShellEvent::SettingsChanged` |
-| `src/hooks/settingsMirror.ts` | 41 | Mirror `localStorage` ↔ `settings.json` | Tidak perlu di Slint (langsung baca `bloom-core` cache) |
-| `src/hooks/useAnnouncement.ts` | 113 | Fetch pengumuman dari `bloom.sehaz.space` / GitHub raw | Port ke Tokio worker di `bloom-core/src/announcement.rs` |
+| `src/hooks/settingsMirror.ts` | 41 | Mirror `localStorage` ↔ `settings.json` | Tidak perlu di Slint (langsung baca `ethra-core` cache) |
+| `src/hooks/useAnnouncement.ts` | 113 | Fetch pengumuman dari `bloom.sehaz.space` / GitHub raw | Port ke Tokio worker di `ethra-core/src/announcement.rs` |
 | `src/hooks/useTrailingThrottle.ts` | 45 | Helper throttle event UI | Rust timer / debounce di `bridge/` |
-| `src/updater.ts` | 6 | Helper tipe updater frontend | `bloom-core/src/updater.rs` |
+| `src/updater.ts` | 6 | Helper tipe updater frontend | `ethra-core/src/updater.rs` |
 | `src/icons/*.tsx` (12 file) + `src/icons/sf/*.svg` (11 file) | ~125 | Wrapper React untuk 11 ikon SF SVG + `GithubIcon` | Salin langsung SVG ke `ui/assets/icons/` |
 | `src/assets/fonts/syne-800.woff2` | — | Font judul/jam (`Syne ExtraBold`) | Konversi ke `.ttf` → `ui/assets/fonts/Syne-ExtraBold.ttf` |
 
@@ -130,7 +145,7 @@ Dikelompokkan berdasarkan 4 window UI sesuai urutan prioritas migrasi di [slint-
 
 ## 4. Inventaris Kontrak IPC (`#[tauri::command]` — 133 Command)
 
-Di arsitektur Slint, seluruh command ini berubah menjadi panggilan fungsi Rust langsung dari `crates/bloom-app/src/bridge/*.rs` ke `bloom-core` / `bloom-win32`.
+Di arsitektur Slint, seluruh command ini berubah menjadi panggilan fungsi Rust langsung dari `crates/ethra-app/src/bridge/*.rs` ke `ethra-core` / `ethra-win32`.
 
 | Domain | Sumber File | Jml | Daftar Command |
 |---|---|---:|---|
@@ -153,7 +168,7 @@ Di arsitektur Slint, seluruh command ini berubah menjadi panggilan fungsi Rust l
 
 ## 5. Inventaris Event Bus (`app.emit` ↔ `listen` → `ShellEvent`)
 
-Seluruh event string di bawah akan dipetakan ke `enum ShellEvent` di `crates/bloom-core` dan didistribusikan lewat `EventSink` → `slint::invoke_from_event_loop(...)`.
+Seluruh event string di bawah akan dipetakan ke `enum ShellEvent` di `crates/ethra-core` dan didistribusikan lewat `EventSink` → `slint::invoke_from_event_loop(...)`.
 
 | Domain | Event Name | Pengirim (Rust) | Pendengar (Frontend) |
 |---|---|---|---|
@@ -173,7 +188,7 @@ Seluruh event string di bawah akan dipetakan ke `enum ShellEvent` di `crates/blo
 
 ### 6.1 Dependensi Rust (`src-tauri/Cargo.toml`)
 - **Dihapus saat migrasi Slint:** `tauri`, `tauri-build`, `tauri-plugin-opener`, `tauri-plugin-autostart`, `tauri-plugin-clipboard-manager`, `tauri-plugin-updater`, `tauri-plugin-drag`, `tauri-plugin-dialog`, `webview2-com`.
-- **Dipertahankan / Dipindah ke `bloom-core` & `bloom-win32`:** `windows = "0.62"` (dengan 50+ feature Win32/WinRT yang sudah eksplisit), `windows-core = "0.62"`, `windows-collections = "0.3"`, `serde`, `serde_json`, `tokio`, `wmi`, `image`, `zip`, `rustfft`, `window-vibrancy` (dipakai langsung pada `HWND` Slint untuk Mica).
+- **Dipertahankan / Dipindah ke `ethra-core` & `ethra-win32`:** `windows = "0.62"` (dengan 50+ feature Win32/WinRT yang sudah eksplisit), `windows-core = "0.62"`, `windows-collections = "0.3"`, `serde`, `serde_json`, `tokio`, `wmi`, `image`, `zip`, `rustfft`, `window-vibrancy` (dipakai langsung pada `HWND` Slint untuk Mica).
 - **Crate baru pengganti (di workspace Slint):** `slint` + `slint-build` (`backend-winit`, `renderer-skia`/`femtovg`, `raw-window-handle-06`), `tray-icon`, `muda`, `rfd`, `arboard`, `reqwest` (`rustls-tls`), `semver`, `open` (atau `ShellExecuteW`).
 
 ### 6.2 Dependensi Frontend (`package.json`) & Konfigurasi
