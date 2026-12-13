@@ -11,7 +11,7 @@
 | Urutan | Tanggal | Modul / Area | Mode / Tier | Judul Pekerjaan | Status | Work Doc / Referensi | Commit |
 |---|---|---|---|---|---|---|---|
 | `#001` | `2026-12-12` | `docs` / `orchestrator` | `CHORE` / `LITE` | Inventaris kode migrasi Slint, autorun `/bloom-orchestrator`, aturan wajib baca inventaris, log pekerjaan & tanggal+urutan plan | `COMPLETED` | [code-inventory.md](./code-inventory.md) | `docs(orchestrator)` |
-| `#003` | `2026-12-12` | `slint-migration` | `REFACTOR` / `FULL` | Menuntaskan prasyarat Slint sebelum Notch | `IN_PROGRESS` | [work doc #003](./2026-12-12-003-slint-prerequisites.md) | `A1 1c543f7`, `A2 a8c5955`, `B1 a8b6bff/92bc6f9`, `B2a fa817ac`, `B2b 01b9224`, `B3 9c27f22`, `C1 24474d9`, `C2a 532db39`, `C2b1 586aa2a`, `C2b2a 678d0c9`, `C2b2b 57facf2`, `C2b2c 6465d1c`, `C3a 78296ae`, `C3b 3320249`, `C4 b053ab4`, `C5 ff1cff7`, `C6a d9d53be`, `C6b 8ef18ab`, `C7 0392936/8761be1`, `C8 2fcb364`, `D1 b867ace`, `D2 4edd5a1`, `D3 519721d`, `D4 56cf52a`, `D5 0829b67`, `D6a fba18d6` |
+| `#003` | `2026-12-12` | `slint-migration` | `REFACTOR` / `FULL` | Menuntaskan prasyarat Slint sebelum Notch | `IN_PROGRESS` | [work doc #003](./2026-12-12-003-slint-prerequisites.md) | `A1 1c543f7`, `A2 a8c5955`, `B1 a8b6bff/92bc6f9`, `B2a fa817ac`, `B2b 01b9224`, `B3 9c27f22`, `C1 24474d9`, `C2a 532db39`, `C2b1 586aa2a`, `C2b2a 678d0c9`, `C2b2b 57facf2`, `C2b2c 6465d1c`, `C3a 78296ae`, `C3b 3320249`, `C4 b053ab4`, `C5 ff1cff7`, `C6a d9d53be`, `C6b 8ef18ab`, `C7 0392936/8761be1`, `C8 2fcb364`, `D1 b867ace`, `D2 4edd5a1`, `D3 519721d`, `D4 56cf52a`, `D5 0829b67`, `D6a fba18d6`, `D6b 4f43cf3` |
 
 ---
 
@@ -58,3 +58,4 @@
   25. Fase C7 menambahkan guard registrasi HWND reverse-order dan memindahkan lookup ke event loop aktif setelah smoke menemukan HWND belum siap saat `show()` kembali. Retry terbatas berhasil mendaftarkan dua window; controlled loop quit mencatat cleanup dua registrasi dan keluar 0. Tes dua HWND dan QA akhir 44 tes PASS. **Checkpoint:** `0392936`, remediation `8761be1`.
   26. Fase C8 menutup Fase C setelah QA independen workspace/Tauri, kontrak 40 event, settings, producer, hook dan controller lulus; smoke Winit mengonfirmasi registrasi/cleanup. Fase C ditandai `DONE`; Fase D tetap berjalan. **Checkpoint:** docs `2fcb364`.
   27. Fase D6a memindahkan AppInfo dan VirtualDesktopInfo ke core dengan re-export Tauri; test serde menjaga shape, omission/null dan round-trip. QA workspace 46 tes dan Tauri check PASS. **Checkpoint:** `fba18d6`.
+  28. Fase D6b memindahkan brightness/volume/timestamp ke `DisplayControlState`; singleton `Arc` dimiliki Tauri dan dipakai bersama oleh commands dan workers. QA workspace check/Clippy/tests (49), Tauri check, dan diff-check PASS. **Checkpoint:** `4f43cf3`.

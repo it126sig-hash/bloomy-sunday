@@ -32,3 +32,4 @@ Migrasikan Bloom dari Tauri + React ke host Slint secara bertahap, sambil menjag
 - 2026-12-13: C7 menambahkan guard registrasi HWND host yang rollback dan unregister terbalik pada semua hasil event loop; tes dua HWND memverifikasi geometri, visibility, dan click-through secara terpisah.
 - 2026-12-13: C7 menunda registrasi HWND sampai event loop Winit aktif setelah smoke menemukan handle belum siap langsung setelah `show()`; retry terbatas dan cleanup dua HWND diverifikasi pada smoke. C8 menutup Fase C setelah gate workspace/Tauri PASS.
 - 2026-12-13: D6a memindahkan `AppInfo` dan `VirtualDesktopInfo` ke `ethra-core::types` dengan re-export Tauri dan tes Serde kompatibilitas.
+- 2026-12-13: D6b memindahkan nilai display-control ke `DisplayControlState` host-independent; singleton `Arc` tetap dimiliki Tauri dan dibagi command/worker.
