@@ -42,7 +42,7 @@
 | **C6b** | Producer mouse/edge dan shutdown hook | `bloom-rust` + `bloom-qa` | `DONE` | `8ef18ab` | Mouse hook memakai EventSink yang sama; thread membuat message queue sebelum siap, menerima `WM_QUIT`, melepas HHOOK pada thread pemilik, lalu di-join setelah `ui.run()` berhasil atau gagal. Kegagalan stop dilaporkan; OS membersihkan hook jika proses berakhir. |
 | **C7** | Lifecycle host WindowController | `bloom-rust` + `bloom-qa` | `DONE` | `0392936`, `8761be1` | Host menunggu event loop Winit aktif lalu mencoba registrasi HWND pada 50/300/1000 ms; RAII guard membatalkan registrasi terbalik pada setup failure, error loop, dan exit normal. Tes dua HWND menguji operasi native secara independen. |
 | **C8** | QA akhir dan penutupan Fase C | `bloom-qa` + `bloom-docs` | `DONE` | `2fcb364` | QA workspace/Tauri dan smoke Winit PASS; kedua HWND terdaftar dan guard melaporkan cleanup dua registrasi setelah event loop ditutup. C tetap memakai adapter panggilan HWND pada thread pemanggil sesuai batas C3b. |
-| **D** | Port domain backend core/Win32 | `bloom-rust` + `bloom-qa` | `IN_PROGRESS` | `-` | D1–D10c2 dan D11a–D11c selesai; service Bluetooth sudah dipakai adapter Tauri dengan kontrak lama. Teardown watcher D11d, D12–D17 dan gate backend akhir masih menunggu. |
+| **D** | Port domain backend core/Win32 | `bloom-rust` + `bloom-qa` | `IN_PROGRESS` | `-` | D1–D10c2 dan D11a–D11d selesai; semua jalur exit/restart mematikan Bluetooth service sebelum cleanup taskbar/AppBar. D12–D17 dan gate backend akhir masih menunggu. |
 | **D1** | Pindahkan DTO MediaSessionItem ke ethra-core | `bloom-rust` + `bloom-qa` | `DONE` | `b867ace` | Satu DTO kanonis di core dengan re-export ke event dan Tauri; shape JSON dipertahankan. |
 | **D2** | Pindahkan logger diagnostik ke ethra-core | `bloom-rust` + `bloom-qa` | `DONE` | `4edd5a1` | Wrapper Tauri menjaga API, lokasi log, panic hook, dan versi startup. |
 | **D3** | Satukan AudioSessionInfo di ethra-core | `bloom-rust` + `bloom-qa` | `DONE` | `519721d` | Tipe audio core kini serializable; duplicate Tauri diganti re-export tanpa mengubah callers. |
@@ -65,6 +65,7 @@
 | **D11b1** | Prasyarat dependency Bluetooth WinRT | `bloom-rust` + `bloom-qa` | `DONE` | `66dd4ac` | Fitur Windows Bluetooth/Enumeration/FunctionDiscovery/KernelStreaming/Shell PropertiesSystem dan `windows-collections 0.3.2` ditambahkan ke workspace crate dan lockfile Tauri. Workspace 80 tes; Tauri 47 lulus/1 ignored; Clippy memiliki 13 warning lama di luar perubahan ini. Implementasi layanan Bluetooth tetap D11b2. |
 | **D11b2** | Layanan Bluetooth native dan lifecycle operasi | `bloom-rust` + `bloom-qa` | `DONE` | `e717c9b` | Service Win32 menerima EventSink, menangani list/audio connect/disconnect/discovery/pair/respond/unpair, memiliki watcher paired/discovery dan stop idempoten yang menolak operasi baru, membatalkan jawaban pairing dan drain callback/operasi aktif. Workspace 87 tes (32 Win32); Tauri 47 lulus/1 ignored; 13 warning Clippy Tauri lama. Tauri masih memakai implementasi lama sampai D11c; smoke perangkat Bluetooth belum dilakukan. |
 | **D11c** | Adapter command Bluetooth Tauri | `bloom-rust` + `bloom-qa` | `DONE` | `fb6eb02` | Adapter singleton `Arc<BluetoothService>` meneruskan nama/payload EventSink raw; enam command dan `spawn_blocking` tetap, `BtDevice` path lama dire-export. Setup memulai watcher asynchronously; kegagalan dicatat tanpa membatalkan setup. QA audit enam IPC declaration/registration/frontend arguments; workspace 87 tes, Tauri 45 lulus/1 ignored; smoke perangkat fisik masih perlu. Stop pada semua shutdown path dijadwalkan D11d. |
+| **D11d** | Shutdown Bluetooth sebelum cleanup taskbar/AppBar | `bloom-rust` + `bloom-qa` | `DONE` | `5cd71c3` | Stop berurutan di console-control, tray Quit/Restart, helper command Quit/Restart, updater before-exit dan RunEvent Exit fallback; no-op sebelum init/idempoten, error dicatat dan cleanup berlanjut. Exit fallback juga unregister AppBar sebelum restore taskbar; urutan Wi-Fi→Notifications dipertahankan. Workspace 87 tes, Tauri 45 lulus/1 ignored; smoke Bluetooth fisik belum dilakukan. |
 | **E** | Design system Slint untuk Settings | `bloom-frontend` | `TODO` | `-` | Theme dan komponen dasar. |
 | **F** | Migrasi Settings window dan bridge | `bloom-rust` + `bloom-frontend` | `TODO` | `-` | Keenam tab dan operasi file/settings. |
 | **G** | Lengkapi Overlay dan integrasi native | `bloom-rust` + `bloom-frontend` | `TODO` | `-` | OSD, mixer, Alt+Tab, click-through, lifecycle. |
@@ -343,8 +344,14 @@
 - **Verifikasi:** QA independen PASS; enam declaration/registrasi/caller IPC diaudit; workspace 87 tes, Tauri 45 lulus/1 ignored, check/Clippy/rustfmt/diff-check lulus; 13 warning Tauri lama.
 - **Batas:** Smoke list/connect/discovery/pairing dengan perangkat Bluetooth fisik belum dilakukan. Stop service di jalur shutdown host masih D11d. **Checkpoint:** `fb6eb02`.
 
+### 2026-12-13 — Fase D11d — Lifecycle Bluetooth watcher pada shutdown (`bloom-rust` + `bloom-qa`)
+- **File:** `src-tauri/src/bluetooth.rs`, `src-tauri/src/main.rs`, `src-tauri/src/commands.rs`, `src-tauri/src/updater.rs`.
+- **Implementasi:** Stop dijalankan sebelum cleanup pada console-control, tray dan command Quit/Restart, updater before-exit serta RunEvent Exit; no-op sebelum init/idempoten, error tercatat dan cleanup tidak dihentikan. Exit fallback turut melepas AppBar sebelum restore taskbar.
+- **Verifikasi:** QA independen remediation PASS; workspace 87 tes, Tauri 45 lulus/1 ignored, check/Clippy/rustfmt/diff-check PASS; 13 warning Tauri sudah ada sebelumnya. Urutan Wi-Fi→Notifications tetap. **Checkpoint:** `5cd71c3`.
+- **Batas:** Operasi Bluetooth nyata belum smoke-tested; seluruh jalur cleanup telah terhubung secara statis.
+
 ## 4. Ringkasan File Final
 
 - **Fase C:** `DONE`. EventSink, producer Alt+Tab/mouse, settings lock/path, hook shutdown, dan lifecycle WindowController siap sebagai fondasi migrasi fitur.
-- **Fase D:** tetap `IN_PROGRESS`; D1–D10c2 dan D11a–D11c selesai. Teardown watcher D11d, D12–D17, dan QA gate akhir backend masih perlu dikerjakan sebelum plan #003 dapat difinalisasi.
+- **Fase D:** tetap `IN_PROGRESS`; D1–D10c2 dan D11a–D11d selesai. D12–D17 serta QA gate akhir backend masih perlu dikerjakan sebelum plan #003 dapat difinalisasi.
 - **Risiko tersisa:** perbaikan settings bila file kanonis malformed masih manual; `PostThreadMessageW` yang gagal berulang dapat menghalangi unhook sebelum process exit; operasi HWND harus dilakukan pada thread/context DPI yang sesuai.
