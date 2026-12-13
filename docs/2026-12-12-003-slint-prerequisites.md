@@ -39,7 +39,7 @@
 | **C4** | Lock settings lintas proses dan penyatuan path | `bloom-rust` + `bloom-qa` | `DONE` | `b053ab4` | Tauri dan Slint memakai `%APPDATA%/bloom/settings.json`; jalur lama dimigrasikan sekali dengan legacy source tetap utuh dan update berkoordinasi melalui sibling file lock. |
 | **C5** | Dispatcher EventSink host Slint | `bloom-rust` + `bloom-qa` | `DONE` | `ff1cff7` | Router mendaftarkan handler berdasarkan nama event; payload raw diteruskan di event loop Slint, dengan fallback log untuk event yang belum didaftarkan. Tes headless membuktikan thread delivery dan tes error memeriksa propagasi enqueue. |
 | **C6a** | Producer Alt+Tab melalui EventSink | `bloom-rust` + `bloom-qa` | `DONE` | `d9d53be` | Keyboard dan edge Alt+Tab mengirim `ShellEvent` melalui satu sink; overlay menerima hanya lima varian Alt+Tab dan mempertahankan handler UI bertipe tanpa dispatch ganda. |
-| **C6b** | Producer mouse/edge dan shutdown hook | `bloom-rust` + `bloom-qa` | `DONE` | `PENDING` | Mouse hook memakai EventSink yang sama; thread membuat message queue sebelum siap, menerima `WM_QUIT`, melepas HHOOK pada thread pemilik, lalu di-join setelah `ui.run()` berhasil atau gagal. Kegagalan stop dilaporkan; OS membersihkan hook jika proses berakhir. |
+| **C6b** | Producer mouse/edge dan shutdown hook | `bloom-rust` + `bloom-qa` | `DONE` | `8ef18ab` | Mouse hook memakai EventSink yang sama; thread membuat message queue sebelum siap, menerima `WM_QUIT`, melepas HHOOK pada thread pemilik, lalu di-join setelah `ui.run()` berhasil atau gagal. Kegagalan stop dilaporkan; OS membersihkan hook jika proses berakhir. |
 | **D** | Port domain backend core/Win32 | `bloom-rust` + `bloom-qa` | `IN_PROGRESS` | `-` | D1–D5 memindahkan DTO media/audio/Wi-Fi/rect dan logger; state, updater, serta domain services lainnya masih menunggu subfase berikutnya. |
 | **D1** | Pindahkan DTO MediaSessionItem ke ethra-core | `bloom-rust` + `bloom-qa` | `DONE` | `b867ace` | Satu DTO kanonis di core dengan re-export ke event dan Tauri; shape JSON dipertahankan. |
 | **D2** | Pindahkan logger diagnostik ke ethra-core | `bloom-rust` + `bloom-qa` | `DONE` | `4edd5a1` | Wrapper Tauri menjaga API, lokasi log, panic hook, dan versi startup. |
@@ -203,7 +203,7 @@
 - **Implementasi:** Kedua hook kini menerima EventSink yang sama. Hook thread menunggu message queue dan instalasi berhasil sebelum melaporkan siap; handle memiliki shutdown eksplisit via `WM_QUIT`, unhook pada thread pemilik, dan join. Bridge memiliki kedua handle dan menutupnya setelah `ui.run()` selesai maupun gagal; kegagalan pengiriman stop dikembalikan sebagai error, dengan retry best-effort pada Drop.
 - **Verifikasi:** QA independen PASS; workspace check/Clippy/test (43 tes) dan `git diff --check` PASS. Hook belum diuji interaktif di desktop Windows; jalur API stop/unhook ditinjau statis dan oleh compiler.
 - **Batas diketahui:** Bila `PostThreadMessageW` gagal berulang ketika thread masih hidup, shutdown melaporkan error dan retry Drop dapat tetap gagal; thread terlepas saat proses berakhir, lalu Windows membersihkan hook.
-- **Status:** `DONE`; checkpoint akan diisi setelah commit.
+- **Status:** `DONE`; checkpoint `8ef18ab`.
 
 ## 4. Ringkasan File Final
 
