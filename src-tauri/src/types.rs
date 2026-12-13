@@ -1,5 +1,6 @@
 use serde::{Deserialize, Serialize};
 
+pub use ethra_core::audio::AudioSessionInfo;
 pub use ethra_core::types::MediaSessionItem;
 
 #[derive(Deserialize, Debug)]
@@ -110,15 +111,6 @@ pub struct WifiStatus {
     pub ssid: Option<String>,
     pub ip: Option<String>,
     pub vpn: Option<String>,
-}
-
-#[derive(Clone, Serialize)]
-pub struct AudioSessionInfo {
-    pub pid: u32,
-    pub name: String,
-    pub process_path: Option<String>,
-    pub volume: f32,
-    pub is_muted: bool,
 }
 
 #[derive(Clone, Serialize, Deserialize, Debug)]
