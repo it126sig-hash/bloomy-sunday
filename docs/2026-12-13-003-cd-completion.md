@@ -19,7 +19,8 @@ Melanjutkan penyelesaian backend migrasi Slint secara modular sambil menjaga kon
 | D12a | DTO `ShelfPreview` di core dan re-export Tauri | `DONE` | `c85ed8f` | QA PASS; shape JSON kompatibel. |
 | D12b | Dependency preview Win32 | `DONE` | `075095e` | Image codec dibatasi ke format Shelf; dependency Tauri dipertahankan. |
 | D12b2 | Sinkronisasi `src-tauri/Cargo.lock` untuk dependency crate Win32 | `DONE` | `f2116ef` | Lock hanya menambahkan base64/image/zip untuk `ethra-win32`; Tauri locked check/test lulus. |
-| D12c–D12f | Service preview, drag-in, adapter/lifecycle dan audit drag-out | `TODO` | `-` | Urutan serta file scope ada di [implementation plan #003](../implementation_plan-003-cd-completion.md). |
+| D12c | Service preview di Win32 dan adapter data URI Tauri | `DONE` | `109739b` | Workspace 95 tes/check/Clippy; Tauri 43 lulus/1 ignored/check; Explorer/PDF runtime smoke belum dilakukan. |
+| D12d–D12f | Native drag-in, adapter/lifecycle dan audit drag-out | `TODO` | `-` | Urutan serta file scope ada di [implementation plan #003](../implementation_plan-003-cd-completion.md). |
 | D13–D17 | Dock extras, tray, services, command slices dan gate backend | `TODO` | `-` | Dikerjakan setelah Shelf. |
 
 ## 3. Log Progres & Debugging
@@ -38,6 +39,11 @@ Melanjutkan penyelesaian backend migrasi Slint secara modular sambil menjaga kon
 - **File:** `src-tauri/Cargo.lock`.
 - **Implementasi:** Menyinkronkan lockfile host Tauri dengan dependency base64/image/zip yang digunakan `ethra-win32`.
 - **Verifikasi:** QA PASS; Tauri `cargo check --locked` dan test (43 lulus/1 ignored), serta `git diff --check` lulus. **Commit:** `f2116ef`.
+
+### 2026-12-13 — D12c — Service preview Shelf (`bloom-rust` + `bloom-qa`)
+- **File:** `crates/ethra-win32/src/{shelf_preview,icon,lib}.rs`, `src-tauri/src/shelf_preview.rs`.
+- **Implementasi:** Generator preview berpindah ke `ethra-win32`; adapter Tauri mempertahankan DTO dan data URI PNG, dengan konversi HBITMAP→RGBA dari helper icon bersama.
+- **Verifikasi:** QA PASS; workspace check/Clippy dan 95 tes, Tauri check dan 43 lulus/1 ignored, rustfmt terarah serta diff-check lulus. Explorer/PDF runtime smoke belum dilakukan. **Commit:** `109739b`.
 
 ## 4. File Final
 
