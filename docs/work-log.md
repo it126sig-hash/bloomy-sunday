@@ -11,7 +11,7 @@
 | Urutan | Tanggal | Modul / Area | Mode / Tier | Judul Pekerjaan | Status | Work Doc / Referensi | Commit |
 |---|---|---|---|---|---|---|---|
 | `#001` | `2026-12-12` | `docs` / `orchestrator` | `CHORE` / `LITE` | Inventaris kode migrasi Slint, autorun `/bloom-orchestrator`, aturan wajib baca inventaris, log pekerjaan & tanggal+urutan plan | `COMPLETED` | [code-inventory.md](./code-inventory.md) | `docs(orchestrator)` |
-| `#003` | `2026-12-12` | `slint-migration` | `REFACTOR` / `FULL` | Menuntaskan prasyarat Slint sebelum Notch | `IN_PROGRESS` | [work doc #003](./2026-12-12-003-slint-prerequisites.md) | `A1 1c543f7`, `A2 a8c5955`, `B1 a8b6bff/92bc6f9`, `B2a 01b9224`, `B3 9c27f22`, `C1 24474d9`, `C2a 532db39`, `C2b1 586aa2a`, `C2b2a 678d0c9`, `C2b2b 57facf2`, `C2b2c 6465d1c`, `C3a 78296ae`, `C3b 3320249`, `C4 b053ab4`, `C5 ff1cff7`, `C6a d9d53be`, `D1 b867ace`, `D2 4edd5a1`, `D3 519721d`, `D4 56cf52a`, `D5 0829b67` |
+| `#003` | `2026-12-12` | `slint-migration` | `REFACTOR` / `FULL` | Menuntaskan prasyarat Slint sebelum Notch | `IN_PROGRESS` | [work doc #003](./2026-12-12-003-slint-prerequisites.md) | `A1 1c543f7`, `A2 a8c5955`, `B1 a8b6bff/92bc6f9`, `B2a fa817ac`, `B2b 01b9224`, `B3 9c27f22`, `C1 24474d9`, `C2a 532db39`, `C2b1 586aa2a`, `C2b2a 678d0c9`, `C2b2b 57facf2`, `C2b2c 6465d1c`, `C3a 78296ae`, `C3b 3320249`, `C4 b053ab4`, `C5 ff1cff7`, `C6a d9d53be`, `C6b PENDING`, `D1 b867ace`, `D2 4edd5a1`, `D3 519721d`, `D4 56cf52a`, `D5 0829b67` |
 
 ---
 
@@ -54,3 +54,4 @@
   21. Fase C4 menambahkan OS file lock bersama untuk raw-map core dan jalur Tauri; Tauri settings dipindah ke path kanonis dengan migrasi sekali jalan yang menyimpan file legacy. Uji subprocess mempertahankan disjoint-key updates; QA workspace 38 tes dan Tauri 55 tes PASS (1 ignored). **Checkpoint:** `b053ab4`.
   22. Fase C5 mengganti logger PoC dengan router handler yang dapat didaftarkan; fallback event tak terdaftar tetap log. Tes backend Slint headless membuktikan callback berjalan di thread event loop, tes enqueue error dan kontrak 40 event lulus; QA workspace 42 tes, Tauri check locked, dan diff-check PASS. **Checkpoint:** `ff1cff7`.
   23. Fase C6a mengarahkan producer Alt+Tab keyboard dan edge ke satu `EventSink`, dengan konversi typed event dua arah dan dispatcher UI tetap tunggal. QA memverifikasi lima nama/payload, lifetime sink, error handling, serta workspace gates (43 tes) PASS. **Checkpoint:** `d9d53be`.
+  24. Fase C6b mengarahkan mouse hook ke sink yang sama dan menambahkan owner thread handle; queue-ready handshake mencegah race, `WM_QUIT` menghentikan loop, HHOOK dilepas di worker, dan Overlay menunggu join setelah `ui.run()`. QA workspace 43 tes PASS; jalur stop/unhook belum smoke-tested di desktop Windows. **Checkpoint:** menunggu commit.

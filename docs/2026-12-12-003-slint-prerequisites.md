@@ -25,7 +25,7 @@
 | **B2a2** | Native move area untuk window frameless | `bloom-rust` | `DONE` | `fa817ac` | `WindowMoveArea` tidak memindahkan window pada PoC; fallback caption drag Win32 berhasil dan tombol tetap interaktif. |
 | **B2b** | Tray icon + menu Muda dengan Slint event loop | `bloom-rust` | `DONE` | `01b9224` | QA statis lulus. Low Integrity diblokir UIPI; run medium-integrity berhasil mendaftarkan tray. User mengonfirmasi ikon tampil dan menu `Show Controls` serta `Quit PoC` berfungsi. |
 | **B3** | SharedPixelBuffer RGBA, font dan hasil renderer/backdrop | `bloom-rust` | `DONE` | `9c27f22` | Software renderer menampilkan sample RGBA per-pixel alpha dan font Syne; build/test lulus dan inspeksi visual PoC lulus. |
-| **C** | EventBus, WindowController, settings compatibility | `bloom-rust` | `IN_PROGRESS` | `-` | C1–C6a menyediakan store, katalog 40 event, adapter/router Slint, path/lock settings bersama, dan producer Alt+Tab bertipe; producer mouse/edge lain serta validasi lifecycle host masih menunggu. |
+| **C** | EventBus, WindowController, settings compatibility | `bloom-rust` | `IN_PROGRESS` | `-` | C1–C6b menyediakan store, katalog 40 event, adapter/router Slint, path/lock settings bersama, producer Alt+Tab dan mouse edge melalui sink; validasi lifecycle WindowController host masih menunggu. |
 | **C1** | Settings store raw-map kompatibel | `bloom-rust` + `bloom-qa` | `DONE` | `24474d9` | Key `bloom-*` tak dikenal dipertahankan; nilai string; malformed JSON ditolak. C4 melengkapi mutex proses dengan OS file lock lintas proses. |
 | **C2a** | ShellEvent inti, EventSink dan kontrak WindowController | `bloom-rust` + `bloom-qa` | `DONE` | `532db39` | 10 event inti dan DTO payload bertipe cocok dengan kontrak Tauri; tidak ada emitter yang dipindah. |
 | **C2b** | Lengkapi katalog event dan payload domain | `bloom-rust` + `bloom-qa` | `DONE` | `-` | C2b1 + C2b2a + C2b2b + C2b2c memetakan 40 event dengan payload kompatibel. Adapter runtime dibahas di C3. |
@@ -39,6 +39,7 @@
 | **C4** | Lock settings lintas proses dan penyatuan path | `bloom-rust` + `bloom-qa` | `DONE` | `b053ab4` | Tauri dan Slint memakai `%APPDATA%/bloom/settings.json`; jalur lama dimigrasikan sekali dengan legacy source tetap utuh dan update berkoordinasi melalui sibling file lock. |
 | **C5** | Dispatcher EventSink host Slint | `bloom-rust` + `bloom-qa` | `DONE` | `ff1cff7` | Router mendaftarkan handler berdasarkan nama event; payload raw diteruskan di event loop Slint, dengan fallback log untuk event yang belum didaftarkan. Tes headless membuktikan thread delivery dan tes error memeriksa propagasi enqueue. |
 | **C6a** | Producer Alt+Tab melalui EventSink | `bloom-rust` + `bloom-qa` | `DONE` | `d9d53be` | Keyboard dan edge Alt+Tab mengirim `ShellEvent` melalui satu sink; overlay menerima hanya lima varian Alt+Tab dan mempertahankan handler UI bertipe tanpa dispatch ganda. |
+| **C6b** | Producer mouse/edge dan shutdown hook | `bloom-rust` + `bloom-qa` | `DONE` | `PENDING` | Mouse hook memakai EventSink yang sama; thread membuat message queue sebelum siap, menerima `WM_QUIT`, melepas HHOOK pada thread pemilik, lalu di-join setelah `ui.run()` berhasil atau gagal. Kegagalan stop dilaporkan; OS membersihkan hook jika proses berakhir. |
 | **D** | Port domain backend core/Win32 | `bloom-rust` + `bloom-qa` | `IN_PROGRESS` | `-` | D1–D5 memindahkan DTO media/audio/Wi-Fi/rect dan logger; state, updater, serta domain services lainnya masih menunggu subfase berikutnya. |
 | **D1** | Pindahkan DTO MediaSessionItem ke ethra-core | `bloom-rust` + `bloom-qa` | `DONE` | `b867ace` | Satu DTO kanonis di core dengan re-export ke event dan Tauri; shape JSON dipertahankan. |
 | **D2** | Pindahkan logger diagnostik ke ethra-core | `bloom-rust` + `bloom-qa` | `DONE` | `4edd5a1` | Wrapper Tauri menjaga API, lokasi log, panic hook, dan versi startup. |
@@ -196,6 +197,13 @@
 - **Implementasi:** Menambahkan konversi dua arah untuk lima varian `AltTabEvent`/`ShellEvent`; keyboard hook memakai `EventSink`, sementara bridge Overlay memvalidasi varian, mempertahankan dispatcher UI yang ada, dan mengarahkan callback mouse ke sink yang sama. Error enqueue/konversi dicatat tanpa panic.
 - **Verifikasi:** QA independen PASS; workspace check/Clippy/test (43 tes) dan `git diff --check` PASS. Semua nama dan payload raw Alt+Tab diperiksa; tidak ada jalur dispatch ganda atau dependency `AppHandle` pada producer.
 - **Status:** `DONE`; checkpoint `d9d53be`.
+
+### 2026-12-13 — Fase C6b — Producer mouse/edge dan shutdown hook (`bloom-rust` + `bloom-qa`)
+- **File:** `crates/ethra-win32/src/alttab.rs`, `crates/ethra-win32/src/mouse.rs`, `crates/ethra-overlay/src/bridge/alttab.rs`, `crates/ethra-overlay/src/main.rs`.
+- **Implementasi:** Kedua hook kini menerima EventSink yang sama. Hook thread menunggu message queue dan instalasi berhasil sebelum melaporkan siap; handle memiliki shutdown eksplisit via `WM_QUIT`, unhook pada thread pemilik, dan join. Bridge memiliki kedua handle dan menutupnya setelah `ui.run()` selesai maupun gagal; kegagalan pengiriman stop dikembalikan sebagai error, dengan retry best-effort pada Drop.
+- **Verifikasi:** QA independen PASS; workspace check/Clippy/test (43 tes) dan `git diff --check` PASS. Hook belum diuji interaktif di desktop Windows; jalur API stop/unhook ditinjau statis dan oleh compiler.
+- **Batas diketahui:** Bila `PostThreadMessageW` gagal berulang ketika thread masih hidup, shutdown melaporkan error dan retry Drop dapat tetap gagal; thread terlepas saat proses berakhir, lalu Windows membersihkan hook.
+- **Status:** `DONE`; checkpoint akan diisi setelah commit.
 
 ## 4. Ringkasan File Final
 

@@ -9,7 +9,8 @@ use ethra_core::events::{EventSink, EventSinkError, ShellEvent};
 use ethra_core::settings::EthraSettings;
 use ethra_win32::alttab::{
     close_window, get_alttab_windows, launch_new_instance, set_alttab_active,
-    set_alttab_hook_config, start_keyboard_hook, switch_to_window,
+    set_alttab_hook_config, start_keyboard_hook, switch_to_window, HookThreadError,
+    HookThreadHandle,
 };
 use ethra_win32::icon::get_window_icon_rgba;
 use ethra_win32::mouse::{set_edge_trigger_config, start_mouse_hook};
@@ -22,6 +23,25 @@ use std::sync::Arc;
 use std::time::Duration;
 
 type AltTabUiDispatcher = Arc<dyn Fn(AltTabEvent) -> Result<(), String> + Send + Sync>;
+
+pub struct AltTabHookSet {
+    keyboard: HookThreadHandle,
+    mouse: HookThreadHandle,
+}
+
+impl AltTabHookSet {
+    pub fn shutdown(&mut self) -> Result<(), HookThreadError> {
+        let keyboard_result = self.keyboard.shutdown();
+        let mouse_result = self.mouse.shutdown();
+        match (keyboard_result, mouse_result) {
+            (Ok(()), Ok(())) => Ok(()),
+            (Err(error), Ok(())) | (Ok(()), Err(error)) => Err(error),
+            (Err(keyboard_error), Err(mouse_error)) => Err(HookThreadError::new(format!(
+                "keyboard hook: {keyboard_error}; mouse hook: {mouse_error}"
+            ))),
+        }
+    }
+}
 
 struct AltTabUiEventSink {
     dispatcher: AltTabUiDispatcher,
@@ -69,7 +89,10 @@ pub fn apply_settings_to_ui(ui: &OverlayWindow, settings: &EthraSettings) {
     sync_overlay_window_bounds(ui, Some(&settings.overlay_display));
 }
 
-pub fn init_alttab_bridge(ui: &OverlayWindow, initial_settings: &EthraSettings) {
+pub fn init_alttab_bridge(
+    ui: &OverlayWindow,
+    initial_settings: &EthraSettings,
+) -> Result<AltTabHookSet, HookThreadError> {
     let state = Rc::new(RefCell::new(AltTabUiState::default()));
     UI_STATE.with(|cell| {
         *cell.borrow_mut() = Some(Rc::clone(&state));
@@ -276,17 +299,20 @@ pub fn init_alttab_bridge(ui: &OverlayWindow, initial_settings: &EthraSettings) 
     // Start WH_KEYBOARD_LL and WH_MOUSE_LL hooks
     let dispatcher = make_ui_dispatcher(ui.as_weak());
     let event_sink: Arc<dyn EventSink> = Arc::new(AltTabUiEventSink { dispatcher });
-    start_keyboard_hook(Arc::clone(&event_sink));
-    start_mouse_hook(Arc::new(move |event| {
-        if let Err(error) = event_sink.emit(ShellEvent::from(event)) {
-            use std::io::Write;
-            let _ = writeln!(
-                std::io::stderr().lock(),
-                "Alt+Tab mouse hook event delivery failed: {}",
-                error.message
-            );
+    let keyboard = start_keyboard_hook(Arc::clone(&event_sink))?;
+    let mouse = match start_mouse_hook(event_sink) {
+        Ok(mouse) => mouse,
+        Err(mouse_error) => {
+            let mut keyboard = keyboard;
+            return match keyboard.shutdown() {
+                Ok(()) => Err(mouse_error),
+                Err(shutdown_error) => Err(HookThreadError::new(format!(
+                    "{mouse_error}; failed to stop keyboard hook after mouse startup failure: {shutdown_error}"
+                ))),
+            };
         }
-    }));
+    };
+    Ok(AltTabHookSet { keyboard, mouse })
 }
 
 fn make_ui_dispatcher(weak: Weak<OverlayWindow>) -> AltTabUiDispatcher {

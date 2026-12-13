@@ -28,3 +28,4 @@ Migrasikan Bloom dari Tauri + React ke host Slint secara bertahap, sambil menjag
 - 2026-12-13: C4 menyatukan path settings Tauri/Slint di `%APPDATA%/bloom/settings.json`, menambahkan OS file lock lintas proses, dan migrasi sekali jalan dari path Tauri lama tanpa menghapus file sumber.
 - 2026-12-13: C5 mengganti logger PoC `SlintEventSink` dengan router handler terdaftar; tes backend headless memverifikasi callback berjalan di thread event loop dan enqueue error diteruskan.
 - 2026-12-13: C6a mengarahkan producer keyboard/edge Alt+Tab ke `EventSink`; konversi typed menjaga lima nama/payload dan Overlay mempertahankan satu dispatcher UI.
+- 2026-12-13: C6b mengarahkan mouse edge ke sink yang sama dan mengelola kedua hook melalui handle thread ber-owner; Overlay mengirim `WM_QUIT`, melepas hook pada worker, lalu join setelah event loop.

@@ -1,16 +1,19 @@
 use ethra_core::alttab::{AltTabEvent, AltTabMode, AltTabOpenPayload, AltTabSource, AltTabWindowInfo};
 use ethra_core::events::{EventSink, ShellEvent};
 use std::collections::HashMap;
+use std::fmt;
 use std::ffi::OsStr;
 use std::os::windows::ffi::OsStrExt;
 use std::path::Path;
-use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, OnceLock};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::{mpsc, Arc, Mutex};
+use std::thread::JoinHandle;
 use windows::core::{BOOL, PCWSTR, PWSTR};
 use windows::Win32::Foundation::{CloseHandle, HWND, LPARAM, LRESULT, WPARAM};
 use windows::Win32::Graphics::Dwm::{DwmGetWindowAttribute, DWMWA_CLOAKED};
 use windows::Win32::System::Threading::{
-    OpenProcess, QueryFullProcessImageNameW, PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION,
+    GetCurrentThreadId, OpenProcess, QueryFullProcessImageNameW, PROCESS_NAME_WIN32,
+    PROCESS_QUERY_LIMITED_INFORMATION,
 };
 use windows::Win32::UI::Input::KeyboardAndMouse::{
     GetAsyncKeyState, SendInput, INPUT, INPUT_0, INPUT_KEYBOARD, KEYBDINPUT, KEYEVENTF_KEYUP,
@@ -21,11 +24,12 @@ use windows::Win32::UI::Shell::ShellExecuteW;
 use windows::Win32::UI::WindowsAndMessaging::{
     CallNextHookEx, DispatchMessageW, EnumChildWindows, EnumWindows, GetAncestor, GetClassNameA,
     GetForegroundWindow, GetMessageW, GetWindow, GetWindowLongW, GetWindowTextW,
-    GetWindowThreadProcessId, IsIconic, IsWindow, IsWindowVisible, PostMessageW,
+    GetWindowThreadProcessId, IsIconic, IsWindow, IsWindowVisible, PeekMessageW, PostMessageW,
+    PostThreadMessageW, UnhookWindowsHookEx,
     SetForegroundWindow, SetWindowsHookExW, ShowWindow, TranslateMessage, BringWindowToTop,
-    GA_ROOTOWNER, GWL_EXSTYLE, GW_OWNER, HHOOK, KBDLLHOOKSTRUCT, LLKHF_INJECTED, MSG, SW_RESTORE,
-    SW_SHOW, SW_SHOWNORMAL, WH_KEYBOARD_LL, WM_CLOSE, WM_KEYDOWN, WM_KEYUP, WM_SYSKEYDOWN,
-    WM_SYSKEYUP, WS_EX_APPWINDOW, WS_EX_TOOLWINDOW,
+    GA_ROOTOWNER, GWL_EXSTYLE, GW_OWNER, HHOOK, KBDLLHOOKSTRUCT, LLKHF_INJECTED, MSG,
+    PM_NOREMOVE, SW_RESTORE, SW_SHOW, SW_SHOWNORMAL, WH_KEYBOARD_LL, WM_CLOSE, WM_KEYDOWN,
+    WM_KEYUP, WM_QUIT, WM_SYSKEYDOWN, WM_SYSKEYUP, WS_EX_APPWINDOW, WS_EX_TOOLWINDOW,
 };
 
 const MASK_VK: u16 = 0xE8; // unassigned VK used as menu mask key
@@ -36,7 +40,191 @@ static ALT_TAB_ACTIVE: AtomicBool = AtomicBool::new(false);
 static ALT_TAB_PINNED: AtomicBool = AtomicBool::new(false);
 static ALT_KEY_DOWN: AtomicBool = AtomicBool::new(false);
 
-static HOOK_EVENT_SINK: OnceLock<Arc<dyn EventSink>> = OnceLock::new();
+static HOOK_EVENT_SINK: Mutex<Option<Arc<dyn EventSink>>> = Mutex::new(None);
+static ACTIVE_HOOK_THREADS: AtomicUsize = AtomicUsize::new(0);
+
+#[derive(Debug)]
+pub struct HookThreadError(String);
+
+impl HookThreadError {
+    pub fn new(message: impl Into<String>) -> Self {
+        Self(message.into())
+    }
+}
+
+impl fmt::Display for HookThreadError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(&self.0)
+    }
+}
+
+impl std::error::Error for HookThreadError {}
+
+/// Owns a Win32 hook thread and posts WM_QUIT to its message queue before joining it.
+pub struct HookThreadHandle {
+    thread_id: u32,
+    thread: Option<JoinHandle<Result<(), String>>>,
+}
+
+impl HookThreadHandle {
+    pub fn spawn(
+        name: &str,
+        install: impl FnOnce() -> Result<HHOOK, String> + Send + 'static,
+    ) -> Result<Self, HookThreadError> {
+        let (ready_sender, ready_receiver) = mpsc::sync_channel(1);
+        let thread = std::thread::Builder::new()
+            .name(name.to_string())
+            .spawn(move || {
+                let thread_id = unsafe { GetCurrentThreadId() };
+                let mut message = MSG::default();
+                unsafe {
+                    // Force creation of this thread's message queue before the caller posts quit.
+                    let _ = PeekMessageW(&mut message, None, 0, 0, PM_NOREMOVE);
+                }
+
+                let hook = match install() {
+                    Ok(hook) => hook,
+                    Err(error) => {
+                        let _ = ready_sender.send(Err(error.clone()));
+                        return Err(error);
+                    }
+                };
+                if ready_sender.send(Ok(thread_id)).is_err() {
+                    let _ = unsafe { UnhookWindowsHookEx(hook) };
+                    return Err("hook startup waiter disconnected".to_string());
+                }
+
+                let loop_result = loop {
+                    let mut message = MSG::default();
+                    let result = unsafe { GetMessageW(&mut message, None, 0, 0) };
+                    if result.0 == 0 {
+                        break Ok(());
+                    }
+                    if result.0 == -1 {
+                        break Err("GetMessageW failed on hook thread".to_string());
+                    }
+                    unsafe {
+                        let _ = TranslateMessage(&message);
+                        DispatchMessageW(&message);
+                    }
+                };
+                let unhook_result = unsafe { UnhookWindowsHookEx(hook) }
+                    .map_err(|error| format!("UnhookWindowsHookEx failed: {error}"));
+
+                match (loop_result, unhook_result) {
+                    (Ok(()), Ok(())) => Ok(()),
+                    (Err(loop_error), Ok(())) => Err(loop_error),
+                    (Ok(()), Err(unhook_error)) => Err(unhook_error),
+                    (Err(loop_error), Err(unhook_error)) => {
+                        Err(format!("{loop_error}; {unhook_error}"))
+                    }
+                }
+            })
+            .map_err(|error| HookThreadError::new(format!("failed to spawn {name}: {error}")))?;
+
+        match ready_receiver.recv() {
+            Ok(Ok(thread_id)) => {
+                ACTIVE_HOOK_THREADS.fetch_add(1, Ordering::AcqRel);
+                Ok(Self {
+                    thread_id,
+                    thread: Some(thread),
+                })
+            }
+            Ok(Err(error)) => {
+                let _ = thread.join();
+                Err(HookThreadError::new(error))
+            }
+            Err(error) => {
+                let worker_result = thread.join();
+                let detail = match worker_result {
+                    Ok(Err(worker_error)) => worker_error,
+                    Ok(Ok(())) => "hook thread exited before startup completed".to_string(),
+                    Err(_) => "hook thread panicked during startup".to_string(),
+                };
+                Err(HookThreadError::new(format!("{error}: {detail}")))
+            }
+        }
+    }
+
+    pub fn shutdown(&mut self) -> Result<(), HookThreadError> {
+        let Some(thread) = self.thread.as_ref() else {
+            return Ok(());
+        };
+
+        if !thread.is_finished() {
+            if let Err(error) = unsafe {
+                PostThreadMessageW(self.thread_id, WM_QUIT, WPARAM(0), LPARAM(0))
+            } {
+                if !thread.is_finished() {
+                    return Err(HookThreadError::new(format!(
+                        "failed to post WM_QUIT to hook thread {}: {error}",
+                        self.thread_id
+                    )));
+                }
+            }
+        }
+
+        let Some(thread) = self.thread.take() else {
+            return Ok(());
+        };
+        let result = match thread.join() {
+            Ok(Ok(())) => Ok(()),
+            Ok(Err(error)) => Err(HookThreadError::new(error)),
+            Err(_) => Err(HookThreadError::new("hook thread panicked")),
+        };
+        if ACTIVE_HOOK_THREADS.fetch_sub(1, Ordering::AcqRel) == 1 {
+            clear_hook_event_sink();
+        }
+        result
+    }
+
+    pub fn is_stopped(&self) -> bool {
+        self.thread.is_none()
+    }
+}
+
+impl Drop for HookThreadHandle {
+    fn drop(&mut self) {
+        if let Err(error) = self.shutdown() {
+            log_hook_shutdown_error(&error);
+        }
+    }
+}
+
+pub(crate) fn set_hook_event_sink(sink: Arc<dyn EventSink>) -> Result<(), HookThreadError> {
+    let mut slot = HOOK_EVENT_SINK
+        .lock()
+        .map_err(|_| HookThreadError::new("Alt+Tab event sink lock is poisoned"))?;
+    *slot = Some(sink);
+    Ok(())
+}
+
+fn clear_hook_event_sink() {
+    if let Ok(mut slot) = HOOK_EVENT_SINK.lock() {
+        *slot = None;
+    }
+}
+
+pub(crate) fn clear_hook_event_sink_if_idle() {
+    if ACTIVE_HOOK_THREADS.load(Ordering::Acquire) == 0 {
+        clear_hook_event_sink();
+    }
+}
+
+fn log_hook_shutdown_error(error: &HookThreadError) {
+    use std::io::Write;
+    let _ = writeln!(
+        std::io::stderr().lock(),
+        "Alt+Tab hook shutdown failed: {error}"
+    );
+}
+
+fn hook_event_sink() -> Option<Arc<dyn EventSink>> {
+    HOOK_EVENT_SINK
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .clone()
+}
 
 pub fn set_alttab_active(active: bool, pinned: bool) {
     ALT_TAB_ACTIVE.store(active, Ordering::SeqCst);
@@ -329,8 +517,8 @@ fn send_start_menu_mask() {
     }
 }
 
-fn emit_event(event: AltTabEvent) {
-    if let Some(sink) = HOOK_EVENT_SINK.get() {
+pub(crate) fn emit_hook_event(event: AltTabEvent) {
+    if let Some(sink) = hook_event_sink() {
         if let Err(error) = sink.emit(ShellEvent::from(event)) {
             use std::io::Write;
             let _ = writeln!(
@@ -388,7 +576,7 @@ unsafe extern "system" fn keyboard_hook_proc(
                         let active_hwnd =
                             (if !root.0.is_null() { root } else { raw_fg }).0 as isize;
 
-                        emit_event(AltTabEvent::Open(AltTabOpenPayload {
+                        emit_hook_event(AltTabEvent::Open(AltTabOpenPayload {
                             direction,
                             mode: if is_same_app {
                                 AltTabMode::SameApp
@@ -400,7 +588,7 @@ unsafe extern "system" fn keyboard_hook_proc(
                             source: AltTabSource::Keyboard,
                         }));
                     } else {
-                        emit_event(AltTabEvent::Cycle(direction));
+                        emit_hook_event(AltTabEvent::Cycle(direction));
                     }
                 }
                 return LRESULT(1);
@@ -411,11 +599,11 @@ unsafe extern "system" fn keyboard_hook_proc(
                     if vk_code == VK_ESCAPE {
                         ALT_TAB_ACTIVE.store(false, Ordering::SeqCst);
                         ALT_TAB_PINNED.store(false, Ordering::SeqCst);
-                        emit_event(AltTabEvent::Close);
+                        emit_hook_event(AltTabEvent::Close);
                         return LRESULT(1);
                     } else if vk_code == VK_RETURN {
                         ALT_TAB_ACTIVE.store(false, Ordering::SeqCst);
-                        emit_event(AltTabEvent::Confirm);
+                        emit_hook_event(AltTabEvent::Confirm);
                         return LRESULT(1);
                     } else if (vk_code == VK_UP
                         || vk_code == VK_LEFT
@@ -425,7 +613,7 @@ unsafe extern "system" fn keyboard_hook_proc(
                     {
                         let direction: i32 =
                             if vk_code == VK_UP || vk_code == VK_LEFT { -1 } else { 1 };
-                        emit_event(AltTabEvent::Cycle(direction));
+                        emit_hook_event(AltTabEvent::Cycle(direction));
                         return LRESULT(1);
                     }
                 } else if is_up
@@ -433,7 +621,7 @@ unsafe extern "system" fn keyboard_hook_proc(
                     && !ALT_TAB_PINNED.load(Ordering::Relaxed)
                 {
                     ALT_TAB_ACTIVE.store(false, Ordering::SeqCst);
-                    emit_event(AltTabEvent::Confirm);
+                    emit_hook_event(AltTabEvent::Confirm);
                     // Let Alt keyup reach the OS so modifier state resets cleanly.
                 }
             }
@@ -444,19 +632,16 @@ unsafe extern "system" fn keyboard_hook_proc(
 }
 
 /// Start the dedicated OS thread running `WH_KEYBOARD_LL` for Alt+Tab interception.
-pub fn start_keyboard_hook(event_sink: Arc<dyn EventSink>) {
-    let _ = HOOK_EVENT_SINK.set(event_sink);
-    std::thread::Builder::new()
-        .name("ethra-alttab-kb-hook".to_string())
-        .spawn(|| unsafe {
-            let hook = SetWindowsHookExW(WH_KEYBOARD_LL, Some(keyboard_hook_proc), None, 0);
-            if hook.is_ok() {
-                let mut msg = MSG::default();
-                while GetMessageW(&mut msg, None, 0, 0).as_bool() {
-                    let _ = TranslateMessage(&msg);
-                    DispatchMessageW(&msg);
-                }
-            }
-        })
-        .ok();
+pub fn start_keyboard_hook(
+    event_sink: Arc<dyn EventSink>,
+) -> Result<HookThreadHandle, HookThreadError> {
+    set_hook_event_sink(event_sink)?;
+    let result = HookThreadHandle::spawn("ethra-alttab-kb-hook", || unsafe {
+        SetWindowsHookExW(WH_KEYBOARD_LL, Some(keyboard_hook_proc), None, 0)
+            .map_err(|error| error.to_string())
+    });
+    if result.is_err() {
+        clear_hook_event_sink_if_idle();
+    }
+    result
 }

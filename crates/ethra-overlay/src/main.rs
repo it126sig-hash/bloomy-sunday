@@ -10,7 +10,7 @@ use std::time::Duration;
 
 slint::include_modules!();
 
-fn main() -> Result<(), slint::PlatformError> {
+fn main() -> Result<(), Box<dyn std::error::Error>> {
     // Ensure STA/OLE is initialized on the main thread before Slint/winit creates windows.
     unsafe {
         let _ = windows::Win32::System::Ole::OleInitialize(None);
@@ -50,7 +50,7 @@ fn main() -> Result<(), slint::PlatformError> {
         std::mem::forget(timer);
     }
 
-    bridge::alttab::init_alttab_bridge(&ui, &initial_settings);
+    let mut alttab_hooks = bridge::alttab::init_alttab_bridge(&ui, &initial_settings)?;
     bridge::controls::init_controls_bridge(&ui, &initial_settings);
 
     if std::env::args().any(|a| a == "--splash") {
@@ -82,5 +82,14 @@ fn main() -> Result<(), slint::PlatformError> {
         );
     }
 
-    ui.run()
+    let ui_result = ui.run();
+    let hooks_result = alttab_hooks.shutdown();
+    match (ui_result, hooks_result) {
+        (Ok(()), Ok(())) => Ok(()),
+        (Err(ui_error), Ok(())) => Err(Box::new(ui_error)),
+        (Ok(()), Err(hooks_error)) => Err(Box::new(hooks_error)),
+        (Err(ui_error), Err(hooks_error)) => Err(Box::new(std::io::Error::other(format!(
+            "Slint event loop failed: {ui_error}; Alt+Tab hook shutdown failed: {hooks_error}"
+        )))),
+    }
 }
