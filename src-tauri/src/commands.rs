@@ -3677,67 +3677,7 @@ pub async fn capture_window_thumbnail(
     .map_err(|e| e.to_string())
 }
 
-// ── Radio helpers — Windows Runtime Windows.Devices.Radios ───────────────────
-// Replaces PowerShell -ExecutionPolicy Bypass scripts for WiFi/Bluetooth state.
-
-fn get_radio_state_sync(kind: windows::Devices::Radios::RadioKind) -> Result<bool, String> {
-    use windows::Devices::Radios::{Radio, RadioState};
-    unsafe {
-        let _ = windows::Win32::System::Com::CoInitializeEx(
-            None,
-            windows::Win32::System::Com::COINIT_MULTITHREADED,
-        );
-    }
-    let radios = Radio::GetRadiosAsync()
-        .and_then(|op| op.join())
-        .map_err(|e| e.to_string())?;
-    for i in 0..radios.Size().unwrap_or(0) {
-        if let Ok(radio) = radios.GetAt(i) {
-            if radio.Kind().ok() == Some(kind) {
-                return Ok(radio.State().ok() == Some(RadioState::On));
-            }
-        }
-    }
-    Ok(false)
-}
-
-fn set_radio_state_sync(
-    kind: windows::Devices::Radios::RadioKind,
-    enabled: bool,
-) -> Result<(), String> {
-    use windows::Devices::Radios::{Radio, RadioState};
-    unsafe {
-        let _ = windows::Win32::System::Com::CoInitializeEx(
-            None,
-            windows::Win32::System::Com::COINIT_MULTITHREADED,
-        );
-    }
-    let _ = Radio::RequestAccessAsync().and_then(|op| op.join());
-    let radios = Radio::GetRadiosAsync()
-        .and_then(|op| op.join())
-        .map_err(|e| e.to_string())?;
-    for i in 0..radios.Size().unwrap_or(0) {
-        if let Ok(radio) = radios.GetAt(i) {
-            if radio.Kind().ok() == Some(kind) {
-                let target = if enabled {
-                    RadioState::On
-                } else {
-                    RadioState::Off
-                };
-                let status = radio
-                    .SetStateAsync(target)
-                    .and_then(|op| op.join())
-                    .map_err(|e| e.to_string())?;
-                if status == windows::Devices::Radios::RadioAccessStatus::Allowed {
-                    return Ok(());
-                } else {
-                    return Err(format!("Radio state change status: {:?}", status));
-                }
-            }
-        }
-    }
-    Ok(())
-}
+// ── Radio helpers — shared Windows Runtime implementation in ethra-win32 ────
 
 #[tauri::command]
 pub fn get_volume() -> f32 {
@@ -3800,7 +3740,9 @@ pub fn get_brightness() -> u32 {
 #[tauri::command]
 pub async fn get_wifi_status() -> Result<WifiStatus, String> {
     tauri::async_runtime::spawn_blocking(|| -> Result<WifiStatus, String> {
-        let enabled = get_radio_state_sync(windows::Devices::Radios::RadioKind::WiFi)?;
+        let enabled = ethra_win32::radio::get_radio_state_sync(
+            windows::Devices::Radios::RadioKind::WiFi,
+        )?;
         let ssid = if enabled {
             crate::wifi::connected_ssid()
         } else {
@@ -3826,7 +3768,10 @@ pub async fn get_wifi_status() -> Result<WifiStatus, String> {
 #[tauri::command]
 pub async fn set_wifi_state(enabled: bool) -> Result<(), String> {
     tauri::async_runtime::spawn_blocking(move || {
-        set_radio_state_sync(windows::Devices::Radios::RadioKind::WiFi, enabled)
+        ethra_win32::radio::set_radio_state_sync(
+            windows::Devices::Radios::RadioKind::WiFi,
+            enabled,
+        )
     })
     .await
     .map_err(|e| e.to_string())?
@@ -3843,7 +3788,9 @@ pub async fn wifi_toggle() -> Result<bool, String> {
 #[tauri::command]
 pub async fn get_bluetooth_state() -> Result<bool, String> {
     tauri::async_runtime::spawn_blocking(|| {
-        get_radio_state_sync(windows::Devices::Radios::RadioKind::Bluetooth)
+        ethra_win32::radio::get_radio_state_sync(
+            windows::Devices::Radios::RadioKind::Bluetooth,
+        )
     })
     .await
     .map_err(|e| e.to_string())?
@@ -3852,7 +3799,10 @@ pub async fn get_bluetooth_state() -> Result<bool, String> {
 #[tauri::command]
 pub async fn set_bluetooth_state(enabled: bool) -> Result<(), String> {
     tauri::async_runtime::spawn_blocking(move || {
-        set_radio_state_sync(windows::Devices::Radios::RadioKind::Bluetooth, enabled)
+        ethra_win32::radio::set_radio_state_sync(
+            windows::Devices::Radios::RadioKind::Bluetooth,
+            enabled,
+        )
     })
     .await
     .map_err(|e| e.to_string())?
