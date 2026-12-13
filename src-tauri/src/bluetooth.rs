@@ -46,6 +46,15 @@ fn service() -> Result<Arc<BluetoothService>, String> {
         .ok_or_else(|| "Bluetooth service is not initialized".to_string())
 }
 
+/// Stops the process-wide native service before host shutdown cleanup.
+/// Calling this before initialization is a no-op; repeated calls are safe.
+pub fn stop_bluetooth_service() -> Result<(), String> {
+    match BLUETOOTH_SERVICE.get() {
+        Some(service) => service.stop(),
+        None => Ok(()),
+    }
+}
+
 #[tauri::command]
 pub async fn bluetooth_list_devices() -> Result<Vec<BtDevice>, String> {
     let service = service()?;

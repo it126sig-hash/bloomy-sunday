@@ -28,6 +28,12 @@ use crate::utils::*;
 
 unsafe extern "system" fn ctrl_handler(ctrl_type: u32) -> BOOL {
     if ctrl_type == CTRL_C_EVENT || ctrl_type == CTRL_BREAK_EVENT || ctrl_type == CTRL_CLOSE_EVENT {
+        if let Err(error) = bluetooth::stop_bluetooth_service() {
+            diagnostics::record(
+                "shutdown",
+                &format!("Bluetooth service stop failed: {error}"),
+            );
+        }
         if let Err(error) = wifi::stop_wifi_notifications() {
             diagnostics::record("shutdown", &format!("Wi-Fi watcher stop failed: {error}"));
         }
@@ -530,6 +536,12 @@ fn main() {
                                     &format!("notification listener stop failed: {error}"),
                                 );
                             }
+                            if let Err(error) = bluetooth::stop_bluetooth_service() {
+                                diagnostics::record(
+                                    "shutdown",
+                                    &format!("Bluetooth service stop failed: {error}"),
+                                );
+                            }
                             diagnostics::record("shutdown", "source=tray");
                             SHUTTING_DOWN.store(true, Ordering::Relaxed);
                             crate::commands::release_appbars(&ah);
@@ -550,6 +562,12 @@ fn main() {
                                 diagnostics::record(
                                     "restart",
                                     &format!("notification listener stop failed: {error}"),
+                                );
+                            }
+                            if let Err(error) = bluetooth::stop_bluetooth_service() {
+                                diagnostics::record(
+                                    "restart",
+                                    &format!("Bluetooth service stop failed: {error}"),
                                 );
                             }
                             diagnostics::record("restart", "source=tray");
@@ -587,7 +605,8 @@ fn main() {
         })
         .build(tauri::generate_context!())
         .expect("error while building tauri application");
-    app.run(|_, event| {
+    let app_handle = app.handle().clone();
+    app.run(move |_, event| {
         if let tauri::RunEvent::Exit = event {
             if let Err(error) = wifi::stop_wifi_notifications() {
                 diagnostics::record("shutdown", &format!("Wi-Fi watcher stop failed: {error}"));
@@ -598,6 +617,13 @@ fn main() {
                     &format!("notification listener stop failed: {error}"),
                 );
             }
+            if let Err(error) = bluetooth::stop_bluetooth_service() {
+                diagnostics::record(
+                    "shutdown",
+                    &format!("Bluetooth service stop failed: {error}"),
+                );
+            }
+            crate::commands::release_appbars(&app_handle);
             diagnostics::record("exit", "restoring native taskbar");
             kill_slint_overlay_sidecar();
             set_taskbar_visibility(true, true);

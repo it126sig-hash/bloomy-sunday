@@ -3359,6 +3359,12 @@ pub fn restore_taskbar_and_exit(handle: &AppHandle) {
             &format!("notification listener stop failed: {error}"),
         );
     }
+    if let Err(error) = crate::bluetooth::stop_bluetooth_service() {
+        crate::diagnostics::record(
+            "shutdown",
+            &format!("Bluetooth service stop failed: {error}"),
+        );
+    }
     crate::diagnostics::record("shutdown", "restoring taskbar and releasing AppBars");
     SHUTTING_DOWN.store(true, Ordering::Relaxed);
     release_appbars(handle);
@@ -3390,6 +3396,12 @@ pub async fn restart_bloom(handle: AppHandle) {
         crate::diagnostics::record(
             "restart",
             &format!("notification listener stop failed: {error}"),
+        );
+    }
+    if let Err(error) = crate::bluetooth::stop_bluetooth_service() {
+        crate::diagnostics::record(
+            "restart",
+            &format!("Bluetooth service stop failed: {error}"),
         );
     }
     crate::diagnostics::record("restart", "restoring taskbar and releasing AppBars");

@@ -171,6 +171,12 @@ async fn install_inner(app: &AppHandle) -> Result<(), String> {
                     &format!("notification listener stop failed: {error}"),
                 );
             }
+            if let Err(error) = crate::bluetooth::stop_bluetooth_service() {
+                crate::diagnostics::record(
+                    "shutdown",
+                    &format!("Bluetooth service stop failed: {error}"),
+                );
+            }
             crate::state::SHUTTING_DOWN.store(true, Ordering::Relaxed);
             crate::commands::release_appbars(&hook_handle);
             crate::utils::set_taskbar_visibility(true, true);
