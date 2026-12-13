@@ -182,7 +182,7 @@ Seluruh event string di bawah akan dipetakan ke `enum ShellEvent` di `crates/eth
 | **Notifications** | `windows-notification-added`, `windows-notification-removed` | `notifications.rs` | `App.tsx` |
 | **Updater** | `update-available`, `auto-update-status` | `updater.rs` | `App.tsx`, `Settings.tsx` |
 
-Katalog `ShellEvent` di `crates/ethra-core/src/events.rs` sekarang memodelkan 40 event dengan payload raw yang kompatibel, termasuk `splash-done`, `weather-refresh`, dan `dock-win-number`. `crates/ethra-app/src/event_sink.rs` menyediakan adapter `EventSink` → Slint event loop; callback host saat ini hanya logger PoC dan belum terhubung ke producer atau handler fitur.
+Katalog `ShellEvent` di `crates/ethra-core/src/events.rs` sekarang memodelkan 40 event dengan payload raw yang kompatibel, termasuk `splash-done`, `weather-refresh`, dan `dock-win-number`. `crates/ethra-app/src/event_sink.rs` menyediakan adapter `EventSink` → Slint event loop; callback host saat ini hanya logger PoC dan belum terhubung ke producer atau handler fitur. `crates/ethra-win32/src/window_controller.rs` mengimplementasikan `WindowController` untuk registry HWND dan operasi native; caller wajib menyelaraskan lifetime HWND karena validasi dan penggunaan tidak atomik.
 
 ---
 

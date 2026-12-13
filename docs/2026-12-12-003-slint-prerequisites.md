@@ -33,8 +33,9 @@
 | **C2b2a** | Event Alt+Tab dan Shelf | `bloom-rust` + `bloom-qa` | `DONE` | `678d0c9` | Alt+Tab dan Shelf raw payload cocok dengan listener/emitter lama; belum ada runtime bridge. |
 | **C2b2b** | Event Bluetooth, notifications dan updater | `bloom-rust` + `bloom-qa` | `DONE` | `57facf2` | Enam event kompleks memakai DTO typed; payload diverifikasi terhadap emitter Tauri dan listener TypeScript. Runtime bridge belum ada. |
 | **C2b2c** | Event splash, dock shortcut dan refresh cuaca | `bloom-rust` + `bloom-qa` | `DONE` | `6465d1c` | `splash-done` null, `dock-win-number` angka mentah, `weather-refresh` koordinat atau literal true; QA dan gate workspace lulus. |
-| **C3** | Adapter WindowController dan EventSink ke host Slint | `bloom-rust` + `bloom-qa` | `IN_PROGRESS` | `78296ae` | C3a menambahkan dispatcher EventSink melalui event loop; integrasi feature callback dan WindowController masih menunggu. |
+| **C3** | Adapter WindowController dan EventSink ke host Slint | `bloom-rust` + `bloom-qa` | `DONE` | `3320249` | C3a dan C3b menyediakan adapter event loop dan native HWND untuk dua window PoC. Producer/feature callbacks belum dihubungkan; koordinasi lifetime HWND tetap tanggung jawab pemanggil. |
 | **C3a** | Adapter EventSink ke event loop Slint | `bloom-rust` + `bloom-qa` | `DONE` | `78296ae` | Meneruskan nama dan payload raw ke callback di event loop; PoC callback saat ini hanya logger. |
+| **C3b** | Adapter WindowController ke native HWND | `bloom-rust` + `bloom-qa` | `DONE` | `3320249` | Registry HWND thread-safe dan operasi geometry, visibility, click-through, DPI; kontrol native dijalankan pada thread pemanggil. |
 | **D** | Port domain backend core/Win32 | `bloom-rust` | `TODO` | `-` | Dipecah per domain, tiap subfase maksimal 4 file. |
 | **E** | Design system Slint untuk Settings | `bloom-frontend` | `TODO` | `-` | Theme dan komponen dasar. |
 | **F** | Migrasi Settings window dan bridge | `bloom-rust` + `bloom-frontend` | `TODO` | `-` | Keenam tab dan operasi file/settings. |
@@ -132,6 +133,13 @@
 - **Verifikasi:** QA statis dan workspace gate PASS: `cargo check --workspace --locked`, `cargo clippy --workspace --all-targets --locked`, `cargo test --workspace --locked` (23 lulus), `git diff --check` PASS.
 - **Batas diketahui:** Tidak ada producer produksi yang memanggil sink dan belum ada handler domain Slint; callback saat ini hanya log. `WindowController` host adapter belum dibuat.
 - **Status:** `DONE`; checkpoint `78296ae`.
+
+### 2026-12-13 — Fase C3b — Adapter WindowController ke Win32 HWND (`bloom-rust` + `bloom-qa`)
+- **File:** `crates/ethra-win32/{src/lib.rs,src/window.rs,src/window_controller.rs}`, `crates/ethra-app/src/main.rs`.
+- **Implementasi:** `Win32WindowController` memetakan `WindowId` ke HWND lewat `RwLock`, memvalidasi handle dan mencegah ID/handle duplikat, menyediakan unregister, serta mengimplementasikan get/set rect, show/hide, click-through, HWND dan DPI factor. Host mendaftarkan `controls`/`overlay` setelah tampil dan melepas registrasi sesudah event loop normal berakhir.
+- **Verifikasi:** QA independen `cargo check --workspace --locked`, `cargo clippy --workspace --all-targets --locked`, `cargo test --workspace --locked` (22 `ethra-core` + 4 `ethra-win32`, 26 lulus), dan `git diff --check` PASS; perbaikan warning `ShowWindow` diverifikasi ulang dengan Clippy/test.
+- **Batas diketahui:** operasi Win32 dijalankan pada thread pemanggil, bukan dimarshalkan ke thread pemilik window. IsWindow dan penggunaan HWND tidak atomik terhadap teardown/reuse; caller harus menyelaraskan lifetime dan melakukan unregister sebelum penghancuran window. Koordinat GetWindowRect/SetWindowPos bergantung DPI awareness thread.
+- **Status:** `DONE`; checkpoint `3320249`.
 
 ## 4. Ringkasan File Final
 
