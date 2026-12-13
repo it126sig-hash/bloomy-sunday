@@ -41,7 +41,7 @@
 | **D2** | Pindahkan logger diagnostik ke ethra-core | `bloom-rust` + `bloom-qa` | `DONE` | `4edd5a1` | Wrapper Tauri menjaga API, lokasi log, panic hook, dan versi startup. |
 | **D3** | Satukan AudioSessionInfo di ethra-core | `bloom-rust` + `bloom-qa` | `DONE` | `519721d` | Tipe audio core kini serializable; duplicate Tauri diganti re-export tanpa mengubah callers. |
 | **D4** | Satukan WifiStatus di ethra-core | `bloom-rust` + `bloom-qa` | `DONE` | `56cf52a` | Tipe kanonis menjaga nullable field sebagai JSON null; callers memakai re-export. |
-| **D5** | Satukan IntRect dengan ScreenRect | `bloom-rust` + `bloom-qa` | `DONE` | `pending` | Re-export `ScreenRect as IntRect` menjaga import Tauri dan bentuk JSON empat field; serialization dan round-trip test lulus. |
+| **D5** | Satukan IntRect dengan ScreenRect | `bloom-rust` + `bloom-qa` | `DONE` | `0829b67` | Re-export `ScreenRect as IntRect` menjaga import Tauri dan bentuk JSON empat field; serialization dan round-trip test lulus. |
 | **E** | Design system Slint untuk Settings | `bloom-frontend` | `TODO` | `-` | Theme dan komponen dasar. |
 | **F** | Migrasi Settings window dan bridge | `bloom-rust` + `bloom-frontend` | `TODO` | `-` | Keenam tab dan operasi file/settings. |
 | **G** | Lengkapi Overlay dan integrasi native | `bloom-rust` + `bloom-frontend` | `TODO` | `-` | OSD, mixer, Alt+Tab, click-through, lifecycle. |
@@ -174,7 +174,7 @@
 - **File:** `crates/ethra-core/src/types.rs`, `src-tauri/src/types.rs`.
 - **Implementasi:** `ScreenRect` kini menjadi tipe kanonis untuk geometri empat field; Tauri mengekspor ulangnya sebagai `IntRect` agar jalur import dan payload command tetap kompatibel. Tes memastikan bentuk JSON dan round-trip deserialisasi.
 - **Verifikasi:** QA independen PASS; workspace check/Clippy/test (33 lulus), Tauri check locked, dan `git diff --check` PASS. Tidak ada perubahan IPC, event, setting, atau perilaku window.
-- **Status:** `DONE`; checkpoint `akan dicatat setelah commit kode`.
+- **Status:** `DONE`; checkpoint `0829b67`.
 
 ## 4. Ringkasan File Final
 
