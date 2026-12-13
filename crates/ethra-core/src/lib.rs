@@ -4,3 +4,5 @@ pub mod events;
 pub mod settings;
 pub mod types;
 pub mod window;
+
+pub use types::MediaSessionItem;

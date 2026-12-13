@@ -1,6 +1,7 @@
 use serde::Serialize;
 
 use crate::alttab::AltTabOpenPayload;
+pub use crate::types::MediaSessionItem;
 
 /// Typed snapshot emitted when the active media session changes.
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -17,18 +18,6 @@ pub struct MediaUpdatePayload {
     pub source_id: Option<String>,
     pub source_name: Option<String>,
     pub available_sources: Vec<MediaSessionItem>,
-}
-
-/// An item available to the media session selector.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
-pub struct MediaSessionItem {
-    pub id: String,
-    pub app_id: String,
-    pub app_name: String,
-    pub title: String,
-    pub artist: String,
-    pub is_playing: bool,
-    pub is_selected: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]

@@ -1,5 +1,7 @@
 use serde::{Deserialize, Serialize};
 
+pub use ethra_core::types::MediaSessionItem;
+
 #[derive(Deserialize, Debug)]
 #[serde(rename = "WmiMonitorBrightness")]
 #[serde(rename_all = "PascalCase")]
@@ -18,17 +20,6 @@ pub struct WmiMonitorBrightnessEvent {
 #[derive(Clone, Serialize)]
 pub struct AudioVisualizationData {
     pub frequencies: Vec<f32>,
-}
-
-#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
-pub struct MediaSessionItem {
-    pub id: String,
-    pub app_id: String,
-    pub app_name: String,
-    pub title: String,
-    pub artist: String,
-    pub is_playing: bool,
-    pub is_selected: bool,
 }
 
 #[derive(Serialize, Clone)]
