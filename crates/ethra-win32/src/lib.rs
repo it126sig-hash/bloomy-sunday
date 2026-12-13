@@ -2,6 +2,7 @@ pub mod alttab;
 pub mod audio;
 pub mod bluetooth;
 pub mod brightness;
+pub mod dock_extras;
 pub mod icon;
 pub mod mouse;
 pub mod notifications;
