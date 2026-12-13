@@ -27,13 +27,13 @@ Roadmap migrasi memakai crate target `ethra-*` yang sudah dibuat di Cargo worksp
 | Area | File saat ini | Cakupan yang ditemukan | Gap untuk Fase 0–3 |
 |---|---|---|---|
 | Workspace | `Cargo.toml`, `crates/ethra-core/Cargo.toml`, `crates/ethra-win32/Cargo.toml`, `crates/ethra-overlay/Cargo.toml`, `crates/ethra-app/Cargo.toml` | Slint dipin ke `=1.19.1`; members mencakup `ethra-app`; `src-tauri` dikecualikan | EventBus, WindowController, settings store penuh dan cutover host belum ada |
-| Core | `crates/ethra-core/src/{alttab,audio,events,settings,types,window}.rs` | Model Alt+Tab/audio, raw-map store `bloom-*`, `ShellEvent` typed untuk 31 event dengan raw payload serializer, payload Shelf files/text dan kontrak `EventSink`/`WindowController` | Event Bluetooth, notifications, updater dan beberapa event domain masih belum dipetakan; adapter host belum ada; typed coverage penuh 87 setting belum ada; raw-map update lock masih process-local |
-| Win32 | `crates/ethra-win32/src/{alttab,audio,brightness,icon,mouse,peek,window}.rs` | Sebagian Alt+Tab, audio, brightness, icon, mouse, peek dan window helper | Belum mencakup seluruh AppBar/taskbar lifecycle, SMTC/FFT, notifications, Shelf/OLE, tray dan domain lain roadmap |
+| Core | `crates/ethra-core/src/{alttab,audio,events,settings,types,window}.rs` | Model Alt+Tab/audio; raw-map store `bloom-*`; `ShellEvent` typed untuk 40 event; 40 payload raw; DTO `MediaSessionItem`; kontrak `EventSink`/`WindowController` | Typed coverage penuh 87 setting belum ada; raw-map update lock masih process-local |
+| Win32 | `crates/ethra-win32/src/{alttab,audio,brightness,icon,mouse,peek,window,window_controller}.rs` | Sebagian Alt+Tab, audio, brightness, icon, mouse, peek, window helper dan implementasi `WindowController` via HWND | Belum mencakup seluruh AppBar/taskbar lifecycle, SMTC/FFT, notifications, Shelf/OLE, tray dan domain lain roadmap |
 | Overlay Slint | `crates/ethra-overlay/{build.rs,src/main.rs,src/models.rs,src/bridge/*}`; `ui/windows/overlay.slint`; `ui/panels/{alttab,controls_osd,screen_corners,splash}.slint` | Overlay sidecar, Alt+Tab, controls OSD, screen corners dan splash | Belum ada bukti paritas penuh per-app mixer/RGBA, integrasi semua hook/click-through dan cleanup end-to-end |
-| Host aktif | `src-tauri/src/main.rs`; PoC `crates/ethra-app/src/main.rs` | Tauri meluncurkan/menghentikan sidecar `ethra-overlay`; PoC `ethra-app` membuktikan dua window, tray, Mica, RGBA dan software renderer | Host Slint terpadu untuk aplikasi produksi belum menggantikan Tauri/React |
+| Host aktif | `src-tauri/src/main.rs`; PoC `crates/ethra-app/src/main.rs` | Tauri meluncurkan/menghentikan sidecar `ethra-overlay`; PoC `ethra-app` membuktikan dua window, tray, Mica, RGBA, software renderer, `SlintEventSink`, dan registrasi `Win32WindowController` | Host Slint terpadu belum menggantikan Tauri/React; EventSink masih logger tanpa producer/feature callbacks |
 | Settings | `src/Settings.tsx`, `src/settings/*`, `SETTINGS.md`; `crates/ethra-core/src/settings.rs` | React masih sumber perilaku 87 key; Rust mempertahankan raw map penuh dan memetakan subset settings Overlay | Window Slint enam tab dan bridge Settings belum ada; sinkronisasi writer lintas proses belum ada |
 
-**Status gate:** PoC telah membuktikan dua window, tray, Mica, font lokal, sample RGBA dan software renderer; matriks renderer dan validasi akhir masih tersisa. Fase 1 parsial; Fase 2 belum dimulai; Fase 3 parsial. Fase 4 (Notch) menunggu penyelesaian dan QA gate Fase 0–3. Package Slint memakai prefix `ethra-*`; key/path settings pengguna tetap memakai `bloom-*` dan `%APPDATA%/bloom`.
+**Status gate:** PoC telah membuktikan dua window, tray, Mica, font lokal, RGBA, software renderer, typed catalog 40 event, raw settings store dan adapter EventSink/WindowController. Fase D baru memindahkan DTO `MediaSessionItem`; port domain backend, Settings Slint, integrasi feature callbacks, dan validasi produksi masih tersisa sebelum Fase Notch. Package Slint memakai prefix `ethra-*`; key/path settings pengguna tetap memakai `bloom-*` dan `%APPDATA%/bloom`.
 
 ---
 
@@ -43,7 +43,7 @@ Setiap file dipetakan ke target crate Workspace Slint (`ethra-core`, `ethra-win3
 
 | File | Baris | Ref Tauri | Unit Test | Tanggung Jawab Utama | Target Crate Slint | Fase Migrasi |
 |---|---:|---:|---:|---|---|---|
-| `src-tauri/src/types.rs` | 125 | 0 | 0 | DTO & struct bersama (`MediaInfo`, `AppInfo`, `AltTabWindowInfo`, `AudioSessionInfo`, `WifiStatus`, `VirtualDesktopInfo`, `IntRect`, `SystemCommand`, dll.) | `ethra-core` | Fase 1 |
+| `src-tauri/src/types.rs` | 125 | 0 | 0 | DTO & struct bersama; `MediaSessionItem` kini dire-export dari `ethra-core`, DTO lain masih di sini | `ethra-core` | Fase 1 |
 | `src-tauri/src/diagnostics.rs` | 112 | 0 | 1 | Logging & diagnostik runtime | `ethra-core` | Fase 1 |
 | `src-tauri/src/shelf_preview.rs` | 295 | 0 | 2 | Generator thumbnail/preview file Shelf (gambar, PDF, Office ZIP) | `ethra-win32` / `ethra-core` | Fase 1 → 4 |
 | `src-tauri/src/tray.rs` | 903 | 0 | 3 | Scraper ikon system tray Windows (UIA/Win32), aktivasi & native context menu | `ethra-win32` | Fase 1 → 5C |

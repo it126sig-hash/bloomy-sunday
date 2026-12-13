@@ -36,7 +36,8 @@
 | **C3** | Adapter WindowController dan EventSink ke host Slint | `bloom-rust` + `bloom-qa` | `DONE` | `3320249` | C3a dan C3b menyediakan adapter event loop dan native HWND untuk dua window PoC. Producer/feature callbacks belum dihubungkan; koordinasi lifetime HWND tetap tanggung jawab pemanggil. |
 | **C3a** | Adapter EventSink ke event loop Slint | `bloom-rust` + `bloom-qa` | `DONE` | `78296ae` | Meneruskan nama dan payload raw ke callback di event loop; PoC callback saat ini hanya logger. |
 | **C3b** | Adapter WindowController ke native HWND | `bloom-rust` + `bloom-qa` | `DONE` | `3320249` | Registry HWND thread-safe dan operasi geometry, visibility, click-through, DPI; kontrol native dijalankan pada thread pemanggil. |
-| **D** | Port domain backend core/Win32 | `bloom-rust` | `TODO` | `-` | Dipecah per domain, tiap subfase maksimal 4 file. |
+| **D** | Port domain backend core/Win32 | `bloom-rust` + `bloom-qa` | `IN_PROGRESS` | `-` | D1 memindahkan DTO `MediaSessionItem`; domain services lainnya menunggu subfase berikutnya. |
+| **D1** | Pindahkan DTO MediaSessionItem ke ethra-core | `bloom-rust` + `bloom-qa` | `DONE` | `b867ace` | Satu DTO kanonis di core dengan re-export ke event dan Tauri; shape JSON dipertahankan. |
 | **E** | Design system Slint untuk Settings | `bloom-frontend` | `TODO` | `-` | Theme dan komponen dasar. |
 | **F** | Migrasi Settings window dan bridge | `bloom-rust` + `bloom-frontend` | `TODO` | `-` | Keenam tab dan operasi file/settings. |
 | **G** | Lengkapi Overlay dan integrasi native | `bloom-rust` + `bloom-frontend` | `TODO` | `-` | OSD, mixer, Alt+Tab, click-through, lifecycle. |
@@ -140,6 +141,12 @@
 - **Verifikasi:** QA independen `cargo check --workspace --locked`, `cargo clippy --workspace --all-targets --locked`, `cargo test --workspace --locked` (22 `ethra-core` + 4 `ethra-win32`, 26 lulus), dan `git diff --check` PASS; perbaikan warning `ShowWindow` diverifikasi ulang dengan Clippy/test.
 - **Batas diketahui:** operasi Win32 dijalankan pada thread pemanggil, bukan dimarshalkan ke thread pemilik window. IsWindow dan penggunaan HWND tidak atomik terhadap teardown/reuse; caller harus menyelaraskan lifetime dan melakukan unregister sebelum penghancuran window. Koordinat GetWindowRect/SetWindowPos bergantung DPI awareness thread.
 - **Status:** `DONE`; checkpoint `3320249`.
+
+### 2026-12-13 — Fase D1 — DTO MediaSessionItem ke ethra-core (`bloom-rust` + `bloom-qa`)
+- **File:** `crates/ethra-core/src/{types.rs,events.rs,lib.rs}`, `src-tauri/{Cargo.toml,Cargo.lock,src/types.rs}`.
+- **Implementasi:** Memindahkan `MediaSessionItem` ke definisi kanonis `ethra_core::types`, mempertahankan path `ethra_core::events::MediaSessionItem` dan `src_tauri::types::MediaSessionItem` lewat re-export, serta menambahkan dependency lokal `ethra-core` ke host Tauri. DTO lain tidak disentuh.
+- **Verifikasi:** QA independen PASS; workspace check/Clippy/test (27 tes), `src-tauri cargo check --locked`, serialization shape test, dan `git diff --check` PASS.
+- **Status:** `DONE`; checkpoint `b867ace`.
 
 ## 4. Ringkasan File Final
 

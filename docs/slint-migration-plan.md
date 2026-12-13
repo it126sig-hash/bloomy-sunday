@@ -5,7 +5,7 @@
 > **Lisensi:** `GPL-3.0-only` (kompatibel 100% dengan lisensi GNU GPLv3 milik Slint)  
 > **Mode Eksekusi:** Dirancang agar modular, terverifikasi, dan ramah untuk dikerjakan secara bertahap oleh AI Agent.
 
-> **Status implementasi aktual (2026-12-12):** Workspace Slint saat ini memakai crate `ethra-core`, `ethra-win32`, dan `ethra-overlay`; host Slint terpadu `ethra-app` belum tersedia. `src-tauri` masih menjadi aplikasi aktif dan meluncurkan Overlay Slint sebagai sidecar. Fase 0–3 belum lulus gate; lihat status terkini dan inventaris file di [code-inventory.md](./code-inventory.md). Nama package Slint memakai prefix `ethra-*`; key settings dan direktori data pengguna tetap memakai prefix/path `bloom-*`.
+> **Status implementasi aktual (2026-12-13):** Workspace mencakup `ethra-core`, `ethra-win32`, `ethra-overlay`, dan PoC host `ethra-app`; aplikasi Tauri masih aktif dan meluncurkan Overlay Slint sebagai sidecar. Prasyarat awal (PoC window/tray/renderer, raw settings, katalog event 40 varian, adapter EventSink dan WindowController) telah dibuat dan melewati gate masing-masing. Fase D baru mulai dengan pemindahan DTO `MediaSessionItem`; sebagian besar backend domain, production event producers/handlers, Settings Slint, dan integrasi penuh masih belum selesai. Lihat [code-inventory.md](./code-inventory.md) dan [work-log.md](./work-log.md) untuk status terkini. Nama package Slint memakai prefix `ethra-*`; key settings dan direktori data pengguna tetap memakai prefix/path `bloom-*`.
 
 ---
 

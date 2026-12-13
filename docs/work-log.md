@@ -11,7 +11,7 @@
 | Urutan | Tanggal | Modul / Area | Mode / Tier | Judul Pekerjaan | Status | Work Doc / Referensi | Commit |
 |---|---|---|---|---|---|---|---|
 | `#001` | `2026-12-12` | `docs` / `orchestrator` | `CHORE` / `LITE` | Inventaris kode migrasi Slint, autorun `/bloom-orchestrator`, aturan wajib baca inventaris, log pekerjaan & tanggal+urutan plan | `COMPLETED` | [code-inventory.md](./code-inventory.md) | `docs(orchestrator)` |
-| `#003` | `2026-12-12` | `slint-migration` | `REFACTOR` / `FULL` | Menuntaskan prasyarat Slint sebelum Notch | `IN_PROGRESS` | [work doc #003](./2026-12-12-003-slint-prerequisites.md) | `A1 1c543f7`, `A2 a8c5955`, `B1 a8b6bff/92bc6f9`, `B2a fa817ac`, `B2b 01b9224`, `B3 9c27f22`, `C1 24474d9`, `C2a 532db39`, `C2b1 586aa2a`, `C2b2a 678d0c9`, `C2b2b 57facf2`, `C2b2c 6465d1c`, `C3a 78296ae`, `C3b 3320249` |
+| `#003` | `2026-12-12` | `slint-migration` | `REFACTOR` / `FULL` | Menuntaskan prasyarat Slint sebelum Notch | `IN_PROGRESS` | [work doc #003](./2026-12-12-003-slint-prerequisites.md) | `A1 1c543f7`, `A2 a8c5955`, `B1 a8b6bff/92bc6f9`, `B2a fa817ac`, `B2b 01b9224`, `B3 9c27f22`, `C1 24474d9`, `C2a 532db39`, `C2b1 586aa2a`, `C2b2a 678d0c9`, `C2b2b 57facf2`, `C2b2c 6465d1c`, `C3a 78296ae`, `C3b 3320249`, `D1 b867ace` |
 
 ---
 
@@ -46,3 +46,4 @@
   13. Fase C2b2c menambahkan tiga event terakhir: splash (null), shortcut dock (index numerik), dan refresh cuaca (koordinat atau `true`). QA emitter/listener dan semua gate workspace PASS (23 tes); katalog sekarang mencakup 40 event, sedangkan adapter production ke Slint masih belum ada. **Checkpoint:** `6465d1c`.
   14. Fase C3a menambahkan `SlintEventSink` yang menjadwalkan pasangan nama/payload raw ke callback di event loop; QA check, Clippy, test workspace (23 tes) dan diff-check PASS. Callback PoC hanya logging; producer dan handler fitur belum diintegrasikan. **Checkpoint:** `78296ae`.
   15. Fase C3b mengimplementasikan WindowController native Win32, mendaftarkan HWND controls/overlay, dan membersihkan registrasi setelah loop normal. QA check/Clippy/test workspace (26 tes) dan diff-check PASS. Batas teardown/reuse HWND dan DPI-awareness dicatat di work doc; callback event masih belum terhubung ke producer fitur. **Checkpoint:** `3320249`.
+  16. Fase D1 memindahkan `MediaSessionItem` menjadi DTO kanonis `ethra-core`, menjaga re-export pada path Events dan Tauri, serta menambahkan dependency/lock entry. QA serialization shape dan semua gate workspace (27 tes), Tauri check locked, diff-check PASS. **Checkpoint:** `b867ace`.
