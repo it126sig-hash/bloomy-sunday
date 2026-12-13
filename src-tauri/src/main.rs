@@ -28,6 +28,12 @@ use crate::utils::*;
 
 unsafe extern "system" fn ctrl_handler(ctrl_type: u32) -> BOOL {
     if ctrl_type == CTRL_C_EVENT || ctrl_type == CTRL_BREAK_EVENT || ctrl_type == CTRL_CLOSE_EVENT {
+        if let Err(error) = notifications::stop_listener() {
+            diagnostics::record(
+                "shutdown",
+                &format!("notification listener stop failed: {error}"),
+            );
+        }
         set_taskbar_visibility(true, true);
         NATIVE_TASKBAR_HIDDEN.store(false, Ordering::Relaxed);
         set_native_osd_suppressed(false);
@@ -507,6 +513,12 @@ fn main() {
                     .menu(&menu)
                     .on_menu_event(move |_, event| match event.id().as_ref() {
                         "quit" => {
+                            if let Err(error) = notifications::stop_listener() {
+                                diagnostics::record(
+                                    "shutdown",
+                                    &format!("notification listener stop failed: {error}"),
+                                );
+                            }
                             diagnostics::record("shutdown", "source=tray");
                             SHUTTING_DOWN.store(true, Ordering::Relaxed);
                             crate::commands::release_appbars(&ah);
@@ -517,6 +529,12 @@ fn main() {
                             ah.exit(0);
                         }
                         "restart" => {
+                            if let Err(error) = notifications::stop_listener() {
+                                diagnostics::record(
+                                    "restart",
+                                    &format!("notification listener stop failed: {error}"),
+                                );
+                            }
                             diagnostics::record("restart", "source=tray");
                             SHUTTING_DOWN.store(true, Ordering::Relaxed);
                             crate::commands::release_appbars(&ah);
@@ -554,6 +572,12 @@ fn main() {
         .expect("error while building tauri application");
     app.run(|_, event| {
         if let tauri::RunEvent::Exit = event {
+            if let Err(error) = notifications::stop_listener() {
+                diagnostics::record(
+                    "shutdown",
+                    &format!("notification listener stop failed: {error}"),
+                );
+            }
             diagnostics::record("exit", "restoring native taskbar");
             kill_slint_overlay_sidecar();
             set_taskbar_visibility(true, true);

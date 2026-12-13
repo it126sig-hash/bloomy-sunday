@@ -159,6 +159,12 @@ async fn install_inner(app: &AppHandle) -> Result<(), String> {
         .on_before_exit(move || {
             // The installer exits the process without going through
             // restore_taskbar_and_exit, so do the same teardown here.
+            if let Err(error) = crate::notifications::stop_listener() {
+                crate::diagnostics::record(
+                    "shutdown",
+                    &format!("notification listener stop failed: {error}"),
+                );
+            }
             crate::state::SHUTTING_DOWN.store(true, Ordering::Relaxed);
             crate::commands::release_appbars(&hook_handle);
             crate::utils::set_taskbar_visibility(true, true);

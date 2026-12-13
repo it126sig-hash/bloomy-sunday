@@ -3347,6 +3347,12 @@ pub fn release_appbars(handle: &AppHandle) {
 /// handlers so that any shutdown path (including Task Manager's WM_CLOSE) behaves
 /// identically.
 pub fn restore_taskbar_and_exit(handle: &AppHandle) {
+    if let Err(error) = crate::notifications::stop_listener() {
+        crate::diagnostics::record(
+            "shutdown",
+            &format!("notification listener stop failed: {error}"),
+        );
+    }
     crate::diagnostics::record("shutdown", "restoring taskbar and releasing AppBars");
     SHUTTING_DOWN.store(true, Ordering::Relaxed);
     release_appbars(handle);
@@ -3368,6 +3374,12 @@ pub async fn quit_bloom(handle: AppHandle) {
 
 #[tauri::command]
 pub async fn restart_bloom(handle: AppHandle) {
+    if let Err(error) = crate::notifications::stop_listener() {
+        crate::diagnostics::record(
+            "restart",
+            &format!("notification listener stop failed: {error}"),
+        );
+    }
     crate::diagnostics::record("restart", "restoring taskbar and releasing AppBars");
     SHUTTING_DOWN.store(true, Ordering::Relaxed);
     release_appbars(&handle);

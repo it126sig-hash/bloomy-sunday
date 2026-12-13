@@ -1,5 +1,5 @@
 pub use ethra_core::events::WindowsNotificationPayload as WindowsNotification;
-use std::sync::{Mutex, OnceLock};
+use std::sync::{Condvar, Mutex, MutexGuard, OnceLock};
 use tauri::{AppHandle, Emitter};
 use windows::Foundation::TypedEventHandler;
 use windows::Win32::UI::Shell::ShellExecuteW;
@@ -14,10 +14,113 @@ use windows::UI::Notifications::{
 
 const WINDOWS_EPOCH_OFFSET_MS: i64 = 11_644_473_600_000;
 
-static LISTENER: OnceLock<Mutex<Option<(UserNotificationListener, i64)>>> = OnceLock::new();
+const LISTENER_STOPPED_ERROR: &str = "Windows notifications listener is stopping";
 
-fn listener_slot() -> &'static Mutex<Option<(UserNotificationListener, i64)>> {
-    LISTENER.get_or_init(|| Mutex::new(None))
+type NotificationListenerRegistration = (UserNotificationListener, i64);
+
+struct ListenerLifecycle<T> {
+    registration: Option<T>,
+    stopping: bool,
+    stop_complete: bool,
+}
+
+impl<T> Default for ListenerLifecycle<T> {
+    fn default() -> Self {
+        Self {
+            registration: None,
+            stopping: false,
+            stop_complete: false,
+        }
+    }
+}
+
+enum StopAction<T> {
+    Wait,
+    Remove(Option<T>),
+}
+
+impl<T> ListenerLifecycle<T> {
+    fn start_status(&self) -> Result<bool, &'static str> {
+        if self.stopping {
+            Err(LISTENER_STOPPED_ERROR)
+        } else {
+            Ok(self.registration.is_none())
+        }
+    }
+
+    fn begin_stop(&mut self) -> StopAction<T> {
+        if self.stopping {
+            return StopAction::Wait;
+        }
+        self.stopping = true;
+        StopAction::Remove(self.registration.take())
+    }
+
+    fn complete_stop(&mut self) {
+        self.stop_complete = true;
+    }
+}
+
+static LISTENER: OnceLock<Mutex<ListenerLifecycle<NotificationListenerRegistration>>> =
+    OnceLock::new();
+static LISTENER_STOP_COMPLETE: Condvar = Condvar::new();
+
+fn listener_slot() -> &'static Mutex<ListenerLifecycle<NotificationListenerRegistration>> {
+    LISTENER.get_or_init(|| Mutex::new(ListenerLifecycle::default()))
+}
+
+/// Stop the listener once, releasing its WinRT event registration outside the
+/// lifecycle mutex. A completed stop permanently prevents future starts.
+pub fn stop_listener() -> Result<(), String> {
+    stop_registration(listener_slot(), &LISTENER_STOP_COMPLETE, |registration| {
+        remove_listener_registration(registration, |(listener, token)| {
+            listener
+                .RemoveNotificationChanged(token)
+                .map_err(|error| error.message().to_string())
+        })
+    })
+}
+
+fn stop_registration<T>(
+    lifecycle: &Mutex<ListenerLifecycle<T>>,
+    stop_complete: &Condvar,
+    remove: impl FnOnce(Option<T>) -> Result<(), String>,
+) -> Result<(), String> {
+    let mut state = lock_lifecycle(lifecycle);
+    let registration = match state.begin_stop() {
+        StopAction::Remove(registration) => registration,
+        StopAction::Wait => {
+            while !state.stop_complete {
+                state = stop_complete
+                    .wait(state)
+                    .unwrap_or_else(|poisoned| poisoned.into_inner());
+            }
+            return Ok(());
+        }
+    };
+    drop(state);
+
+    let removal_result = remove(registration);
+
+    let mut state = lock_lifecycle(lifecycle);
+    state.complete_stop();
+    stop_complete.notify_all();
+    removal_result
+}
+
+fn lock_lifecycle<T>(
+    lifecycle: &Mutex<ListenerLifecycle<T>>,
+) -> MutexGuard<'_, ListenerLifecycle<T>> {
+    lifecycle
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+}
+
+fn remove_listener_registration<T>(
+    registration: Option<T>,
+    remove: impl FnOnce(T) -> Result<(), String>,
+) -> Result<(), String> {
+    registration.map(remove).unwrap_or(Ok(()))
 }
 
 fn status_name(status: UserNotificationListenerAccessStatus) -> &'static str {
@@ -118,11 +221,13 @@ fn get_notifications(
 }
 
 fn start_listener(app: AppHandle, listener: UserNotificationListener) -> Result<(), String> {
-    let mut registered = listener_slot()
+    let mut lifecycle = listener_slot()
         .lock()
         .map_err(|_| "notification listener lock failed".to_string())?;
-    if registered.is_some() {
-        return Ok(());
+    match lifecycle.start_status() {
+        Ok(false) => return Ok(()),
+        Ok(true) => {}
+        Err(error) => return Err(error.to_string()),
     }
 
     let event_listener = listener.clone();
@@ -151,7 +256,7 @@ fn start_listener(app: AppHandle, listener: UserNotificationListener) -> Result<
             },
         ))
         .map_err(|error| error.message().to_string())?;
-    *registered = Some((listener, token));
+    lifecycle.registration = Some((listener, token));
     Ok(())
 }
 
@@ -269,8 +374,13 @@ pub fn open_windows_notification_app(app_id: String) -> Result<(), String> {
 
 #[cfg(test)]
 mod tests {
-    use super::WindowsNotification;
+    use super::{
+        remove_listener_registration, stop_registration, ListenerLifecycle, StopAction,
+        WindowsNotification, LISTENER_STOPPED_ERROR,
+    };
     use ethra_core::events::ShellEvent;
+    use std::sync::{mpsc, Arc, Condvar, Mutex};
+    use std::time::Duration;
 
     #[test]
     fn legacy_notification_alias_preserves_serialized_and_event_payload_shapes() {
@@ -300,5 +410,93 @@ mod tests {
         let event = ShellEvent::WindowsNotificationAdded(notification);
         assert_eq!(event.event_name(), "windows-notification-added");
         assert_eq!(event.payload(), expected);
+    }
+
+    #[test]
+    fn listener_stop_is_idempotent_and_blocks_restart() {
+        let mut lifecycle = ListenerLifecycle {
+            registration: Some(7_u8),
+            stopping: false,
+            stop_complete: false,
+        };
+
+        assert_eq!(lifecycle.start_status(), Ok(false));
+        assert!(matches!(
+            lifecycle.begin_stop(),
+            StopAction::Remove(Some(7))
+        ));
+        lifecycle.complete_stop();
+        assert!(matches!(lifecycle.begin_stop(), StopAction::Wait));
+        assert_eq!(lifecycle.start_status(), Err(LISTENER_STOPPED_ERROR));
+    }
+
+    #[test]
+    fn concurrent_stop_waits_for_unregister_and_wakes_after_error() {
+        let lifecycle = Arc::new(Mutex::new(ListenerLifecycle {
+            registration: Some(7_u8),
+            stopping: false,
+            stop_complete: false,
+        }));
+        let stop_complete = Arc::new(Condvar::new());
+        let (removal_started_tx, removal_started_rx) = mpsc::channel();
+        let (finish_removal_tx, finish_removal_rx) = mpsc::channel();
+
+        let first_lifecycle = Arc::clone(&lifecycle);
+        let first_condvar = Arc::clone(&stop_complete);
+        let first = std::thread::spawn(move || {
+            stop_registration(&first_lifecycle, &first_condvar, move |registration| {
+                assert_eq!(registration, Some(7));
+                removal_started_tx.send(()).unwrap();
+                finish_removal_rx.recv().unwrap();
+                Err("remove failed".to_string())
+            })
+        });
+
+        removal_started_rx
+            .recv_timeout(Duration::from_secs(1))
+            .unwrap();
+
+        let (waiter_finished_tx, waiter_finished_rx) = mpsc::channel();
+        let (waiter_started_tx, waiter_started_rx) = mpsc::channel();
+        let waiter_lifecycle = Arc::clone(&lifecycle);
+        let waiter_condvar = Arc::clone(&stop_complete);
+        let waiter = std::thread::spawn(move || {
+            waiter_started_tx.send(()).unwrap();
+            let result = stop_registration(&waiter_lifecycle, &waiter_condvar, |_| {
+                panic!("only the first stop caller may unregister")
+            });
+            waiter_finished_tx.send(result).unwrap();
+        });
+
+        waiter_started_rx
+            .recv_timeout(Duration::from_secs(1))
+            .unwrap();
+        assert!(matches!(
+            waiter_finished_rx.recv_timeout(Duration::from_millis(50)),
+            Err(mpsc::RecvTimeoutError::Timeout)
+        ));
+        finish_removal_tx.send(()).unwrap();
+
+        assert_eq!(first.join().unwrap(), Err("remove failed".to_string()));
+        assert_eq!(
+            waiter_finished_rx.recv_timeout(Duration::from_secs(1)),
+            Ok(Ok(()))
+        );
+        waiter.join().unwrap();
+        assert_eq!(
+            stop_registration(&lifecycle, &stop_complete, |_| {
+                panic!("a completed stop must remain idempotent")
+            }),
+            Ok(())
+        );
+    }
+
+    #[test]
+    fn listener_registration_removal_is_noop_when_absent_and_reports_errors() {
+        assert_eq!(remove_listener_registration(None::<u8>, |_| Ok(())), Ok(()));
+        assert_eq!(
+            remove_listener_registration(Some(1_u8), |_| Err("remove failed".to_string())),
+            Err("remove failed".to_string())
+        );
     }
 }
