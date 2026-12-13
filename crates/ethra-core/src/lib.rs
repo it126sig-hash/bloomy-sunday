@@ -1,5 +1,6 @@
 pub mod alttab;
 pub mod audio;
+pub mod diagnostics;
 pub mod events;
 pub mod settings;
 pub mod types;
