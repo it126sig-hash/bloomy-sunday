@@ -51,6 +51,7 @@
 | **D6a** | DTO bersama tersisa: AppInfo dan VirtualDesktopInfo | `bloom-rust` + `bloom-qa` | `DONE` | `fba18d6` | Keduanya kanonis di ethra-core, Tauri tetap re-export path lama; tes JSON mengunci tuple hwnd sebagai array, nullable fields, profile omission, dan round-trip. |
 | **D6b** | State host-independent display-control | `bloom-rust` + `bloom-qa` | `DONE` | `4f43cf3` | Brightness/volume/timestamp berada di `DisplayControlState`; Tauri memiliki singleton `Arc`, command dan worker berbagi clone; nilai host/native lain tetap di Tauri. |
 | **D7** | Updater policy dan state | `bloom-rust` + `bloom-qa` | `DONE` | `084a9ca` | DTO hasil, state persisted, parsing tanggal UTC, aturan versi/umur/retry berada di core; Tauri tetap menangani plugin, IO, command, event, startup dan install. |
+| **D8a** | Settings JSON document IO | `bloom-rust` + `bloom-qa` | `DONE` | `675dc8b` | API generic core mempertahankan arbitrary JSON, key asing, BOM, dan validasi sebelum replace; RawSettings string-map, path/migrasi, cache, dan transaction lock order tetap kompatibel. |
 | **E** | Design system Slint untuk Settings | `bloom-frontend` | `TODO` | `-` | Theme dan komponen dasar. |
 | **F** | Migrasi Settings window dan bridge | `bloom-rust` + `bloom-frontend` | `TODO` | `-` | Keenam tab dan operasi file/settings. |
 | **G** | Lengkapi Overlay dan integrasi native | `bloom-rust` + `bloom-frontend` | `TODO` | `-` | OSD, mixer, Alt+Tab, click-through, lifecycle. |
@@ -241,8 +242,14 @@
 - **Verifikasi:** QA independen PASS; workspace check/Clippy/test (55 tes), Tauri check locked, dan `git diff --check` PASS. Tes mengunci JSON, default legacy, cutoff umur/retry, timezone UTC, dan quirks parser lama.
 - **Status:** `DONE`; checkpoint `084a9ca`.
 
+### 2026-12-13 — Fase D8a — Settings JSON document IO (`bloom-rust` + `bloom-qa`)
+- **File:** `crates/ethra-core/src/settings.rs`, `src-tauri/src/utils.rs`.
+- **Implementasi:** Menambahkan API core generik untuk map `String -> serde_json::Value`, terpisah dari RawSettings yang menjaga kebijakan key `bloom-*` dan normalisasi scalar. Wrapper Tauri mempertahankan signature/pesan error; cache, migrasi/path, dan transaction tetap di host. Semua penulis produksi memegang mutex proses lalu OS file lock; API writer tidak mengambil lock kedua.
+- **Verifikasi:** QA independen PASS; workspace check/Clippy/test (59 tes), Tauri check locked, dan `git diff --check` PASS. Tes mencakup nested/unknown values, BOM, missing/malformed file, atomic replace/error cleanup, dan wrapper round-trip.
+- **Status:** `DONE`; checkpoint `675dc8b`.
+
 ## 4. Ringkasan File Final
 
 - **Fase C:** `DONE`. EventSink, producer Alt+Tab/mouse, settings lock/path, hook shutdown, dan lifecycle WindowController siap sebagai fondasi migrasi fitur.
-- **Fase D:** tetap `IN_PROGRESS`; D1–D7 sudah selesai, D8a–D17 masih perlu dikerjakan sebelum plan #003 dapat difinalisasi.
+- **Fase D:** tetap `IN_PROGRESS`; D1–D8a sudah selesai, D8b–D17 masih perlu dikerjakan sebelum plan #003 dapat difinalisasi.
 - **Risiko tersisa:** perbaikan settings bila file kanonis malformed masih manual; `PostThreadMessageW` yang gagal berulang dapat menghalangi unhook sebelum process exit; operasi HWND harus dilakukan pada thread/context DPI yang sesuai.

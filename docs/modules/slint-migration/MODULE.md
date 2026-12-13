@@ -34,3 +34,4 @@ Migrasikan Bloom dari Tauri + React ke host Slint secara bertahap, sambil menjag
 - 2026-12-13: D6a memindahkan `AppInfo` dan `VirtualDesktopInfo` ke `ethra-core::types` dengan re-export Tauri dan tes Serde kompatibilitas.
 - 2026-12-13: D6b memindahkan nilai display-control ke `DisplayControlState` host-independent; singleton `Arc` tetap dimiliki Tauri dan dibagi command/worker.
 - 2026-12-13: D7 memindahkan updater result/state DTO, parser tanggal dan policy versi/umur/retry ke core; re-export result dan integrasi plugin Tauri tetap kompatibel.
+- 2026-12-13: D8a menambahkan IO dokumen settings JSON generik di core, terpisah dari RawSettings string-map; wrapper Tauri tetap menjaga lock transaksi, cache, path, dan migrasi.

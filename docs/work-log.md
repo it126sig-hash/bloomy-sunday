@@ -11,7 +11,7 @@
 | Urutan | Tanggal | Modul / Area | Mode / Tier | Judul Pekerjaan | Status | Work Doc / Referensi | Commit |
 |---|---|---|---|---|---|---|---|
 | `#001` | `2026-12-12` | `docs` / `orchestrator` | `CHORE` / `LITE` | Inventaris kode migrasi Slint, autorun `/bloom-orchestrator`, aturan wajib baca inventaris, log pekerjaan & tanggal+urutan plan | `COMPLETED` | [code-inventory.md](./code-inventory.md) | `docs(orchestrator)` |
-| `#003` | `2026-12-12` | `slint-migration` | `REFACTOR` / `FULL` | Menuntaskan prasyarat Slint sebelum Notch | `IN_PROGRESS` | [work doc #003](./2026-12-12-003-slint-prerequisites.md) | `A1 1c543f7`, `A2 a8c5955`, `B1 a8b6bff/92bc6f9`, `B2a fa817ac`, `B2b 01b9224`, `B3 9c27f22`, `C1 24474d9`, `C2a 532db39`, `C2b1 586aa2a`, `C2b2a 678d0c9`, `C2b2b 57facf2`, `C2b2c 6465d1c`, `C3a 78296ae`, `C3b 3320249`, `C4 b053ab4`, `C5 ff1cff7`, `C6a d9d53be`, `C6b 8ef18ab`, `C7 0392936/8761be1`, `C8 2fcb364`, `D1 b867ace`, `D2 4edd5a1`, `D3 519721d`, `D4 56cf52a`, `D5 0829b67`, `D6a fba18d6`, `D6b 4f43cf3`, `D7 084a9ca` |
+| `#003` | `2026-12-12` | `slint-migration` | `REFACTOR` / `FULL` | Menuntaskan prasyarat Slint sebelum Notch | `IN_PROGRESS` | [work doc #003](./2026-12-12-003-slint-prerequisites.md) | `A1 1c543f7`, `A2 a8c5955`, `B1 a8b6bff/92bc6f9`, `B2a fa817ac`, `B2b 01b9224`, `B3 9c27f22`, `C1 24474d9`, `C2a 532db39`, `C2b1 586aa2a`, `C2b2a 678d0c9`, `C2b2b 57facf2`, `C2b2c 6465d1c`, `C3a 78296ae`, `C3b 3320249`, `C4 b053ab4`, `C5 ff1cff7`, `C6a d9d53be`, `C6b 8ef18ab`, `C7 0392936/8761be1`, `C8 2fcb364`, `D1 b867ace`, `D2 4edd5a1`, `D3 519721d`, `D4 56cf52a`, `D5 0829b67`, `D6a fba18d6`, `D6b 4f43cf3`, `D7 084a9ca`, `D8a 675dc8b` |
 
 ---
 
@@ -60,3 +60,4 @@
   27. Fase D6a memindahkan AppInfo dan VirtualDesktopInfo ke core dengan re-export Tauri; test serde menjaga shape, omission/null dan round-trip. QA workspace 46 tes dan Tauri check PASS. **Checkpoint:** `fba18d6`.
   28. Fase D6b memindahkan brightness/volume/timestamp ke `DisplayControlState`; singleton `Arc` dimiliki Tauri dan dipakai bersama oleh commands dan workers. QA workspace check/Clippy/tests (49), Tauri check, dan diff-check PASS. **Checkpoint:** `4f43cf3`.
   29. Fase D7 memindahkan DTO/persistence model dan policy updater murni ke `ethra-core`, menjaga re-export command serta plugin/IO/event Tauri. QA memverifikasi JSON legacy, parser UTC, boundary umur/retry, dan seluruh gate workspace/Tauri (55 tes). **Checkpoint:** `084a9ca`.
+  30. Fase D8a memusatkan IO dokumen JSON generik pada core tanpa mengubah RawSettings string-map atau wrapper/path/cache Tauri; urutan mutex→OS lock dipertahankan. QA memverifikasi nilai nested/key asing, BOM, file malformed, atomic replace/cleanup dan seluruh gate workspace/Tauri (59 tes). **Checkpoint:** `675dc8b`.
