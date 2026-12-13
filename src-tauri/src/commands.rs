@@ -3347,6 +3347,12 @@ pub fn release_appbars(handle: &AppHandle) {
 /// handlers so that any shutdown path (including Task Manager's WM_CLOSE) behaves
 /// identically.
 pub fn restore_taskbar_and_exit(handle: &AppHandle) {
+    if let Err(error) = crate::wifi::stop_wifi_notifications() {
+        crate::diagnostics::record(
+            "shutdown",
+            &format!("Wi-Fi watcher stop failed: {error}"),
+        );
+    }
     if let Err(error) = crate::notifications::stop_listener() {
         crate::diagnostics::record(
             "shutdown",
@@ -3374,6 +3380,12 @@ pub async fn quit_bloom(handle: AppHandle) {
 
 #[tauri::command]
 pub async fn restart_bloom(handle: AppHandle) {
+    if let Err(error) = crate::wifi::stop_wifi_notifications() {
+        crate::diagnostics::record(
+            "restart",
+            &format!("Wi-Fi watcher stop failed: {error}"),
+        );
+    }
     if let Err(error) = crate::notifications::stop_listener() {
         crate::diagnostics::record(
             "restart",

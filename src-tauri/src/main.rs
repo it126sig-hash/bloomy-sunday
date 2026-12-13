@@ -28,6 +28,9 @@ use crate::utils::*;
 
 unsafe extern "system" fn ctrl_handler(ctrl_type: u32) -> BOOL {
     if ctrl_type == CTRL_C_EVENT || ctrl_type == CTRL_BREAK_EVENT || ctrl_type == CTRL_CLOSE_EVENT {
+        if let Err(error) = wifi::stop_wifi_notifications() {
+            diagnostics::record("shutdown", &format!("Wi-Fi watcher stop failed: {error}"));
+        }
         if let Err(error) = notifications::stop_listener() {
             diagnostics::record(
                 "shutdown",
@@ -514,6 +517,12 @@ fn main() {
                     .menu(&menu)
                     .on_menu_event(move |_, event| match event.id().as_ref() {
                         "quit" => {
+                            if let Err(error) = wifi::stop_wifi_notifications() {
+                                diagnostics::record(
+                                    "shutdown",
+                                    &format!("Wi-Fi watcher stop failed: {error}"),
+                                );
+                            }
                             if let Err(error) = notifications::stop_listener() {
                                 diagnostics::record(
                                     "shutdown",
@@ -530,6 +539,12 @@ fn main() {
                             ah.exit(0);
                         }
                         "restart" => {
+                            if let Err(error) = wifi::stop_wifi_notifications() {
+                                diagnostics::record(
+                                    "restart",
+                                    &format!("Wi-Fi watcher stop failed: {error}"),
+                                );
+                            }
                             if let Err(error) = notifications::stop_listener() {
                                 diagnostics::record(
                                     "restart",
@@ -573,6 +588,9 @@ fn main() {
         .expect("error while building tauri application");
     app.run(|_, event| {
         if let tauri::RunEvent::Exit = event {
+            if let Err(error) = wifi::stop_wifi_notifications() {
+                diagnostics::record("shutdown", &format!("Wi-Fi watcher stop failed: {error}"));
+            }
             if let Err(error) = notifications::stop_listener() {
                 diagnostics::record(
                     "shutdown",
