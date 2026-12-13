@@ -1,0 +1,32 @@
+# #003 (2026-12-13) — Log Progres & Debugging: Penyelesaian Fase C–D
+
+- **Urutan Plan:** `#003` — kelanjutan plan aktif.
+- **Tanggal Mulai:** `2026-12-13`
+- **Base Commit:** `5cd71c3`
+- **Modul / Surface Terkait:** `slint-migration`
+- **Mode Tugas:** `REFACTOR`
+- **Status Keseluruhan:** `IN_PROGRESS`
+
+## 1. Tujuan
+
+Melanjutkan penyelesaian backend migrasi Slint secara modular sambil menjaga kontrak Tauri selama transisi. Fase C sudah `DONE`; Fase D tetap berjalan sampai seluruh port domain dan gate backend akhir lulus.
+
+## 2. Pelacak Progres per Fase
+
+| Fase | Lingkup | Status | Checkpoint | Catatan |
+|---|---|---|---|---|
+| C | Fondasi EventSink, settings dan WindowController | `DONE` | `2fcb364` | Dicatat rinci di work doc #003 tanggal 2026-12-12. |
+| D12a | DTO `ShelfPreview` di core dan re-export Tauri | `DONE` | `c85ed8f` | QA PASS; shape JSON kompatibel. |
+| D12b–D12f | Dependency, service preview, drag-in, adapter/lifecycle dan audit drag-out | `TODO` | `-` | Urutan serta file scope ada di [implementation plan #003](../implementation_plan-003-cd-completion.md). |
+| D13–D17 | Dock extras, tray, services, command slices dan gate backend | `TODO` | `-` | Dikerjakan setelah Shelf. |
+
+## 3. Log Progres & Debugging
+
+### 2026-12-13 — D12a — DTO ShelfPreview (`bloom-rust` + `bloom-qa`)
+- **File:** `crates/ethra-core/src/shelf.rs`, `crates/ethra-core/src/lib.rs`, `src-tauri/src/shelf_preview.rs`.
+- **Implementasi:** DTO preview dipindahkan ke core; path Tauri lama tetap diekspor ulang.
+- **Verifikasi:** QA PASS; workspace 88 tes/check/Clippy, Tauri 45 lulus/1 ignored/check, rustfmt terarah dan `git diff --check` lulus. **Commit:** `c85ed8f`.
+
+## 4. File Final
+
+Diisi saat seluruh Fase C–D selesai.
