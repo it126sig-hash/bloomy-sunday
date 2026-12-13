@@ -42,7 +42,7 @@
 | **C6b** | Producer mouse/edge dan shutdown hook | `bloom-rust` + `bloom-qa` | `DONE` | `8ef18ab` | Mouse hook memakai EventSink yang sama; thread membuat message queue sebelum siap, menerima `WM_QUIT`, melepas HHOOK pada thread pemilik, lalu di-join setelah `ui.run()` berhasil atau gagal. Kegagalan stop dilaporkan; OS membersihkan hook jika proses berakhir. |
 | **C7** | Lifecycle host WindowController | `bloom-rust` + `bloom-qa` | `DONE` | `0392936`, `8761be1` | Host menunggu event loop Winit aktif lalu mencoba registrasi HWND pada 50/300/1000 ms; RAII guard membatalkan registrasi terbalik pada setup failure, error loop, dan exit normal. Tes dua HWND menguji operasi native secara independen. |
 | **C8** | QA akhir dan penutupan Fase C | `bloom-qa` + `bloom-docs` | `DONE` | `2fcb364` | QA workspace/Tauri dan smoke Winit PASS; kedua HWND terdaftar dan guard melaporkan cleanup dua registrasi setelah event loop ditutup. C tetap memakai adapter panggilan HWND pada thread pemanggil sesuai batas C3b. |
-| **D** | Port domain backend core/Win32 | `bloom-rust` + `bloom-qa` | `IN_PROGRESS` | `-` | D1–D7 memindahkan DTO media/audio/Wi-Fi/rect, logger, AppInfo, VirtualDesktopInfo, state display-control, dan policy updater; state host lainnya serta domain services lain masih menunggu. |
+| **D** | Port domain backend core/Win32 | `bloom-rust` + `bloom-qa` | `IN_PROGRESS` | `-` | D1–D9b2 memindahkan DTO/policy/settings IO, state display-control, helper DPI dan layanan Notifications; adapter Tauri Notifications serta domain D10–D17 masih menunggu. |
 | **D1** | Pindahkan DTO MediaSessionItem ke ethra-core | `bloom-rust` + `bloom-qa` | `DONE` | `b867ace` | Satu DTO kanonis di core dengan re-export ke event dan Tauri; shape JSON dipertahankan. |
 | **D2** | Pindahkan logger diagnostik ke ethra-core | `bloom-rust` + `bloom-qa` | `DONE` | `4edd5a1` | Wrapper Tauri menjaga API, lokasi log, panic hook, dan versi startup. |
 | **D3** | Satukan AudioSessionInfo di ethra-core | `bloom-rust` + `bloom-qa` | `DONE` | `519721d` | Tipe audio core kini serializable; duplicate Tauri diganti re-export tanpa mengubah callers. |
@@ -55,7 +55,7 @@
 | **D8b** | Monitor/DPI dan audit primitives icon RGBA | `bloom-rust` + `bloom-qa` | `DONE` | `ebcaead` | Monitor/work-area dan raw RGBA sudah berada di ethra-win32; helper konversi DPI murni mengunci baseline 96 DPI. Pipeline WIC Base64 Tauri ditunda ke D16 demi kontrak Base64 lama dan batas file. |
 | **D9a** | DTO Windows Notification | `bloom-rust` + `bloom-qa` | `DONE` | `1d3d0fc` | Alias publik mempertahankan path `notifications::WindowsNotification`; tes mengunci delapan field JSON dan payload raw `windows-notification-added`. Permission, listener, dan operasi WinRT tidak berubah. |
 | **D9b1** | Cleanup listener di seluruh jalur shutdown | `bloom-rust` + `bloom-qa` | `DONE` | `7c62bcc` | Semua jalur Quit/Restart, updater, console-control dan Exit melepas token sebelum cleanup taskbar/AppBar; stop idempoten dan pemanggil bersamaan menunggu unregister selesai. |
-| **D9b2** | Layanan domain notifikasi WinRT | `bloom-rust` + `bloom-qa` | `TODO` | `-` | Pindahkan permission/list/clear/remove/open dan parsing ke `ethra-win32`, injeksikan EventSink, pertahankan kontrak. |
+| **D9b2** | Layanan domain notifikasi WinRT | `bloom-rust` + `bloom-qa` | `DONE` | `60f1412` | `WindowsNotificationService` bebas Tauri memakai EventSink typed; permission/list/clear/remove/open, parsing dan listener terpisah di ethra-win32. Gate workspace 66 tes dan Tauri 54 tes (1 ignored) lulus. |
 | **D9b3** | Adapter command Tauri Notifications | `bloom-rust` + `bloom-qa` | `TODO` | `-` | Commands tetap kompatibel dan mendelegasikan ke layanan Win32; alur prompt permission tetap main-thread. |
 | **E** | Design system Slint untuk Settings | `bloom-frontend` | `TODO` | `-` | Theme dan komponen dasar. |
 | **F** | Migrasi Settings window dan bridge | `bloom-rust` + `bloom-frontend` | `TODO` | `-` | Keenam tab dan operasi file/settings. |
@@ -273,8 +273,15 @@
 - **Batas:** Smoke listener WinRT nyata tetap membutuhkan izin Windows dan belum dijalankan. Pemindahan layanan domain ke `ethra-win32` dan adapter command menjadi D9b2–D9b3.
 - **Status:** `DONE`; checkpoint `7c62bcc`.
 
+### 2026-12-13 — Fase D9b2 — Layanan Notifications WinRT di ethra-win32 (`bloom-rust` + `bloom-qa`)
+- **File:** `Cargo.toml`, `crates/ethra-win32/src/lib.rs`, `crates/ethra-win32/src/notifications.rs`.
+- **Implementasi:** Menambahkan feature WinRT ke dependency workspace dan `WindowsNotificationService` yang menerima `Arc<dyn EventSink>`. Layanan menyediakan status/request permission (prompt dimulai host di UI thread), list toast newest-first, clear/remove/open, parsing payload core, typed added/removed event, serta listener dengan stop idempoten dan barrier untuk stop bersamaan.
+- **Kompatibilitas:** Error per-record dilewati; AppUserModelID/ID fallback, app name fallback, timestamp FILETIME, judul/body, ID, status permission, validasi App ID dan perilaku best-effort sink dipertahankan. Tauri masih menjalankan implementasi lama sampai D9b3.
+- **Verifikasi:** QA independen PASS. Workspace check/Clippy/test (66 tes), `src-tauri cargo check/test --locked` (54 lulus, 1 ignored), rustfmt target, dan `git diff --check` PASS. Tes baru tidak meminta izin WinRT.
+- **Status:** `DONE`; checkpoint `60f1412`.
+
 ## 4. Ringkasan File Final
 
 - **Fase C:** `DONE`. EventSink, producer Alt+Tab/mouse, settings lock/path, hook shutdown, dan lifecycle WindowController siap sebagai fondasi migrasi fitur.
-- **Fase D:** tetap `IN_PROGRESS`; D1–D8b, D9a, dan D9b1 sudah selesai, D9b2–D9b3 serta D10–D17 masih perlu dikerjakan sebelum plan #003 dapat difinalisasi.
+- **Fase D:** tetap `IN_PROGRESS`; D1–D8b, D9a, dan D9b1–D9b2 sudah selesai, D9b3 serta D10–D17 masih perlu dikerjakan sebelum plan #003 dapat difinalisasi.
 - **Risiko tersisa:** perbaikan settings bila file kanonis malformed masih manual; `PostThreadMessageW` yang gagal berulang dapat menghalangi unhook sebelum process exit; operasi HWND harus dilakukan pada thread/context DPI yang sesuai.
