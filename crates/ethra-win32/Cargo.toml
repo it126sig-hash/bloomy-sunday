@@ -7,6 +7,9 @@ license.workspace = true
 [dependencies]
 ethra-core = { path = "../ethra-core" }
 raw-window-handle.workspace = true
+base64.workspace = true
+image.workspace = true
+zip.workspace = true
 serde.workspace = true
 windows.workspace = true
 windows-core.workspace = true
