@@ -22,7 +22,8 @@ Melanjutkan penyelesaian backend migrasi Slint secara modular sambil menjaga kon
 | D12c | Service preview di Win32 dan adapter data URI Tauri | `DONE` | `109739b` | Workspace 95 tes/check/Clippy; Tauri 43 lulus/1 ignored/check; Explorer/PDF runtime smoke belum dilakukan. |
 | D12d | Layanan native OLE drag-in dengan EventSink | `DONE` | `cbb1c4d` | Workspace 98 tes/check/Clippy; Tauri 43 lulus/1 ignored/check/test; live HWND smoke masih pending. |
 | D12d2 | Perlakukan HWND mati sebagai OLE target yang sudah dicabut OS | `DONE` | `c3f0a77` | Live revoke gagal tetap retryable; `IsWindow`/`Revoke` race non-atomic; live HWND smoke masih pending. |
-| D12e–D12f | Adapter/lifecycle drag-in dan audit drag-out | `TODO` | `-` | Urutan serta file scope ada di [implementation plan #003](../implementation_plan-003-cd-completion.md). |
+| D12e | Adapter Tauri dan lifecycle OLE drag-in | `DONE` | `4436207` | EventSink + owner main-STA; setup awal/tertunda dan stop sebelum teardown. Live OLE/WebView2 smoke pending; callback stop yang timeout 3 detik tidak dibatalkan, Exit fallback mencoba ulang. |
+| D12f | Audit/port drag-out | `TODO` | `-` | Peta caller dan keputusan dependency mengikuti scope di [implementation plan #003](../implementation_plan-003-cd-completion.md). |
 | D13–D17 | Dock extras, tray, services, command slices dan gate backend | `TODO` | `-` | Dikerjakan setelah Shelf. |
 
 ## 3. Log Progres & Debugging
@@ -56,6 +57,11 @@ Melanjutkan penyelesaian backend migrasi Slint secara modular sambil menjaga kon
 - **File:** `crates/ethra-win32/src/shelf.rs`.
 - **Implementasi:** Jika `IsWindow` false, OS dianggap telah mencabut target; kegagalan revoke pada HWND hidup mempertahankan owner agar stop dapat dicoba ulang. Pemeriksaan `IsWindow` dan revoke tidak atomik.
 - **Verifikasi:** QA PASS; workspace check/Clippy dan 99 tes (4 app, 52 core, 43 Win32), rustfmt terarah dan diff-check lulus. Live HWND smoke masih pending. **Commit:** `c3f0a77`.
+
+### 2026-12-13 — D12e — Adapter Tauri dan lifecycle OLE drag-in (`bloom-rust` + `bloom-qa`)
+- **File:** `src-tauri/src/{shelf,commands,main,updater}.rs`.
+- **Implementasi:** AppHandle EventSink dan owner TLS main-STA menangani registrasi awal/tertunda; jalur teardown melakukan stop terarah sebelum cleanup. Dispatch stop dibatasi 3 detik, tetapi timeout tidak membatalkan callback yang sudah dijadwalkan; Exit fallback mencoba stop ulang.
+- **Verifikasi:** QA PASS; workspace check/Clippy/99 tes, Tauri check dan 43 lulus/1 ignored; ada 13 warning Clippy Tauri lama. Diff-check lulus. Live OLE/WebView2 smoke pending. **Commit:** `4436207`.
 
 ## 4. File Final
 
