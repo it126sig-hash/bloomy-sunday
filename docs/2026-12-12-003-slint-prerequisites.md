@@ -42,7 +42,7 @@
 | **C6b** | Producer mouse/edge dan shutdown hook | `bloom-rust` + `bloom-qa` | `DONE` | `8ef18ab` | Mouse hook memakai EventSink yang sama; thread membuat message queue sebelum siap, menerima `WM_QUIT`, melepas HHOOK pada thread pemilik, lalu di-join setelah `ui.run()` berhasil atau gagal. Kegagalan stop dilaporkan; OS membersihkan hook jika proses berakhir. |
 | **C7** | Lifecycle host WindowController | `bloom-rust` + `bloom-qa` | `DONE` | `0392936`, `8761be1` | Host menunggu event loop Winit aktif lalu mencoba registrasi HWND pada 50/300/1000 ms; RAII guard membatalkan registrasi terbalik pada setup failure, error loop, dan exit normal. Tes dua HWND menguji operasi native secara independen. |
 | **C8** | QA akhir dan penutupan Fase C | `bloom-qa` + `bloom-docs` | `DONE` | `2fcb364` | QA workspace/Tauri dan smoke Winit PASS; kedua HWND terdaftar dan guard melaporkan cleanup dua registrasi setelah event loop ditutup. C tetap memakai adapter panggilan HWND pada thread pemanggil sesuai batas C3b. |
-| **D** | Port domain backend core/Win32 | `bloom-rust` + `bloom-qa` | `IN_PROGRESS` | `-` | D1–D9 selesai; D10a memindahkan DTO Wi-Fi ke core. Layanan WLAN, adapter Tauri, D11–D17 dan gate backend akhir masih menunggu. |
+| **D** | Port domain backend core/Win32 | `bloom-rust` + `bloom-qa` | `IN_PROGRESS` | `-` | D1–D10b selesai, termasuk layanan WLAN di Win32 dan watcher ber-owner; adapter Tauri, D11–D17 dan gate backend akhir masih menunggu. |
 | **D1** | Pindahkan DTO MediaSessionItem ke ethra-core | `bloom-rust` + `bloom-qa` | `DONE` | `b867ace` | Satu DTO kanonis di core dengan re-export ke event dan Tauri; shape JSON dipertahankan. |
 | **D2** | Pindahkan logger diagnostik ke ethra-core | `bloom-rust` + `bloom-qa` | `DONE` | `4edd5a1` | Wrapper Tauri menjaga API, lokasi log, panic hook, dan versi startup. |
 | **D3** | Satukan AudioSessionInfo di ethra-core | `bloom-rust` + `bloom-qa` | `DONE` | `519721d` | Tipe audio core kini serializable; duplicate Tauri diganti re-export tanpa mengubah callers. |
@@ -58,7 +58,7 @@
 | **D9b2** | Layanan domain notifikasi WinRT | `bloom-rust` + `bloom-qa` | `DONE` | `60f1412` | `WindowsNotificationService` bebas Tauri memakai EventSink typed; permission/list/clear/remove/open, parsing dan listener terpisah di ethra-win32. Gate workspace 66 tes dan Tauri 54 tes (1 ignored) lulus. |
 | **D9b3** | Adapter command Tauri Notifications | `bloom-rust` + `bloom-qa` | `DONE` | `051bb79` | Commands mempertahankan signature, status, error dan payload; satu service diinisialisasi saat setup, permission diminta di main thread, semua shutdown memakai pemilik listener yang sama. |
 | **D10a** | DTO Wi-Fi kanonis di ethra-core | `bloom-rust` + `bloom-qa` | `DONE` | `b881a3f` | DTO dan field tetap; path Tauri dire-export; JSON nullable tetap null. Workspace 67 tes, check/Clippy, Tauri check, targeted rustfmt, dan diff-check PASS. |
-| **D10b** | Layanan WLAN dan watcher ber-owner | `bloom-rust` + `bloom-qa` | `TODO` | `-` | Scan/connect/profile, EventSink, dan pelepasan watcher eksplisit. |
+| **D10b** | Layanan WLAN dan watcher ber-owner | `bloom-rust` + `bloom-qa` | `DONE` | `83038fb` | Scan/connect/profile/IP/VPN dipindah ke Win32; EventSink mempertahankan event null. QA menemukan race stop/connect; Fase 3B menyelaraskan gate dan QA ulang PASS. Smoke test perangkat nyata masih diperlukan. |
 | **D10c** | Adapter Wi-Fi Tauri dan shutdown watcher | `bloom-rust` + `bloom-qa` | `TODO` | `-` | Signature command tetap; watcher dimulai saat setup dan dihentikan saat exit. |
 | **E** | Design system Slint untuk Settings | `bloom-frontend` | `TODO` | `-` | Theme dan komponen dasar. |
 | **F** | Migrasi Settings window dan bridge | `bloom-rust` + `bloom-frontend` | `TODO` | `-` | Keenam tab dan operasi file/settings. |
@@ -295,8 +295,15 @@
 - **Verifikasi:** QA independen PASS; workspace check/Clippy/test (67 tes), `src-tauri cargo check --locked`, rustfmt terarah, dan `git diff --check` PASS. Tes mencakup semua field dan `null` untuk `local_ip`/`vpn_name`.
 - **Status:** `DONE`; checkpoint kode `b881a3f`.
 
+### 2026-12-13 — Fase D10b — Layanan WLAN dan watcher (`bloom-rust` + `bloom-qa`)
+- **File:** `Cargo.toml`, `crates/ethra-win32/src/lib.rs`, `crates/ethra-win32/src/wifi.rs`.
+- **Implementasi:** Memindahkan scan/list, merge SSID mentah, profile, connect/disconnect/forget, SSID aktif, lookup IP/VPN dan callback WLAN ke Win32 service. Watcher menerima `Arc<dyn EventSink>`, mengirim `wifi-changed` dengan null payload, unregister serta menunggu callback aktif sebelum menutup client. Fitur Wi-Fi/IP Helper/NDIS/WinSock ditambahkan ke dependency workspace.
+- **Remediasi QA:** QA awal menemukan koneksi antre dapat berjalan setelah watcher stop. Gate connect/stop kini diserialisasi: stop menunggu koneksi aktif sampai hasil/rollback selesai lalu mencegah koneksi baru; tes mengunci kedua urutan.
+- **Verifikasi:** QA independen ulang PASS; workspace check/Clippy/test (79 tes: 24 Win32, 51 core, 4 app), rustfmt target, dan `git diff --check` PASS. Operasi WLAN nyata belum smoke-tested pada adapter Windows.
+- **Status:** `DONE`; checkpoint `83038fb`.
+
 ## 4. Ringkasan File Final
 
 - **Fase C:** `DONE`. EventSink, producer Alt+Tab/mouse, settings lock/path, hook shutdown, dan lifecycle WindowController siap sebagai fondasi migrasi fitur.
-- **Fase D:** tetap `IN_PROGRESS`; D1–D9 dan D10a selesai, D10b–D17 dan QA gate akhir backend masih perlu dikerjakan sebelum plan #003 dapat difinalisasi.
+- **Fase D:** tetap `IN_PROGRESS`; D1–D10b selesai, D10c–D17 dan QA gate akhir backend masih perlu dikerjakan sebelum plan #003 dapat difinalisasi.
 - **Risiko tersisa:** perbaikan settings bila file kanonis malformed masih manual; `PostThreadMessageW` yang gagal berulang dapat menghalangi unhook sebelum process exit; operasi HWND harus dilakukan pada thread/context DPI yang sesuai.
