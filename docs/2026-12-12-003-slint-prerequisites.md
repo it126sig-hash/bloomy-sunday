@@ -53,6 +53,8 @@
 | **D7** | Updater policy dan state | `bloom-rust` + `bloom-qa` | `DONE` | `084a9ca` | DTO hasil, state persisted, parsing tanggal UTC, aturan versi/umur/retry berada di core; Tauri tetap menangani plugin, IO, command, event, startup dan install. |
 | **D8a** | Settings JSON document IO | `bloom-rust` + `bloom-qa` | `DONE` | `675dc8b` | API generic core mempertahankan arbitrary JSON, key asing, BOM, dan validasi sebelum replace; RawSettings string-map, path/migrasi, cache, dan transaction lock order tetap kompatibel. |
 | **D8b** | Monitor/DPI dan audit primitives icon RGBA | `bloom-rust` + `bloom-qa` | `DONE` | `ebcaead` | Monitor/work-area dan raw RGBA sudah berada di ethra-win32; helper konversi DPI murni mengunci baseline 96 DPI. Pipeline WIC Base64 Tauri ditunda ke D16 demi kontrak Base64 lama dan batas file. |
+| **D9a** | DTO Windows Notification | `bloom-rust` + `bloom-qa` | `DONE` | `1d3d0fc` | Alias publik mempertahankan path `notifications::WindowsNotification`; tes mengunci delapan field JSON dan payload raw `windows-notification-added`. Permission, listener, dan operasi WinRT tidak berubah. |
+| **D9b** | Listener dan operasi WinRT Notifications | `bloom-rust` + `bloom-qa` | `TODO` | `-` | Ekstraksi listener, operasi domain, feature WinRT, EventSink, dan teardown shutdown; pecah lagi menjadi subfase ≤4 file setelah peta CodeGraph. |
 | **E** | Design system Slint untuk Settings | `bloom-frontend` | `TODO` | `-` | Theme dan komponen dasar. |
 | **F** | Migrasi Settings window dan bridge | `bloom-rust` + `bloom-frontend` | `TODO` | `-` | Keenam tab dan operasi file/settings. |
 | **G** | Lengkapi Overlay dan integrasi native | `bloom-rust` + `bloom-frontend` | `TODO` | `-` | OSD, mixer, Alt+Tab, click-through, lifecycle. |
@@ -255,8 +257,15 @@
 - **Verifikasi:** QA independen PASS; workspace check/Clippy/test (60 tes), Tauri check locked, dan `git diff --check` PASS. Tes helper mencakup DPI 0/96/144/192.
 - **Status:** `DONE`; checkpoint `ebcaead`.
 
+### 2026-12-13 — Fase D9a — Konsolidasi DTO notifikasi (`bloom-rust` + `bloom-qa`)
+- **File:** `src-tauri/src/notifications.rs`.
+- **Implementasi:** Mengganti DTO lokal dengan re-export publik `ethra_core::events::WindowsNotificationPayload as WindowsNotification`, mempertahankan path tipe lama. Tes memastikan delapan field serialisasi dan nama/payload raw `ShellEvent::WindowsNotificationAdded` sama.
+- **Batas subfase:** Permission, list/clear/remove/open, listener WinRT, dan emisi tetap tidak berubah. Ekstraksi listener dengan unregister saat shutdown masuk D9b; perlu dipetakan dan dipecah menjadi fase kecil karena feature WinRT serta ownership/lifecycle host melintasi beberapa crate.
+- **Verifikasi:** QA independen PASS; workspace check/Clippy/test (60 tes), `src-tauri cargo check --locked`, rustfmt target, dan `git diff --check` PASS.
+- **Status:** `DONE`; checkpoint `1d3d0fc`.
+
 ## 4. Ringkasan File Final
 
 - **Fase C:** `DONE`. EventSink, producer Alt+Tab/mouse, settings lock/path, hook shutdown, dan lifecycle WindowController siap sebagai fondasi migrasi fitur.
-- **Fase D:** tetap `IN_PROGRESS`; D1–D8b sudah selesai, D9–D17 masih perlu dikerjakan sebelum plan #003 dapat difinalisasi.
+- **Fase D:** tetap `IN_PROGRESS`; D1–D8b dan D9a sudah selesai, D9b–D17 masih perlu dikerjakan sebelum plan #003 dapat difinalisasi.
 - **Risiko tersisa:** perbaikan settings bila file kanonis malformed masih manual; `PostThreadMessageW` yang gagal berulang dapat menghalangi unhook sebelum process exit; operasi HWND harus dilakukan pada thread/context DPI yang sesuai.

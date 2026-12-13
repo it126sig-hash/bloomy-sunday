@@ -51,7 +51,7 @@ Setiap file dipetakan ke target crate Workspace Slint (`ethra-core`, `ethra-win3
 | `src-tauri/src/shelf.rs` | 261 | 5 | 0 | Win32 OLE drop target pada window `main`/notch + emit `shelf-drag-*` | `ethra-win32` | Fase 1 → 4 |
 | `src-tauri/src/utils.rs` | 1.722 | 6 | 11 | Adapter path/migrasi/cache/watcher `settings.json`; IO map generic JSON memakai `ethra-core`; juga path `pinned_apps.json`, helper monitor/DPI, icon extraction & caching | Tauri adapter + `ethra-core` (settings IO) + `ethra-win32` (icon/monitor) | Fase 1 |
 | `src-tauri/src/dock_extras.rs` | 489 | 8 | 4 | Folder/drives/recycle bin dock extras, buka & eject drive | `ethra-win32` | Fase 1 → 5C |
-| `src-tauri/src/notifications.rs` | 256 | 11 | 0 | WinRT `UserNotificationListener` (riwayat toast Windows, clear/remove/open app) | `ethra-win32` | Fase 1 → 4 |
+| `src-tauri/src/notifications.rs` | 267 | 11 | 1 | Adapter Tauri untuk WinRT `UserNotificationListener` (riwayat toast Windows, clear/remove/open app); payload memakai `WindowsNotificationPayload` kanonis dari `ethra-core` | `ethra-win32` + `ethra-core` event DTO | Fase 1 → 4 |
 | `src-tauri/src/wifi.rs` | 818 | 14 | 4 | Native Wi-Fi API (`Win32_NetworkManagement_WiFi`): list SSID, scan, connect, disconnect, forget, event watcher | `ethra-win32` | Fase 1 → 5D |
 | `src-tauri/src/bluetooth.rs` | 692 | 14 | 2 | WinRT Bluetooth (`Devices_Bluetooth`, `Devices_Radios`): list, connect, discovery, pair/unpair | `ethra-win32` | Fase 1 → 5D |
 | `src-tauri/src/updater.rs` | 283 | 16 | 0 | Adapter plugin updater: manifest request, persisted file IO, command/event/startup orchestration dan install; DTO/policy/parser kini kanonis di `ethra-core/src/updater.rs` | Tauri adapter + `ethra-core` | Fase 1 → 2/6 |

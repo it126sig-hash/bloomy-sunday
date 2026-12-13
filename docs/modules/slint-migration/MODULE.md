@@ -36,3 +36,4 @@ Migrasikan Bloom dari Tauri + React ke host Slint secara bertahap, sambil menjag
 - 2026-12-13: D7 memindahkan updater result/state DTO, parser tanggal dan policy versi/umur/retry ke core; re-export result dan integrasi plugin Tauri tetap kompatibel.
 - 2026-12-13: D8a menambahkan IO dokumen settings JSON generik di core, terpisah dari RawSettings string-map; wrapper Tauri tetap menjaga lock transaksi, cache, path, dan migrasi.
 - 2026-12-13: D8b mengunci konversi DPI 96-baseline sebagai helper murni di WindowController; audit memastikan monitor/work-area dan raw RGBA icon sudah di `ethra-win32`, sedangkan WIC Base64 tetap menjadi adapter Tauri hingga D16.
+- 2026-12-13: D9a menyatukan DTO notifikasi Tauri dengan `WindowsNotificationPayload` core melalui re-export kompatibel; tes menjaga delapan field JSON dan payload event raw. Listener WinRT dan shutdown lifecycle dijadwalkan sebagai subfase D9b.
