@@ -33,7 +33,8 @@
 | **C2b2a** | Event Alt+Tab dan Shelf | `bloom-rust` + `bloom-qa` | `DONE` | `678d0c9` | Alt+Tab dan Shelf raw payload cocok dengan listener/emitter lama; belum ada runtime bridge. |
 | **C2b2b** | Event Bluetooth, notifications dan updater | `bloom-rust` + `bloom-qa` | `DONE` | `57facf2` | Enam event kompleks memakai DTO typed; payload diverifikasi terhadap emitter Tauri dan listener TypeScript. Runtime bridge belum ada. |
 | **C2b2c** | Event splash, dock shortcut dan refresh cuaca | `bloom-rust` + `bloom-qa` | `DONE` | `6465d1c` | `splash-done` null, `dock-win-number` angka mentah, `weather-refresh` koordinat atau literal true; QA dan gate workspace lulus. |
-| **C3** | Adapter WindowController dan EventSink ke host Slint | `bloom-rust` | `TODO` | `-` | Implementasi runtime setelah kontrak core lengkap. |
+| **C3** | Adapter WindowController dan EventSink ke host Slint | `bloom-rust` + `bloom-qa` | `IN_PROGRESS` | `78296ae` | C3a menambahkan dispatcher EventSink melalui event loop; integrasi feature callback dan WindowController masih menunggu. |
+| **C3a** | Adapter EventSink ke event loop Slint | `bloom-rust` + `bloom-qa` | `DONE` | `78296ae` | Meneruskan nama dan payload raw ke callback di event loop; PoC callback saat ini hanya logger. |
 | **D** | Port domain backend core/Win32 | `bloom-rust` | `TODO` | `-` | Dipecah per domain, tiap subfase maksimal 4 file. |
 | **E** | Design system Slint untuk Settings | `bloom-frontend` | `TODO` | `-` | Theme dan komponen dasar. |
 | **F** | Migrasi Settings window dan bridge | `bloom-rust` + `bloom-frontend` | `TODO` | `-` | Keenam tab dan operasi file/settings. |
@@ -124,6 +125,13 @@
 - **Verifikasi:** QA independen mencocokkan payload dengan emit/listen di Tauri dan TypeScript. `cargo check --workspace --locked`, `cargo clippy --workspace --all-targets --locked`, `cargo test --workspace --locked` (22 `ethra-core` + 1 `ethra-win32`, 23 lulus), dan `git diff --check` PASS.
 - **Batas diketahui:** Katalog kini mencakup 40 event, tetapi belum ada production adapter yang mem-forward `ShellEvent` ke Slint; QA menguji kontrak serialisasi, bukan runtime delivery.
 - **Status:** `DONE`; checkpoint kode `6465d1c`, dokumentasi `lihat commit berikutnya`.
+
+### 2026-12-13 — Fase C3a — Adapter EventSink ke host Slint (`bloom-rust` + `bloom-qa`)
+- **File:** `crates/ethra-app/{Cargo.toml,src/main.rs,src/event_sink.rs}`, `Cargo.lock`.
+- **Implementasi:** `SlintEventSink` mengubah `ShellEvent` menjadi nama event dan payload raw, lalu menjadwalkan dispatcher `Send + Sync` melalui `slint::invoke_from_event_loop`; kegagalan enqueue dikembalikan sebagai `EventSinkError`. Host PoC memasang callback logger untuk membuktikan titik integrasi.
+- **Verifikasi:** QA statis dan workspace gate PASS: `cargo check --workspace --locked`, `cargo clippy --workspace --all-targets --locked`, `cargo test --workspace --locked` (23 lulus), `git diff --check` PASS.
+- **Batas diketahui:** Tidak ada producer produksi yang memanggil sink dan belum ada handler domain Slint; callback saat ini hanya log. `WindowController` host adapter belum dibuat.
+- **Status:** `DONE`; checkpoint `78296ae`.
 
 ## 4. Ringkasan File Final
 
