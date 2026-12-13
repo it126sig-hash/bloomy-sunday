@@ -5,7 +5,7 @@ pub mod event_sink;
 use ethra_win32::window::{
     apply_overlay_styles, begin_window_drag, hwnd_from_handle, set_click_through,
 };
-use ethra_core::window::WindowId;
+use ethra_core::window::{WindowControlError, WindowId};
 use ethra_win32::window_controller::Win32WindowController;
 use ethra_core::types::RgbaImageData;
 use event_sink::{SlintEventRouter, SlintEventSink, UnregisteredEventBehavior};
@@ -163,6 +163,55 @@ fn create_tray_icon() -> Result<TrayIcon, Box<dyn Error>> {
     Ok(tray_icon)
 }
 
+struct WindowRegistrationGuard<'a> {
+    controller: &'a Win32WindowController,
+    registered: Vec<WindowId>,
+}
+
+impl<'a> WindowRegistrationGuard<'a> {
+    fn new(controller: &'a Win32WindowController) -> Self {
+        Self {
+            controller,
+            registered: Vec::new(),
+        }
+    }
+
+    fn register(&mut self, id: WindowId, hwnd: isize) -> Result<(), WindowControlError> {
+        self.controller.register_window(id.clone(), hwnd)?;
+        self.registered.push(id);
+        Ok(())
+    }
+
+    fn finish(&mut self) -> Result<(), std::io::Error> {
+        let mut errors = Vec::new();
+        let mut failed = Vec::new();
+        while let Some(id) = self.registered.pop() {
+            if let Err(error) = self.controller.unregister_window(&id) {
+                errors.push(format!("{}: {error}", id.as_str()));
+                failed.push(id);
+            }
+        }
+        self.registered.extend(failed.into_iter().rev());
+        if errors.is_empty() {
+            Ok(())
+        } else {
+            Err(std::io::Error::other(errors.join("; ")))
+        }
+    }
+}
+
+impl Drop for WindowRegistrationGuard<'_> {
+    fn drop(&mut self) {
+        if let Err(error) = self.finish() {
+            use std::io::Write;
+            let _ = writeln!(
+                std::io::stderr().lock(),
+                "Window registration cleanup failed: {error}"
+            );
+        }
+    }
+}
+
 fn main() -> Result<(), Box<dyn Error>> {
     slint::BackendSelector::new()
         .backend_name("winit".into())
@@ -238,14 +287,20 @@ fn main() -> Result<(), Box<dyn Error>> {
         .ok_or("could not obtain controls HWND")?;
     let overlay_hwnd = hwnd_from_handle(&overlay.window().window_handle())
         .ok_or("could not obtain overlay HWND")?;
-    window_controller.register_window(WindowId::from("controls"), controls_hwnd.0 as isize)?;
-    window_controller.register_window(WindowId::from("overlay"), overlay_hwnd.0 as isize)?;
+    let mut registered_windows = WindowRegistrationGuard::new(&window_controller);
+    registered_windows.register(WindowId::from("controls"), controls_hwnd.0 as isize)?;
+    registered_windows.register(WindowId::from("overlay"), overlay_hwnd.0 as isize)?;
     schedule_mica_setup(controls.as_weak());
     schedule_native_setup(overlay.as_weak());
 
     let event_loop_result = slint::run_event_loop();
-    let _ = window_controller.unregister_window(&WindowId::from("controls"));
-    let _ = window_controller.unregister_window(&WindowId::from("overlay"));
-    event_loop_result?;
-    Ok(())
+    let cleanup_result = registered_windows.finish();
+    match (event_loop_result, cleanup_result) {
+        (Ok(()), Ok(())) => Ok(()),
+        (Err(event_error), Ok(())) => Err(Box::new(event_error)),
+        (Ok(()), Err(cleanup_error)) => Err(Box::new(cleanup_error)),
+        (Err(event_error), Err(cleanup_error)) => Err(Box::new(std::io::Error::other(
+            format!("{event_error}; window registration cleanup also failed: {cleanup_error}"),
+        ))),
+    }
 }

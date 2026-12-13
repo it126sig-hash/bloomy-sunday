@@ -192,6 +192,54 @@ fn insert_handle(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use windows::core::w;
+    use windows::Win32::System::LibraryLoader::GetModuleHandleW;
+    use windows::Win32::UI::WindowsAndMessaging::{
+        CreateWindowExW, DestroyWindow, GetWindowLongPtrW, IsWindowVisible, GWL_EXSTYLE,
+        WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TRANSPARENT, WS_POPUP,
+    };
+
+    struct TestWindow(HWND);
+
+    impl Drop for TestWindow {
+        fn drop(&mut self) {
+            unsafe {
+                let _ = DestroyWindow(self.0);
+            }
+        }
+    }
+
+    impl TestWindow {
+        fn raw_handle(&self) -> isize {
+            self.0.0 as isize
+        }
+    }
+
+    fn create_hidden_test_window(title: windows::core::PCWSTR) -> TestWindow {
+        let instance = unsafe { GetModuleHandleW(None) }.unwrap();
+        let hwnd = unsafe {
+            CreateWindowExW(
+                WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE,
+                w!("STATIC"),
+                title,
+                WS_POPUP,
+                -32000,
+                -32000,
+                80,
+                60,
+                None,
+                None,
+                Some(instance.into()),
+                None,
+            )
+        }
+        .unwrap();
+        TestWindow(hwnd)
+    }
+
+    fn has_click_through(hwnd: HWND) -> bool {
+        unsafe { GetWindowLongPtrW(hwnd, GWL_EXSTYLE) & WS_EX_TRANSPARENT.0 as isize != 0 }
+    }
 
     #[test]
     fn registry_rejects_null_and_duplicate_handles() {
@@ -230,5 +278,70 @@ mod tests {
                 height: 400,
             }
         );
+    }
+
+    #[test]
+    fn window_operations_are_independent_for_two_hidden_native_windows() {
+        let controls_hwnd = create_hidden_test_window(w!("controls test"));
+        let overlay_hwnd = create_hidden_test_window(w!("overlay test"));
+        let controller = Win32WindowController::new();
+        let controls = WindowId::from("controls");
+        let overlay = WindowId::from("overlay");
+
+        controller
+            .register_window(controls.clone(), controls_hwnd.raw_handle())
+            .unwrap();
+        controller
+            .register_window(overlay.clone(), overlay_hwnd.raw_handle())
+            .unwrap();
+        assert!(controller
+            .register_window(controls.clone(), controls_hwnd.raw_handle())
+            .is_err());
+        assert!(controller
+            .register_window(WindowId::from("alias"), controls_hwnd.raw_handle())
+            .is_err());
+        assert!(!unsafe { IsWindowVisible(controls_hwnd.0) }.as_bool());
+        assert!(!unsafe { IsWindowVisible(overlay_hwnd.0) }.as_bool());
+
+        let controls_rect = ScreenRect {
+            x: -31000,
+            y: -30900,
+            width: 180,
+            height: 120,
+        };
+        let overlay_rect = ScreenRect {
+            x: -30700,
+            y: -30600,
+            width: 240,
+            height: 160,
+        };
+        controller.set_rect(&controls, controls_rect).unwrap();
+        assert_eq!(controller.get_rect(&controls).unwrap(), controls_rect);
+        assert_ne!(controller.get_rect(&overlay).unwrap(), controls_rect);
+        controller.set_rect(&overlay, overlay_rect).unwrap();
+        assert_eq!(controller.get_rect(&overlay).unwrap(), overlay_rect);
+        assert_eq!(controller.get_rect(&controls).unwrap(), controls_rect);
+
+        controller.show(&controls).unwrap();
+        assert!(unsafe { IsWindowVisible(controls_hwnd.0) }.as_bool());
+        assert!(!unsafe { IsWindowVisible(overlay_hwnd.0) }.as_bool());
+        controller.show(&overlay).unwrap();
+        controller.hide(&controls).unwrap();
+        assert!(!unsafe { IsWindowVisible(controls_hwnd.0) }.as_bool());
+        assert!(unsafe { IsWindowVisible(overlay_hwnd.0) }.as_bool());
+
+        controller.set_click_through(&controls, true).unwrap();
+        assert!(has_click_through(controls_hwnd.0));
+        assert!(!has_click_through(overlay_hwnd.0));
+        controller.set_click_through(&overlay, true).unwrap();
+        controller.set_click_through(&controls, false).unwrap();
+        assert!(!has_click_through(controls_hwnd.0));
+        assert!(has_click_through(overlay_hwnd.0));
+
+        controller.unregister_window(&controls).unwrap();
+        assert!(controller.get_rect(&controls).is_err());
+        assert_eq!(controller.get_rect(&overlay).unwrap(), overlay_rect);
+        controller.unregister_window(&overlay).unwrap();
+        assert!(controller.get_rect(&overlay).is_err());
     }
 }
