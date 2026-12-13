@@ -1,6 +1,5 @@
 //! Read-only discovery of live notification icons. Registry entries are only
 //! candidates: Shell_NotifyIconGetRect must confirm each icon before it is used.
-use serde::Serialize;
 use std::collections::HashMap;
 use windows::core::{w, Interface, BOOL, GUID, PCWSTR};
 use windows::Win32::UI::HiDpi::GetDpiForWindow;
@@ -10,13 +9,7 @@ use windows::Win32::{
     UI::{Accessibility::*, Shell::*, WindowsAndMessaging::*},
 };
 
-#[derive(Clone, Serialize)]
-pub struct TrayApp {
-    pub name: String,
-    pub path: String,
-    pub tray_ids: Vec<String>,
-    pub window_handles: Vec<isize>,
-}
+pub use ethra_core::tray::TrayApp;
 
 struct Key(HKEY);
 impl Drop for Key {

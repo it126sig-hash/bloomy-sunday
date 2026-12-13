@@ -5,6 +5,7 @@ pub mod dock_extras;
 pub mod events;
 pub mod settings;
 pub mod shelf;
+pub mod tray;
 pub mod types;
 pub mod updater;
 pub mod wifi;
