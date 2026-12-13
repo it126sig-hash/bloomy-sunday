@@ -1,8 +1,7 @@
 use serde::{Deserialize, Serialize};
 
 pub use ethra_core::audio::AudioSessionInfo;
-pub use ethra_core::types::MediaSessionItem;
-pub use ethra_core::types::WifiStatus;
+pub use ethra_core::types::{MediaSessionItem, ScreenRect as IntRect, WifiStatus};
 
 #[derive(Deserialize, Debug)]
 #[serde(rename = "WmiMonitorBrightness")]
@@ -54,14 +53,6 @@ pub enum SystemCommand {
     MediaPrevious,
     MediaSeek(i64),
     ToggleVisibility(bool),
-}
-
-#[derive(Clone, Copy, Deserialize, Debug)]
-pub struct IntRect {
-    pub x: i32,
-    pub y: i32,
-    pub width: i32,
-    pub height: i32,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, Default)]

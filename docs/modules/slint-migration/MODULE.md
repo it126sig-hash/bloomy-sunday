@@ -24,3 +24,4 @@ Migrasikan Bloom dari Tauri + React ke host Slint secara bertahap, sambil menjag
 - 2026-12-13: C2b memetakan 40 `ShellEvent`; C3 menambahkan adapter EventSink dan WindowController untuk PoC; D1 memindahkan `MediaSessionItem` ke core; D2 memindahkan logger diagnostik dengan wrapper Tauri kompatibel. Detail verifikasi ada di [work doc #003](../../2026-12-12-003-slint-prerequisites.md).
 - 2026-12-13: D3 menyatukan `AudioSessionInfo` ke `ethra-core::audio`, menambahkan serialisasi, dan menjaga export Tauri lama.
 - 2026-12-13: D4 memindahkan `WifiStatus` ke `ethra-core::types`; `Option` tetap diserialisasi sebagai JSON null dan caller Tauri memakai re-export.
+- 2026-12-13: D5 menyatukan `IntRect` dengan `ethra-core::types::ScreenRect`; re-export menjaga import dan bentuk JSON Tauri, dengan tes serialisasi serta round-trip.

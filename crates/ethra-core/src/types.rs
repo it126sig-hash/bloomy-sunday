@@ -42,7 +42,29 @@ pub struct WifiStatus {
 
 #[cfg(test)]
 mod tests {
-    use super::{MediaSessionItem, WifiStatus};
+    use super::{MediaSessionItem, ScreenRect, WifiStatus};
+
+    #[test]
+    fn screen_rect_preserves_the_legacy_int_rect_json_shape() {
+        let rect = ScreenRect {
+            x: -12,
+            y: 34,
+            width: 320,
+            height: 48,
+        };
+
+        let json = serde_json::to_value(rect).unwrap();
+        assert_eq!(
+            json,
+            serde_json::json!({
+                "x": -12,
+                "y": 34,
+                "width": 320,
+                "height": 48
+            })
+        );
+        assert_eq!(serde_json::from_value::<ScreenRect>(json).unwrap(), rect);
+    }
 
     #[test]
     fn media_session_item_serializes_with_the_existing_field_shape() {
