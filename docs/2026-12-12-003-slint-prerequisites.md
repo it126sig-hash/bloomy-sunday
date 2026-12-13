@@ -42,7 +42,7 @@
 | **C6b** | Producer mouse/edge dan shutdown hook | `bloom-rust` + `bloom-qa` | `DONE` | `8ef18ab` | Mouse hook memakai EventSink yang sama; thread membuat message queue sebelum siap, menerima `WM_QUIT`, melepas HHOOK pada thread pemilik, lalu di-join setelah `ui.run()` berhasil atau gagal. Kegagalan stop dilaporkan; OS membersihkan hook jika proses berakhir. |
 | **C7** | Lifecycle host WindowController | `bloom-rust` + `bloom-qa` | `DONE` | `0392936`, `8761be1` | Host menunggu event loop Winit aktif lalu mencoba registrasi HWND pada 50/300/1000 ms; RAII guard membatalkan registrasi terbalik pada setup failure, error loop, dan exit normal. Tes dua HWND menguji operasi native secara independen. |
 | **C8** | QA akhir dan penutupan Fase C | `bloom-qa` + `bloom-docs` | `DONE` | `2fcb364` | QA workspace/Tauri dan smoke Winit PASS; kedua HWND terdaftar dan guard melaporkan cleanup dua registrasi setelah event loop ditutup. C tetap memakai adapter panggilan HWND pada thread pemanggil sesuai batas C3b. |
-| **D** | Port domain backend core/Win32 | `bloom-rust` + `bloom-qa` | `IN_PROGRESS` | `-` | D1–D10c2 selesai, termasuk adapter Wi-Fi Tauri dan stop watcher di semua jalur shutdown; D11–D17 dan gate backend akhir masih menunggu. |
+| **D** | Port domain backend core/Win32 | `bloom-rust` + `bloom-qa` | `IN_PROGRESS` | `-` | D1–D10c2 dan D11a selesai; radio bersama Wi-Fi/Bluetooth sudah di `ethra-win32`. D11b–D11d dan D12–D17 serta gate backend akhir masih menunggu. |
 | **D1** | Pindahkan DTO MediaSessionItem ke ethra-core | `bloom-rust` + `bloom-qa` | `DONE` | `b867ace` | Satu DTO kanonis di core dengan re-export ke event dan Tauri; shape JSON dipertahankan. |
 | **D2** | Pindahkan logger diagnostik ke ethra-core | `bloom-rust` + `bloom-qa` | `DONE` | `4edd5a1` | Wrapper Tauri menjaga API, lokasi log, panic hook, dan versi startup. |
 | **D3** | Satukan AudioSessionInfo di ethra-core | `bloom-rust` + `bloom-qa` | `DONE` | `519721d` | Tipe audio core kini serializable; duplicate Tauri diganti re-export tanpa mengubah callers. |
@@ -61,6 +61,7 @@
 | **D10b** | Layanan WLAN dan watcher ber-owner | `bloom-rust` + `bloom-qa` | `DONE` | `83038fb` | Scan/connect/profile/IP/VPN dipindah ke Win32; EventSink mempertahankan event null. QA menemukan race stop/connect; Fase 3B menyelaraskan gate dan QA ulang PASS. Smoke test perangkat nyata masih diperlukan. |
 | **D10c1** | Watcher WLAN host-ownable | `bloom-rust` + `bloom-qa` | `DONE` | `d0ac6ac` | Handle WLAN menjadi token opaque yang Send-safe; ownership tetap tunggal dan disinkronkan. Compile-time test mengunci `WifiNotificationWatcher: Send + Sync`; QA PASS. |
 | **D10c2** | Adapter Wi-Fi Tauri dan shutdown watcher | `bloom-rust` + `bloom-qa` | `DONE` | `ecb47cb` | Enam command dan `spawn_blocking` kompatibel; EventSink meneruskan payload raw/null. Watcher dihentikan sebelum cleanup pada Ctrl+C, tray, Quit/Restart, updater dan Exit fallback. Smoke adapter Wi-Fi nyata masih diperlukan. |
+| **D11a** | Ekstraksi layanan radio WinRT bersama | `bloom-rust` + `bloom-qa` | `DONE` | `a618302` | Helper get/set Radio berpindah ke `ethra-win32::radio`; Wi-Fi/Bluetooth mempertahankan signature command, `spawn_blocking`, penanganan error dan perilaku radio yang tidak ditemukan. QA independen: workspace 80 tes dan Tauri 47 lulus/1 ignored; 13 warning Clippy Tauri lama di luar file radio. Smoke perubahan state pada perangkat Windows belum dilakukan. |
 | **E** | Design system Slint untuk Settings | `bloom-frontend` | `TODO` | `-` | Theme dan komponen dasar. |
 | **F** | Migrasi Settings window dan bridge | `bloom-rust` + `bloom-frontend` | `TODO` | `-` | Keenam tab dan operasi file/settings. |
 | **G** | Lengkapi Overlay dan integrasi native | `bloom-rust` + `bloom-frontend` | `TODO` | `-` | OSD, mixer, Alt+Tab, click-through, lifecycle. |
@@ -316,6 +317,12 @@
 - **Lifecycle:** Stop berjalan sebelum cleanup pada console-control, tray Quit/Restart, command Quit/Restart, updater `on_before_exit`, dan `RunEvent::Exit` fallback. Error dicatat dan cleanup diteruskan; startup tetap berjalan bila registrasi WLAN gagal.
 - **Verifikasi:** QA independen PASS; workspace check/Clippy/test (80 tes), Tauri check/Clippy/test (47 lulus, 1 ignored), dan `git diff --check` PASS. Ada Clippy warning lama di modul lain. Smoke koneksi, scan, dan unregister pada perangkat Wi-Fi Windows belum dilakukan.
 - **Status:** `DONE`; checkpoint `ecb47cb`.
+
+### 2026-12-13 — Fase D11a — Ekstraksi layanan radio bersama (`bloom-rust` + `bloom-qa`)
+- **File:** `Cargo.toml`, `crates/ethra-win32/src/lib.rs`, `crates/ethra-win32/src/radio.rs`, `src-tauri/src/commands.rs`.
+- **Implementasi:** Helper WinRT get/set radio dan COM MTA dipindah ke `ethra-win32::radio`; empat caller radio Wi-Fi/Bluetooth tetap di `spawn_blocking` dengan signature dan perilaku lama.
+- **Verifikasi:** QA independen PASS; check/Clippy/test workspace (80) dan Tauri (47 lulus, 1 ignored), rustfmt terarah serta `git diff --check` lulus; 13 warning Clippy Tauri berasal dari kode lama lain.
+- **Batas:** Smoke toggle radio pada perangkat Windows fisik belum dilakukan; layanan Bluetooth device/discovery/pairing dan teardown watcher berlanjut di D11b–D11d. **Checkpoint:** `a618302`.
 
 ## 4. Ringkasan File Final
 
