@@ -43,7 +43,7 @@ Setiap file dipetakan ke target crate Workspace Slint (`ethra-core`, `ethra-win3
 
 | File | Baris | Ref Tauri | Unit Test | Tanggung Jawab Utama | Target Crate Slint | Fase Migrasi |
 |---|---:|---:|---:|---|---|---|
-| `src-tauri/src/types.rs` | 125 | 0 | 0 | DTO & struct bersama; `MediaSessionItem`, `AudioSessionInfo`, `WifiStatus`, dan `IntRect` (re-export `ScreenRect`) kini memakai tipe kanonis `ethra-core`, DTO lain masih di sini | `ethra-core` | Fase 1 |
+| `src-tauri/src/types.rs` | 125 | 0 | 0 | DTO & struct bersama; `MediaSessionItem`, `AudioSessionInfo`, `WifiStatus`, `IntRect`, `AppInfo`, dan `VirtualDesktopInfo` memakai tipe kanonis `ethra-core` lewat re-export; DTO Tauri/Win32 tersisa masih di sini | `ethra-core` | Fase 1 |
 | `src-tauri/src/diagnostics.rs` | 112 | 0 | 1 | Wrapper logging/diagnostik; implementasi logger dan rotasi kini di `ethra-core/src/diagnostics.rs` | `ethra-core` | Fase 1 |
 | `src-tauri/src/shelf_preview.rs` | 295 | 0 | 2 | Generator thumbnail/preview file Shelf (gambar, PDF, Office ZIP) | `ethra-win32` / `ethra-core` | Fase 1 → 4 |
 | `src-tauri/src/tray.rs` | 903 | 0 | 3 | Scraper ikon system tray Windows (UIA/Win32), aktivasi & native context menu | `ethra-win32` | Fase 1 → 5C |

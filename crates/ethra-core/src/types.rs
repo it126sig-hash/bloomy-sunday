@@ -29,6 +29,33 @@ pub struct ScreenRect {
     pub height: i32,
 }
 
+/// Information about an application shown in the dock.
+#[derive(Serialize, Deserialize, Clone, Debug, Default)]
+pub struct AppInfo {
+    pub name: String,
+    pub path: String,
+    pub icon: Option<String>,
+    pub is_running: bool,
+    pub hwnd: Option<isize>,
+    pub executable: Option<String>,
+    pub all_hwnds: Option<Vec<(isize, String)>>, // (hwnd, title)
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub profile_icon: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub profile_name: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub profile_id: Option<String>,
+}
+
+/// Information about a Windows virtual desktop.
+#[derive(Serialize, Deserialize, Clone, Debug)]
+pub struct VirtualDesktopInfo {
+    pub id: usize,
+    pub name: String,
+    pub is_active: bool,
+    pub wallpaper: Option<String>,
+}
+
 /// Current Wi-Fi connection and radio state exposed by the shell.
 #[derive(Clone, Serialize)]
 pub struct WifiStatus {
@@ -42,7 +69,7 @@ pub struct WifiStatus {
 
 #[cfg(test)]
 mod tests {
-    use super::{MediaSessionItem, ScreenRect, WifiStatus};
+    use super::{AppInfo, MediaSessionItem, ScreenRect, VirtualDesktopInfo, WifiStatus};
 
     #[test]
     fn screen_rect_preserves_the_legacy_int_rect_json_shape() {
@@ -112,5 +139,107 @@ mod tests {
                 "vpn": null
             })
         );
+    }
+
+    #[test]
+    fn app_info_preserves_populated_json_shape_and_round_trips() {
+        let info = AppInfo {
+            name: "Example".into(),
+            path: "C:/Apps/example.exe".into(),
+            icon: Some("icon-data".into()),
+            is_running: true,
+            hwnd: Some(42),
+            executable: Some("example.exe".into()),
+            all_hwnds: Some(vec![
+                (42, "Example window".into()),
+                (43, "Another window".into()),
+            ]),
+            profile_icon: Some("profile-icon".into()),
+            profile_name: Some("Work".into()),
+            profile_id: Some("profile-1".into()),
+        };
+
+        let json = serde_json::to_value(&info).unwrap();
+        assert_eq!(
+            json,
+            serde_json::json!({
+                "name": "Example",
+                "path": "C:/Apps/example.exe",
+                "icon": "icon-data",
+                "is_running": true,
+                "hwnd": 42,
+                "executable": "example.exe",
+                "all_hwnds": [[42, "Example window"], [43, "Another window"]],
+                "profile_icon": "profile-icon",
+                "profile_name": "Work",
+                "profile_id": "profile-1"
+            })
+        );
+        let decoded = serde_json::from_value::<AppInfo>(json.clone()).unwrap();
+        assert_eq!(serde_json::to_value(decoded).unwrap(), json);
+
+        let desktop = VirtualDesktopInfo {
+            id: 2,
+            name: "Work".into(),
+            is_active: true,
+            wallpaper: Some("C:/wallpapers/work.jpg".into()),
+        };
+        let desktop_json = serde_json::to_value(&desktop).unwrap();
+        assert_eq!(
+            desktop_json,
+            serde_json::json!({
+                "id": 2,
+                "name": "Work",
+                "is_active": true,
+                "wallpaper": "C:/wallpapers/work.jpg"
+            })
+        );
+        let decoded_desktop =
+            serde_json::from_value::<VirtualDesktopInfo>(desktop_json.clone()).unwrap();
+        assert_eq!(serde_json::to_value(decoded_desktop).unwrap(), desktop_json);
+    }
+
+    #[test]
+    fn absent_optional_fields_keep_the_existing_json_shapes() {
+        let app_info = AppInfo {
+            name: "Example".into(),
+            path: "example.exe".into(),
+            ..AppInfo::default()
+        };
+        let app_json = serde_json::to_value(&app_info).unwrap();
+        assert_eq!(
+            app_json,
+            serde_json::json!({
+                "name": "Example",
+                "path": "example.exe",
+                "icon": null,
+                "is_running": false,
+                "hwnd": null,
+                "executable": null,
+                "all_hwnds": null
+            })
+        );
+        let decoded_app = serde_json::from_value::<AppInfo>(app_json.clone()).unwrap();
+        assert_eq!(serde_json::to_value(decoded_app).unwrap(), app_json);
+
+        let desktop = VirtualDesktopInfo {
+            id: 3,
+            name: "Desktop 3".into(),
+            is_active: false,
+            wallpaper: None,
+        };
+        let desktop_json = serde_json::to_value(&desktop).unwrap();
+        assert_eq!(
+            desktop_json,
+            serde_json::json!({
+                "id": 3,
+                "name": "Desktop 3",
+                "is_active": false,
+                "wallpaper": null
+            })
+        );
+        let decoded_desktop =
+            serde_json::from_value::<VirtualDesktopInfo>(desktop_json.clone()).unwrap();
+        assert_eq!(serde_json::to_value(decoded_desktop).unwrap(), desktop_json);
     }
 }

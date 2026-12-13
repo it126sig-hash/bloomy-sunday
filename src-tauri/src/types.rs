@@ -1,7 +1,9 @@
 use serde::{Deserialize, Serialize};
 
 pub use ethra_core::audio::AudioSessionInfo;
-pub use ethra_core::types::{MediaSessionItem, ScreenRect as IntRect, WifiStatus};
+pub use ethra_core::types::{
+    AppInfo, MediaSessionItem, ScreenRect as IntRect, VirtualDesktopInfo, WifiStatus,
+};
 
 #[derive(Deserialize, Debug)]
 #[serde(rename = "WmiMonitorBrightness")]
@@ -55,23 +57,6 @@ pub enum SystemCommand {
     ToggleVisibility(bool),
 }
 
-#[derive(Serialize, Deserialize, Clone, Debug, Default)]
-pub struct AppInfo {
-    pub name: String,
-    pub path: String,
-    pub icon: Option<String>,
-    pub is_running: bool,
-    pub hwnd: Option<isize>,
-    pub executable: Option<String>,
-    pub all_hwnds: Option<Vec<(isize, String)>>, // (hwnd, title)
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub profile_icon: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub profile_name: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub profile_id: Option<String>,
-}
-
 #[derive(Serialize, Deserialize, Clone, Debug)]
 pub struct AltTabWindowInfo {
     pub hwnd: isize,
@@ -93,12 +78,4 @@ pub struct BrightnessChangeEvent {
 pub struct VolumeChangeEvent {
     pub volume: f32,
     pub is_muted: bool,
-}
-
-#[derive(Clone, Serialize, Deserialize, Debug)]
-pub struct VirtualDesktopInfo {
-    pub id: usize,
-    pub name: String,
-    pub is_active: bool,
-    pub wallpaper: Option<String>,
 }

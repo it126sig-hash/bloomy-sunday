@@ -42,12 +42,13 @@
 | **C6b** | Producer mouse/edge dan shutdown hook | `bloom-rust` + `bloom-qa` | `DONE` | `8ef18ab` | Mouse hook memakai EventSink yang sama; thread membuat message queue sebelum siap, menerima `WM_QUIT`, melepas HHOOK pada thread pemilik, lalu di-join setelah `ui.run()` berhasil atau gagal. Kegagalan stop dilaporkan; OS membersihkan hook jika proses berakhir. |
 | **C7** | Lifecycle host WindowController | `bloom-rust` + `bloom-qa` | `DONE` | `0392936`, `8761be1` | Host menunggu event loop Winit aktif lalu mencoba registrasi HWND pada 50/300/1000 ms; RAII guard membatalkan registrasi terbalik pada setup failure, error loop, dan exit normal. Tes dua HWND menguji operasi native secara independen. |
 | **C8** | QA akhir dan penutupan Fase C | `bloom-qa` + `bloom-docs` | `DONE` | `2fcb364` | QA workspace/Tauri dan smoke Winit PASS; kedua HWND terdaftar dan guard melaporkan cleanup dua registrasi setelah event loop ditutup. C tetap memakai adapter panggilan HWND pada thread pemanggil sesuai batas C3b. |
-| **D** | Port domain backend core/Win32 | `bloom-rust` + `bloom-qa` | `IN_PROGRESS` | `-` | D1–D5 memindahkan DTO media/audio/Wi-Fi/rect dan logger; state, updater, serta domain services lainnya masih menunggu subfase berikutnya. |
+| **D** | Port domain backend core/Win32 | `bloom-rust` + `bloom-qa` | `IN_PROGRESS` | `-` | D1–D6a memindahkan DTO media/audio/Wi-Fi/rect, logger, AppInfo dan VirtualDesktopInfo; state, updater, serta domain services lain masih menunggu. |
 | **D1** | Pindahkan DTO MediaSessionItem ke ethra-core | `bloom-rust` + `bloom-qa` | `DONE` | `b867ace` | Satu DTO kanonis di core dengan re-export ke event dan Tauri; shape JSON dipertahankan. |
 | **D2** | Pindahkan logger diagnostik ke ethra-core | `bloom-rust` + `bloom-qa` | `DONE` | `4edd5a1` | Wrapper Tauri menjaga API, lokasi log, panic hook, dan versi startup. |
 | **D3** | Satukan AudioSessionInfo di ethra-core | `bloom-rust` + `bloom-qa` | `DONE` | `519721d` | Tipe audio core kini serializable; duplicate Tauri diganti re-export tanpa mengubah callers. |
 | **D4** | Satukan WifiStatus di ethra-core | `bloom-rust` + `bloom-qa` | `DONE` | `56cf52a` | Tipe kanonis menjaga nullable field sebagai JSON null; callers memakai re-export. |
 | **D5** | Satukan IntRect dengan ScreenRect | `bloom-rust` + `bloom-qa` | `DONE` | `0829b67` | Re-export `ScreenRect as IntRect` menjaga import Tauri dan bentuk JSON empat field; serialization dan round-trip test lulus. |
+| **D6a** | DTO bersama tersisa: AppInfo dan VirtualDesktopInfo | `bloom-rust` + `bloom-qa` | `DONE` | `PENDING` | Keduanya kanonis di ethra-core, Tauri tetap re-export path lama; tes JSON mengunci tuple hwnd sebagai array, nullable fields, profile omission, dan round-trip. |
 | **E** | Design system Slint untuk Settings | `bloom-frontend` | `TODO` | `-` | Theme dan komponen dasar. |
 | **F** | Migrasi Settings window dan bridge | `bloom-rust` + `bloom-frontend` | `TODO` | `-` | Keenam tab dan operasi file/settings. |
 | **G** | Lengkapi Overlay dan integrasi native | `bloom-rust` + `bloom-frontend` | `TODO` | `-` | OSD, mixer, Alt+Tab, click-through, lifecycle. |
@@ -220,8 +221,14 @@
 - **Batas diketahui:** Malformed canonical settings file mencegah migrasi sambil menjaga kedua file; jika stop-message hook gagal berulang, thread dapat hidup sampai proses exit. Operasi HWND tetap caller-thread/DPI-context-bound.
 - **Status:** `DONE`; checkpoint docs `2fcb364`.
 
+### 2026-12-13 — Fase D6a — DTO bersama AppInfo dan VirtualDesktopInfo (`bloom-rust` + `bloom-qa`)
+- **File:** `crates/ethra-core/src/types.rs`, `src-tauri/src/types.rs`.
+- **Implementasi:** Memindahkan kedua DTO ke tipe kanonis core sambil menjaga re-export Tauri. Derive, urutan field, serta atribut Serde tetap sama.
+- **Verifikasi:** QA independen PASS; workspace check/Clippy/test (46 tes), Tauri check locked, dan `git diff --check` PASS. Shape populated/absent, tuple-list HWND, nullable fields, profile omission dan round-trip diuji.
+- **Status:** `DONE`; checkpoint `PENDING`.
+
 ## 4. Ringkasan File Final
 
 - **Fase C:** `DONE`. EventSink, producer Alt+Tab/mouse, settings lock/path, hook shutdown, dan lifecycle WindowController siap sebagai fondasi migrasi fitur.
-- **Fase D:** tetap `IN_PROGRESS`; D1–D5 sudah selesai, D6a–D17 masih perlu dikerjakan sebelum plan #003 dapat difinalisasi.
+- **Fase D:** tetap `IN_PROGRESS`; D1–D6a sudah selesai, D6b–D17 masih perlu dikerjakan sebelum plan #003 dapat difinalisasi.
 - **Risiko tersisa:** perbaikan settings bila file kanonis malformed masih manual; `PostThreadMessageW` yang gagal berulang dapat menghalangi unhook sebelum process exit; operasi HWND harus dilakukan pada thread/context DPI yang sesuai.
