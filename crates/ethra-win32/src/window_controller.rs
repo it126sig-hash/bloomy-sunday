@@ -137,16 +137,19 @@ impl WindowController for Win32WindowController {
     fn monitor_scale_factor(&self, window: &WindowId) -> Result<f64, WindowControlError> {
         let hwnd = self.native_handle(window)?;
         let dpi = unsafe { GetDpiForWindow(hwnd) };
-        if dpi == 0 {
-            return Err(WindowControlError::Failed(format!(
-                "could not read DPI for window '{}'",
-                window.as_str()
-            )));
-        }
         // This is the window-awareness DPI, not necessarily the monitor's raw DPI.
         // Normalize against Windows' 96-DPI baseline for a scale factor.
-        Ok(f64::from(dpi) / 96.0)
+        dpi_to_scale_factor(dpi).ok_or_else(|| {
+            WindowControlError::Failed(format!(
+                "could not read DPI for window '{}'",
+                window.as_str()
+            ))
+        })
     }
+}
+
+fn dpi_to_scale_factor(dpi: u32) -> Option<f64> {
+    (dpi != 0).then(|| f64::from(dpi) / 96.0)
 }
 
 fn hwnd_from_isize(value: isize) -> Result<HWND, WindowControlError> {
@@ -198,6 +201,14 @@ mod tests {
         CreateWindowExW, DestroyWindow, GetWindowLongPtrW, IsWindowVisible, GWL_EXSTYLE,
         WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TRANSPARENT, WS_POPUP,
     };
+
+    #[test]
+    fn dpi_to_scale_factor_uses_the_96_dpi_baseline() {
+        assert_eq!(dpi_to_scale_factor(0), None);
+        assert_eq!(dpi_to_scale_factor(96), Some(1.0));
+        assert_eq!(dpi_to_scale_factor(144), Some(1.5));
+        assert_eq!(dpi_to_scale_factor(192), Some(2.0));
+    }
 
     struct TestWindow(HWND);
 
