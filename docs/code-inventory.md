@@ -55,7 +55,7 @@ Setiap file dipetakan ke target crate Workspace Slint (`ethra-core`, `ethra-win3
 | `src-tauri/src/wifi.rs` | 135 | 14 | 0 | Adapter enam command Wi-Fi, EventSink Tauri, owner watcher singleton, dan wrapper SSID/IP untuk `get_wifi_status` | `ethra-core` DTO + `ethra-win32::wifi` | Fase 1 → 5D |
 | `src-tauri/src/bluetooth.rs` | 94 | 14 | 0 | Adapter enam command Bluetooth ke singleton `ethra-win32::bluetooth::BluetoothService`; EventSink AppHandle meneruskan nama dan payload raw, setup memulai watcher dan mencatat kegagalan; `BtDevice` dire-export pada path lama | Adapter Tauri ke `ethra-win32::bluetooth` | Fase 1 → 5D |
 | `src-tauri/src/updater.rs` | 330 | 16 | 0 | Adapter plugin updater: manifest request, persisted file IO, command/event/startup orchestration dan install; before-exit menghentikan watcher Bluetooth, Wi-Fi dan Notifications sebelum updater keluar | Tauri adapter + `ethra-core` | Fase 1 → 2/6 |
-| `src-tauri/src/main.rs` | 607 | 26 | 0 | Entrypoint, single-instance mutex/event, `--taskbar-watchdog`, crash recovery marker, tray menu, window setup, serta stop watcher Bluetooth/Wi-Fi/Notifications dan cleanup taskbar/AppBar pada console/tray/Exit | `ethra-app/src/main.rs` | Fase 0 → 1 |
+| `src-tauri/src/main.rs` | 607 | 26 | 0 | Entrypoint, single-instance mutex/event, `--taskbar-watchdog`, crash recovery marker, tray menu, window setup, initializes `tauri-plugin-drag` used by Shelf drag-out, serta stop watchers dan cleanup taskbar/AppBar pada console/tray/Exit | `ethra-app/src/main.rs` | Fase 0 → 1 |
 | `src-tauri/src/services.rs` | 5.192 | 87 | 6 | Long-lived workers & hooks: `WH_KEYBOARD_LL` (Alt+Tab, Win+1..9, volume/brightness keys), `WH_MOUSE_LL` (click-through, edge hover, outside-click), `SetWinEventHook`, AppBar, taskbar hide/restore, WASAPI audio + FFT visualizer (`rustfft`), SMTC media, WMI brightness, DWM thumbnail capture, system accent watcher | `ethra-win32` (pecah per sub-modul saat migrasi) | Fase 1 |
 | `src-tauri/src/commands.rs` | 6.299 | 241 | 15 | Permukaan IPC utama (~107 command) + banyak logika Win32 (app launch, icon/thumbnail, audio sessions, power presets, virtual desktop, monitor/AppBar sync, autostart registry); radio get/set mendelegasikan ke `ethra-win32::radio`; helper Quit/Restart menghentikan Bluetooth/Wi-Fi/Notifications watcher | Pisah: logika Win32 → `ethra-win32`, adapter UI → `ethra-app/src/bridge/*` | Fase 1 → 5 |
 | `src-tauri/src/lib.rs` | 1 | 0 | 0 | Stub kosong | Dihapus di workspace baru | Fase 7 |
@@ -101,7 +101,7 @@ Dikelompokkan berdasarkan 4 window UI sesuai urutan prioritas migrasi di [slint-
 | File | Baris | Peran | Target Slint |
 |---|---:|---|---|
 | `index.html` + `src/main.tsx` | 8 | Entry window `main` | Dihapus (`ui/windows/notch.slint`) |
-| `src/App.tsx` | 1.655 | State Notch/Dynamic Island, Media SMTC + FFT visualizer, Shelf, Notifications, System Metrics, Splash coordination | `ui/windows/notch.slint` + `bridge/notch.rs` |
+| `src/App.tsx` | 1.655 | State Notch/Dynamic Island, Media SMTC + FFT visualizer, Shelf drag-out (`startDrag`: file path, selection, thumbnail/fallback icon, completion/self-drop), Notifications, System Metrics, Splash coordination | `ui/windows/notch.slint` + `bridge/notch.rs` |
 | `src/App.css` | 2.774 | Styling Notch / Dynamic Island | `ui/windows/notch.slint` + `ui/panels/*` |
 | `src/components/CaelestiaTopPanel.tsx` | 1.549 | Mode Caelestia Top Panel (bar penuh atas, tab panel, kontrol cepat, media, status) | `ui/panels/caelestia_top_panel.slint` |
 | `src/components/CaelestiaTopPanel.css` | 3.284 | Styling Caelestia Top Panel | `ui/panels/caelestia_top_panel.slint` |
@@ -189,12 +189,12 @@ Katalog `ShellEvent` di `crates/ethra-core/src/events.rs` memodelkan 40 event de
 ## 6. Dependensi, Konfigurasi, Assets & CI/CD
 
 ### 6.1 Dependensi Rust (`src-tauri/Cargo.toml`)
-- **Dihapus saat migrasi Slint:** `tauri`, `tauri-build`, `tauri-plugin-opener`, `tauri-plugin-autostart`, `tauri-plugin-clipboard-manager`, `tauri-plugin-updater`, `tauri-plugin-drag`, `tauri-plugin-dialog`, `webview2-com`.
+- **Dihapus saat migrasi Slint:** `tauri`, `tauri-build`, `tauri-plugin-opener`, `tauri-plugin-autostart`, `tauri-plugin-clipboard-manager`, `tauri-plugin-updater`, `tauri-plugin-dialog`, `webview2-com`. `src-tauri/Cargo.toml` masih mendeklarasikan `tauri-plugin-drag`, yang diinisialisasi pada `main.rs` dan dipakai oleh `App.tsx startDrag`; jangan hapus sebelum Shelf UI Slint terintegrasi, drag-out native diputuskan, dan smoke Windows lulus.
 - **Dipertahankan / Dipindah ke `ethra-core` & `ethra-win32`:** `windows = "0.62"` (dengan 50+ feature Win32/WinRT yang sudah eksplisit), `windows-core = "0.62"`, `windows-collections = "0.3"`, `serde`, `serde_json`, `tokio`, `wmi`, `image`, `zip`, `rustfft`, `window-vibrancy` (dipakai langsung pada `HWND` Slint untuk Mica).
 - **Crate baru pengganti (di workspace Slint):** `slint` + `slint-build` (`backend-winit`, `renderer-skia`/`femtovg`, `raw-window-handle-06`), `tray-icon`, `muda`, `rfd`, `arboard`, `reqwest` (`rustls-tls`), `semver`, `open` (atau `ShellExecuteW`).
 
 ### 6.2 Dependensi Frontend (`package.json`) & Konfigurasi
-- **Seluruh `package.json` root** (React 19, Vite 7, Tailwind CSS v4, Framer Motion, `@dnd-kit/*`, `lucide-react`, `@tauri-apps/*`) akan dihapus di **Fase 7** setelah cutover Slint selesai.
+- **Seluruh `package.json` root** (React 19, Vite 7, Tailwind CSS v4, Framer Motion, `@dnd-kit/*`, `lucide-react`, `@tauri-apps/*`, termasuk `@crabnebula/tauri-plugin-drag`) beserta `bun.lock` akan dihapus di **Fase 7** setelah cutover Slint selesai; plugin drag masih dipakai oleh Shelf React saat ini.
 - **`src-tauri/tauri.conf.json`:** mendefinisikan 4 window (`main` 1920x420, `settings` 620x480 Mica/resizable, `overlay` 1920x1080, `dock` 960x1080), CSP network origins (`api.open-meteo.com`, `geocoding-api.open-meteo.com`, `ipapi.co`, `ip-api.com`, `bloom.sehaz.space`, `raw.githubusercontent.com`), NSIS icon, dan updater endpoint (`https://github.com/it126sig-hash/bloomy-sunday/releases/latest/download/latest.json`).
 - **`src-tauri/capabilities/default.json`:** izin window, event, opener, autostart, dialog, drag, clipboard untuk 4 window — tidak lagi dibutuhkan di Slint.
 

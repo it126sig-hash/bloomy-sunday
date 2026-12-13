@@ -23,7 +23,7 @@ Melanjutkan penyelesaian backend migrasi Slint secara modular sambil menjaga kon
 | D12d | Layanan native OLE drag-in dengan EventSink | `DONE` | `cbb1c4d` | Workspace 98 tes/check/Clippy; Tauri 43 lulus/1 ignored/check/test; live HWND smoke masih pending. |
 | D12d2 | Perlakukan HWND mati sebagai OLE target yang sudah dicabut OS | `DONE` | `c3f0a77` | Live revoke gagal tetap retryable; `IsWindow`/`Revoke` race non-atomic; live HWND smoke masih pending. |
 | D12e | Adapter Tauri dan lifecycle OLE drag-in | `DONE` | `4436207` | EventSink + owner main-STA; setup awal/tertunda dan stop sebelum teardown. Live OLE/WebView2 smoke pending; callback stop yang timeout 3 detik tidak dibatalkan, Exit fallback mencoba ulang. |
-| D12f | Audit/port drag-out | `TODO` | `-` | Peta caller dan keputusan dependency mengikuti scope di [implementation plan #003](../implementation_plan-003-cd-completion.md). |
+| D12f | Audit drag-out; native `DoDragDrop` ditunda | `DONE (audit)` | `audit` | `startDrag` contract dipetakan; pertahankan `tauri-plugin-drag` sampai Shelf UI Slint terintegrasi dan smoke Windows lulus. Gate D12 tetap menunggu live OLE/WebView2 smoke. |
 | D13–D17 | Dock extras, tray, services, command slices dan gate backend | `TODO` | `-` | Dikerjakan setelah Shelf. |
 
 ## 3. Log Progres & Debugging
@@ -62,6 +62,11 @@ Melanjutkan penyelesaian backend migrasi Slint secara modular sambil menjaga kon
 - **File:** `src-tauri/src/{shelf,commands,main,updater}.rs`.
 - **Implementasi:** AppHandle EventSink dan owner TLS main-STA menangani registrasi awal/tertunda; jalur teardown melakukan stop terarah sebelum cleanup. Dispatch stop dibatasi 3 detik, tetapi timeout tidak membatalkan callback yang sudah dijadwalkan; Exit fallback mencoba stop ulang.
 - **Verifikasi:** QA PASS; workspace check/Clippy/99 tes, Tauri check dan 43 lulus/1 ignored; ada 13 warning Clippy Tauri lama. Diff-check lulus. Live OLE/WebView2 smoke pending. **Commit:** `4436207`.
+
+### 2026-12-13 — D12f — Audit drag-out Shelf (`bloom-explorer` + `bloom-qa`)
+- **File:** Audit read-only `src/App.tsx`, `src-tauri/src/main.rs`, `src-tauri/Cargo.toml`, `package.json`, `bun.lock`.
+- **Temuan/keputusan:** `startDrag` hanya mengirim file; native `DoDragDrop` ditunda sampai UI Shelf Slint terintegrasi dan smoke Windows lulus. `tauri-plugin-drag` dipertahankan.
+- **Verifikasi:** QA PASS atas caller/kontrak: pointer kiri capture dengan threshold 6 px, path file terpilih atau satu path, thumbnail/fallback icon, completion menutup notch kecuali self-drop, listener menekan self-enter dan mendeduplikasi path. Plugin tetap diimport/diinisialisasi dan tercatat di manifest/lock. Live OLE/WebView2 smoke tetap pending; checkpoint `audit` (tanpa perubahan kode).
 
 ## 4. File Final
 
