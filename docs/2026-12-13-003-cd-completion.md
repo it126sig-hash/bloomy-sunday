@@ -26,7 +26,7 @@ Melanjutkan penyelesaian backend migrasi Slint secara modular sambil menjaga kon
 | D12f | Audit drag-out; native `DoDragDrop` ditunda | `DONE (audit)` | `audit` | `startDrag` contract dipetakan; pertahankan `tauri-plugin-drag` sampai Shelf UI Slint terintegrasi dan smoke Windows lulus. Gate software D12 selesai; live OLE/WebView2 smoke tetap pending terpisah. |
 | D12 | Gate software Shelf | `DONE (software)` | `docs #53` | Semua D12a–D12f software gates/QA PASS; live OLE/WebView2 smoke masih menjadi pemeriksaan manual terpisah. |
 | D13a | DTO/helper pure DockExtra di core, re-export Tauri | `DONE` | `0be7446` | QA PASS; operasi open/eject dan enumerasi Win32 belum dipindahkan; konstanta tipe drive memiliki coupling semantik kecil yang diterima. |
-| D13b | Listing folder/drive dan ikon ke service Win32 | `TODO` | `-` | Maks. 4 file; ikuti caller `get_dock_extras`; open/eject tetap Tauri. |
+| D13b | Listing folder/drive dan ikon ke service Win32 | `DONE` | `75c074b` | QA PASS; `get_dock_extras` menjaga urutan/kontrak, open/eject tetap Tauri; drive/network/icons/recycle-bin runtime smoke masih pending. |
 | D13–D17 | Dock extras tersisa, tray, services, command slices dan gate backend | `TODO` | `-` | Dilanjutkan setelah D13b. |
 
 ## 3. Log Progres & Debugging
@@ -79,6 +79,11 @@ Melanjutkan penyelesaian backend migrasi Slint secara modular sambil menjaga kon
 - **File:** `crates/ethra-core/src/dock_extras.rs`, `crates/ethra-core/src/lib.rs`, `src-tauri/src/dock_extras.rs`.
 - **Implementasi:** `DockExtra`, `CustomFolder`, parsing folder/enabled IDs, dan label drive dipindah ke core; path Tauri lama tetap tersedia lewat re-export. Konstanta tipe drive menjadi coupling semantik kecil yang diterima.
 - **Verifikasi:** QA PASS; workspace check/Clippy/103 tes, Tauri check dan 39 lulus/1 ignored; precedence test terarah, rustfmt dan diff-check lulus. Clippy Tauri tetap memiliki 13 warning lama. **Commit:** `0be7446`.
+
+### 2026-12-13 — D13b — Listing dan ikon DockExtra (`bloom-rust` + `bloom-qa`)
+- **File:** `Cargo.toml`, `crates/ethra-win32/src/{dock_extras,lib}.rs`, `src-tauri/src/dock_extras.rs`.
+- **Implementasi:** Listing drive/folder/custom folder, recycle-bin entry, ikon shell dan caching dipindahkan ke service Win32; command Tauri mendelegasikan enumerasi dan tetap menangani open/eject. Workspace mengaktifkan fitur `Win32_NetworkManagement_WNet` untuk mapped drive.
+- **Verifikasi:** QA PASS; workspace check/Clippy/106 tes, Tauri check dan 39 lulus/1 ignored, rustfmt terarah dan diff-check. Runtime Windows smoke drive/network/icons/recycle-bin masih pending. **Commit:** `75c074b`.
 
 ## 4. File Final
 
