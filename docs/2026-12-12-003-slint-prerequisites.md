@@ -36,7 +36,7 @@
 | **C3** | Adapter WindowController dan EventSink ke host Slint | `bloom-rust` + `bloom-qa` | `DONE` | `3320249` | C3a dan C3b menyediakan adapter event loop dan native HWND untuk dua window PoC. Producer/feature callbacks belum dihubungkan; koordinasi lifetime HWND tetap tanggung jawab pemanggil. |
 | **C3a** | Adapter EventSink ke event loop Slint | `bloom-rust` + `bloom-qa` | `DONE` | `78296ae` | Meneruskan nama dan payload raw ke callback di event loop; PoC callback saat ini hanya logger. |
 | **C3b** | Adapter WindowController ke native HWND | `bloom-rust` + `bloom-qa` | `DONE` | `3320249` | Registry HWND thread-safe dan operasi geometry, visibility, click-through, DPI; kontrol native dijalankan pada thread pemanggil. |
-| **C4** | Lock settings lintas proses dan penyatuan path | `bloom-rust` + `bloom-qa` | `DONE` | `pending` | Tauri dan Slint memakai `%APPDATA%/bloom/settings.json`; jalur lama dimigrasikan sekali dengan legacy source tetap utuh dan update berkoordinasi melalui sibling file lock. |
+| **C4** | Lock settings lintas proses dan penyatuan path | `bloom-rust` + `bloom-qa` | `DONE` | `b053ab4` | Tauri dan Slint memakai `%APPDATA%/bloom/settings.json`; jalur lama dimigrasikan sekali dengan legacy source tetap utuh dan update berkoordinasi melalui sibling file lock. |
 | **D** | Port domain backend core/Win32 | `bloom-rust` + `bloom-qa` | `IN_PROGRESS` | `-` | D1–D5 memindahkan DTO media/audio/Wi-Fi/rect dan logger; state, updater, serta domain services lainnya masih menunggu subfase berikutnya. |
 | **D1** | Pindahkan DTO MediaSessionItem ke ethra-core | `bloom-rust` + `bloom-qa` | `DONE` | `b867ace` | Satu DTO kanonis di core dengan re-export ke event dan Tauri; shape JSON dipertahankan. |
 | **D2** | Pindahkan logger diagnostik ke ethra-core | `bloom-rust` + `bloom-qa` | `DONE` | `4edd5a1` | Wrapper Tauri menjaga API, lokasi log, panic hook, dan versi startup. |
@@ -181,7 +181,7 @@
 - **File:** `crates/ethra-core/src/settings.rs`, `src-tauri/src/utils.rs`, `src-tauri/src/commands.rs`.
 - **Implementasi:** Menambahkan RAII OS file lock pada file sibling persisten; raw-map core dan Tauri save/import/reset/export/watcher memakai lock yang sama dan path kanonis `%APPDATA%/bloom/settings.json`. Migrasi dari `app_config_dir` lama berlangsung sekali, mempertahankan file sumber, menggabungkan key yang hilang, dan memberi prioritas pada nilai kanonis.
 - **Verifikasi:** QA independen PASS; workspace check/Clippy/test (38 lulus), Tauri check/test (55 lulus, 1 ignored), dan `git diff --check` PASS. Malformed legacy diabaikan jika canonical valid; bila canonical rusak, migrasi menolak perubahan dan file lama tetap utuh.
-- **Status:** `DONE`; checkpoint `akan dicatat setelah commit kode`.
+- **Status:** `DONE`; checkpoint `b053ab4`.
 
 ## 4. Ringkasan File Final
 
