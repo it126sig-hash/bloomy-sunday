@@ -29,7 +29,7 @@
 | **C1** | Settings store raw-map kompatibel | `bloom-rust` + `bloom-qa` | `DONE` | `24474d9` | Key `bloom-*` tak dikenal dipertahankan; nilai string; malformed JSON ditolak. Mutex saat ini melindungi writer dalam proses yang sama. |
 | **C2a** | ShellEvent inti, EventSink dan kontrak WindowController | `bloom-rust` + `bloom-qa` | `DONE` | `532db39` | 10 event inti dan DTO payload bertipe cocok dengan kontrak Tauri; tidak ada emitter yang dipindah. |
 | **C2b** | Lengkapi katalog event 31+ dan payload domain | `bloom-rust` | `IN_PROGRESS` | `-` | C2b1 menambahkan 13 event interaksi; event payload domain kompleks masih menunggu. |
-| **C2b1** | Event interaksi dan hover sederhana | `bloom-rust` + `bloom-qa` | `DONE` | `pending` | 13 event ditambahkan; `payload()` mengeluarkan bentuk JSON mentah kompatibel, tanpa envelope enum. |
+| **C2b1** | Event interaksi dan hover sederhana | `bloom-rust` + `bloom-qa` | `DONE` | `586aa2a` | 13 event ditambahkan; `payload()` mengeluarkan bentuk JSON mentah kompatibel, tanpa envelope enum. |
 | **C2b2** | Event payload domain kompleks | `bloom-rust` | `TODO` | `-` | Alt+Tab, Shelf, Bluetooth discovery/pairing, notifications dan updater. |
 | **C3** | Adapter WindowController dan EventSink ke host Slint | `bloom-rust` | `TODO` | `-` | Implementasi runtime setelah kontrak core lengkap. |
 | **D** | Port domain backend core/Win32 | `bloom-rust` | `TODO` | `-` | Dipecah per domain, tiap subfase maksimal 4 file. |
@@ -101,7 +101,7 @@
 - **File:** `crates/ethra-core/src/events.rs`.
 - **Implementasi:** Menambahkan 13 event Tauri untuk visibility, dock maximized, edge hover/pointer, notch close/trigger, dock outside click, installed apps dan system accent. `event_name()` mempertahankan nama event lama; `payload()` menghasilkan nilai raw (`bool`, `null` unit, `String`) tanpa enum envelope. Settings changed wajib string, external changed nullable.
 - **Verifikasi:** QA independen PASS; `cargo check --workspace --locked`, `cargo clippy --workspace --all-targets --locked`, `cargo test --workspace --locked` (15 core + 1 win32 lulus), `git diff --check` PASS. Audit emitter Tauri mengonfirmasi nama dan payload; belum ada adapter/runtime caller.
-- **Status:** `DONE`; checkpoint menunggu commit.
+- **Status:** `DONE`; checkpoint `586aa2a`.
 
 ## 4. Ringkasan File Final
 
