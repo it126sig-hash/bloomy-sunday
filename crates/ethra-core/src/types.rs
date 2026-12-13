@@ -29,9 +29,20 @@ pub struct ScreenRect {
     pub height: i32,
 }
 
+/// Current Wi-Fi connection and radio state exposed by the shell.
+#[derive(Clone, Serialize)]
+pub struct WifiStatus {
+    pub enabled: bool,
+    pub connected: bool,
+    /// The connected network's name, for the controls tile.
+    pub ssid: Option<String>,
+    pub ip: Option<String>,
+    pub vpn: Option<String>,
+}
+
 #[cfg(test)]
 mod tests {
-    use super::MediaSessionItem;
+    use super::{MediaSessionItem, WifiStatus};
 
     #[test]
     fn media_session_item_serializes_with_the_existing_field_shape() {
@@ -55,6 +66,28 @@ mod tests {
                 "artist": "Artist",
                 "is_playing": true,
                 "is_selected": false
+            })
+        );
+    }
+
+    #[test]
+    fn wifi_status_keeps_nullable_fields_in_its_json_shape() {
+        let status = WifiStatus {
+            enabled: true,
+            connected: false,
+            ssid: None,
+            ip: Some("192.168.1.20".into()),
+            vpn: None,
+        };
+
+        assert_eq!(
+            serde_json::to_value(status).unwrap(),
+            serde_json::json!({
+                "enabled": true,
+                "connected": false,
+                "ssid": null,
+                "ip": "192.168.1.20",
+                "vpn": null
             })
         );
     }

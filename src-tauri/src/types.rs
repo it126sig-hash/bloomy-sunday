@@ -2,6 +2,7 @@ use serde::{Deserialize, Serialize};
 
 pub use ethra_core::audio::AudioSessionInfo;
 pub use ethra_core::types::MediaSessionItem;
+pub use ethra_core::types::WifiStatus;
 
 #[derive(Deserialize, Debug)]
 #[serde(rename = "WmiMonitorBrightness")]
@@ -101,16 +102,6 @@ pub struct BrightnessChangeEvent {
 pub struct VolumeChangeEvent {
     pub volume: f32,
     pub is_muted: bool,
-}
-
-#[derive(Clone, Serialize)]
-pub struct WifiStatus {
-    pub enabled: bool,
-    pub connected: bool,
-    /// The connected network's name, for the controls tile.
-    pub ssid: Option<String>,
-    pub ip: Option<String>,
-    pub vpn: Option<String>,
 }
 
 #[derive(Clone, Serialize, Deserialize, Debug)]
