@@ -1,0 +1,449 @@
+//! OLE drop targets for Shelf file and selected-text drag-in.
+
+use std::cell::UnsafeCell;
+use std::marker::PhantomData;
+use std::rc::Rc;
+use std::sync::Arc;
+use std::thread::{self, ThreadId};
+
+use ethra_core::events::{
+    EventSink, ShelfDragContent, ShelfDragDropPayload, ShelfDragEnterPayload, ShelfDragPaths,
+    ShelfDragText, ShelfPosition, ShellEvent,
+};
+use windows::core::{implement, Ref, BOOL};
+use windows::Win32::Foundation::{HWND, LPARAM, POINT, POINTL};
+use windows::Win32::Graphics::Gdi::ScreenToClient;
+use windows::Win32::System::Com::{IDataObject, DVASPECT_CONTENT, FORMATETC, TYMED_HGLOBAL};
+use windows::Win32::System::Memory::{GlobalLock, GlobalSize, GlobalUnlock};
+use windows::Win32::System::Ole::{
+    IDropTarget, IDropTarget_Impl, OleInitialize, OleUninitialize, RegisterDragDrop,
+    ReleaseStgMedium, RevokeDragDrop, CF_HDROP, CF_UNICODETEXT, DROPEFFECT, DROPEFFECT_COPY,
+    DROPEFFECT_NONE,
+};
+use windows::Win32::System::SystemServices::MODIFIERKEYS_FLAGS;
+use windows::Win32::UI::Shell::{DragQueryFileW, HDROP};
+use windows::Win32::UI::WindowsAndMessaging::EnumChildWindows;
+
+/// Maximum accepted CF_UNICODETEXT content (~128K UTF-16 code units).
+const MAX_TEXT_UNITS: usize = 1 << 17;
+
+struct RegisteredTarget {
+    hwnd: HWND,
+    #[allow(dead_code)]
+    target: IDropTarget,
+}
+
+/// Owns OLE registrations for one STA thread. Keep this value on the thread
+/// that called `register_drop_targets`; its `Rc` marker intentionally makes it
+/// neither `Send` nor `Sync`.
+pub struct ShelfDropTargetRegistration {
+    owner_thread: ThreadId,
+    ole_initialized: bool,
+    targets: Vec<RegisteredTarget>,
+    registration_errors: Vec<String>,
+    _not_send_or_sync: PhantomData<Rc<()>>,
+}
+
+impl ShelfDropTargetRegistration {
+    /// Failures for individual HWNDs. Registration still succeeds if at least
+    /// one target was installed; callers can log these partial failures.
+    pub fn registration_errors(&self) -> &[String] {
+        &self.registration_errors
+    }
+
+    /// Revoke owned targets and balance `OleInitialize`. Failed targets remain
+    /// owned so a later call or the Drop fallback can retry revocation.
+    pub fn stop(&mut self) -> Result<(), String> {
+        if thread::current().id() != self.owner_thread {
+            return Err("Shelf drop targets must stop on their registering STA thread".into());
+        }
+
+        let mut failures = Vec::new();
+        let mut retained = Vec::new();
+        for registered in self.targets.drain(..) {
+            match unsafe { RevokeDragDrop(registered.hwnd) } {
+                Ok(()) => drop(registered),
+                Err(error) => {
+                    failures.push(format!("revoke {:?}: {error}", registered.hwnd));
+                    retained.push(registered);
+                }
+            }
+        }
+        self.targets = retained;
+
+        if self.targets.is_empty() && self.ole_initialized {
+            unsafe { OleUninitialize() };
+            self.ole_initialized = false;
+        }
+
+        if failures.is_empty() {
+            Ok(())
+        } else {
+            Err(failures.join("; "))
+        }
+    }
+}
+
+impl Drop for ShelfDropTargetRegistration {
+    fn drop(&mut self) {
+        let _ = self.stop();
+        // If revoke fails, OLE may still own a registered target. Do not
+        // uninitialize its apartment underneath that target; the thread's OLE
+        // initialization remains active until that UI thread exits.
+    }
+}
+
+/// Register drop targets on `hwnd` and its current descendants. Each HWND is
+/// attempted independently; successful registrations remain owned even when
+/// another HWND fails. The returned owner must be kept on this same STA.
+pub fn register_drop_targets(
+    hwnd: HWND,
+    sink: Arc<dyn EventSink>,
+) -> Result<ShelfDropTargetRegistration, String> {
+    if hwnd.0.is_null() {
+        return Err("Cannot register Shelf drop target for a null HWND".into());
+    }
+
+    unsafe { OleInitialize(None) }.map_err(|error| format!("initialize OLE STA: {error}"))?;
+
+    let mut owner = ShelfDropTargetRegistration {
+        owner_thread: thread::current().id(),
+        ole_initialized: true,
+        targets: Vec::new(),
+        registration_errors: Vec::new(),
+        _not_send_or_sync: PhantomData,
+    };
+    owner.try_register(hwnd, sink.clone());
+
+    struct EnumContext {
+        owner: *mut ShelfDropTargetRegistration,
+        sink: Arc<dyn EventSink>,
+    }
+
+    unsafe extern "system" fn register_child(child: HWND, data: LPARAM) -> BOOL {
+        let context = unsafe { &mut *(data.0 as *mut EnumContext) };
+        unsafe { &mut *context.owner }.try_register(child, context.sink.clone());
+        BOOL(1)
+    }
+
+    let mut context = EnumContext {
+        owner: &mut owner,
+        sink,
+    };
+    unsafe {
+        let _ = EnumChildWindows(
+            Some(hwnd),
+            Some(register_child),
+            LPARAM(&mut context as *mut EnumContext as isize),
+        );
+    }
+
+    if owner.targets.is_empty() {
+        let errors = if owner.registration_errors.is_empty() {
+            "no child HWNDs accepted an OLE drop target".to_owned()
+        } else {
+            owner.registration_errors.join("; ")
+        };
+        let _ = owner.stop();
+        return Err(errors);
+    }
+    Ok(owner)
+}
+
+impl ShelfDropTargetRegistration {
+    fn try_register(&mut self, hwnd: HWND, sink: Arc<dyn EventSink>) {
+        let target: IDropTarget = ShelfDropTarget {
+            sink,
+            hwnd,
+            enter_valid: UnsafeCell::new(false),
+            cursor_effect: UnsafeCell::new(DROPEFFECT_NONE),
+        }
+        .into();
+        match unsafe { RegisterDragDrop(hwnd, &target) } {
+            Ok(()) => self.targets.push(RegisteredTarget { hwnd, target }),
+            Err(error) => self
+                .registration_errors
+                .push(format!("register {:?}: {error}", hwnd)),
+        }
+    }
+}
+
+enum DragPayload {
+    Files(Vec<String>),
+    Text(String),
+}
+
+#[implement(IDropTarget)]
+struct ShelfDropTarget {
+    sink: Arc<dyn EventSink>,
+    hwnd: HWND,
+    enter_valid: UnsafeCell<bool>,
+    cursor_effect: UnsafeCell<DROPEFFECT>,
+}
+
+impl ShelfDropTarget {
+    unsafe fn extract(data: &IDataObject) -> Option<DragPayload> {
+        if let Some(paths) = unsafe { Self::extract_files(data) } {
+            return Some(DragPayload::Files(paths));
+        }
+        unsafe { Self::extract_text(data) }.map(DragPayload::Text)
+    }
+
+    unsafe fn extract_files(data: &IDataObject) -> Option<Vec<String>> {
+        let format = FORMATETC {
+            cfFormat: CF_HDROP.0,
+            ptd: std::ptr::null_mut(),
+            dwAspect: DVASPECT_CONTENT.0,
+            lindex: -1,
+            tymed: TYMED_HGLOBAL.0 as u32,
+        };
+        let mut medium = data.GetData(&format).ok()?;
+        let hdrop = HDROP(medium.u.hGlobal.0 as _);
+        let count = unsafe { DragQueryFileW(hdrop, 0xFFFFFFFF, None) };
+        if count == 0 {
+            // IDataObject::GetData transfers an STGMEDIUM whose owner is
+            // ReleaseStgMedium; DragFinish is not the release for this medium.
+            unsafe { ReleaseStgMedium(&mut medium) };
+            return None;
+        }
+        let mut paths = Vec::with_capacity(count as usize);
+        for index in 0..count {
+            let len = unsafe { DragQueryFileW(hdrop, index, None) } as usize;
+            let mut buffer = vec![0u16; len + 1];
+            unsafe { DragQueryFileW(hdrop, index, Some(&mut buffer)) };
+            paths.push(String::from_utf16_lossy(&buffer[..len]));
+        }
+        unsafe { ReleaseStgMedium(&mut medium) };
+        Some(paths)
+    }
+
+    unsafe fn extract_text(data: &IDataObject) -> Option<String> {
+        let format = FORMATETC {
+            cfFormat: CF_UNICODETEXT.0,
+            ptd: std::ptr::null_mut(),
+            dwAspect: DVASPECT_CONTENT.0,
+            lindex: -1,
+            tymed: TYMED_HGLOBAL.0 as u32,
+        };
+        let mut medium = data.GetData(&format).ok()?;
+        let global = medium.u.hGlobal;
+        let pointer = unsafe { GlobalLock(global) } as *const u16;
+        if pointer.is_null() {
+            unsafe { ReleaseStgMedium(&mut medium) };
+            return None;
+        }
+
+        let allocated_units = (unsafe { GlobalSize(global) } / std::mem::size_of::<u16>()) as usize;
+        let scan_units = allocated_units.min(MAX_TEXT_UNITS);
+        let text = if scan_units == 0 {
+            None
+        } else {
+            let units = unsafe { std::slice::from_raw_parts(pointer, scan_units) };
+            text_from_utf16_units(units)
+        };
+        let _ = unsafe { GlobalUnlock(global) };
+        unsafe { ReleaseStgMedium(&mut medium) };
+        text
+    }
+
+    unsafe fn client_point(&self, point: &POINTL) -> POINT {
+        let mut client = POINT {
+            x: point.x,
+            y: point.y,
+        };
+        let _ = unsafe { ScreenToClient(self.hwnd, &mut client) };
+        client
+    }
+}
+
+fn paths_content(paths: Vec<String>) -> Option<ShelfDragContent> {
+    (!paths.is_empty()).then_some(ShelfDragContent::Paths(ShelfDragPaths { paths }))
+}
+
+fn text_content(text: String) -> Option<ShelfDragContent> {
+    (!text.trim().is_empty()).then_some(ShelfDragContent::Text(ShelfDragText { text }))
+}
+
+fn text_from_utf16_units(units: &[u16]) -> Option<String> {
+    let scan_len = units.len().min(MAX_TEXT_UNITS);
+    let len = units[..scan_len].iter().position(|unit| *unit == 0)?;
+    if len >= MAX_TEXT_UNITS {
+        return None;
+    }
+    let text = String::from_utf16_lossy(&units[..len]);
+    (!text.trim().is_empty()).then_some(text)
+}
+
+fn drag_enter_event(content: ShelfDragContent, x: i32, y: i32) -> ShellEvent {
+    ShellEvent::ShelfDragEnter(ShelfDragEnterPayload {
+        content,
+        position: ShelfPosition { x, y },
+    })
+}
+
+fn drag_drop_event(content: ShelfDragContent) -> ShellEvent {
+    ShellEvent::ShelfDragDrop(ShelfDragDropPayload { content })
+}
+
+#[allow(non_snake_case)]
+impl IDropTarget_Impl for ShelfDropTarget_Impl {
+    fn DragEnter(
+        &self,
+        data: Ref<'_, IDataObject>,
+        _keys: MODIFIERKEYS_FLAGS,
+        point: &POINTL,
+        effect: *mut DROPEFFECT,
+    ) -> windows::core::Result<()> {
+        let payload = data
+            .as_ref()
+            .and_then(|data| unsafe { ShelfDropTarget::extract(data) });
+        let Some(payload) = payload else {
+            unsafe {
+                *self.enter_valid.get() = false;
+                *self.cursor_effect.get() = DROPEFFECT_NONE;
+                *effect = DROPEFFECT_NONE;
+            }
+            return Ok(());
+        };
+
+        unsafe {
+            *self.enter_valid.get() = true;
+            *self.cursor_effect.get() = DROPEFFECT_COPY;
+            *effect = DROPEFFECT_COPY;
+        }
+        let position = unsafe { self.client_point(point) };
+        let event = match payload {
+            DragPayload::Files(paths) => {
+                let content = paths_content(paths);
+                content.map(|content| drag_enter_event(content, position.x, position.y))
+            }
+            DragPayload::Text(text) => {
+                text_content(text).map(|content| drag_enter_event(content, position.x, position.y))
+            }
+        };
+        if let Some(event) = event {
+            let _ = self.sink.emit(event);
+        } else {
+            unsafe {
+                *self.enter_valid.get() = false;
+                *self.cursor_effect.get() = DROPEFFECT_NONE;
+                *effect = DROPEFFECT_NONE;
+            }
+        }
+        Ok(())
+    }
+
+    fn DragOver(
+        &self,
+        _keys: MODIFIERKEYS_FLAGS,
+        _point: &POINTL,
+        effect: *mut DROPEFFECT,
+    ) -> windows::core::Result<()> {
+        unsafe { *effect = *self.cursor_effect.get() };
+        Ok(())
+    }
+
+    fn DragLeave(&self) -> windows::core::Result<()> {
+        if unsafe { *self.enter_valid.get() } {
+            unsafe {
+                *self.enter_valid.get() = false;
+                *self.cursor_effect.get() = DROPEFFECT_NONE;
+            }
+            let _ = self.sink.emit(ShellEvent::ShelfDragLeave);
+        }
+        Ok(())
+    }
+
+    fn Drop(
+        &self,
+        data: Ref<'_, IDataObject>,
+        _keys: MODIFIERKEYS_FLAGS,
+        _point: &POINTL,
+        _effect: *mut DROPEFFECT,
+    ) -> windows::core::Result<()> {
+        if !unsafe { *self.enter_valid.get() } {
+            return Ok(());
+        }
+        unsafe {
+            *self.enter_valid.get() = false;
+            *self.cursor_effect.get() = DROPEFFECT_NONE;
+        }
+        let payload = data
+            .as_ref()
+            .and_then(|data| unsafe { ShelfDropTarget::extract(data) });
+        let event = match payload {
+            Some(DragPayload::Files(paths)) => {
+                let content = paths_content(paths);
+                content.map(drag_drop_event)
+            }
+            Some(DragPayload::Text(text)) => text_content(text).map(drag_drop_event),
+            None => None,
+        };
+        if let Some(event) = event {
+            let _ = self.sink.emit(event);
+        }
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn path_and_text_events_keep_typed_legacy_shapes() {
+        let paths = paths_content(vec!["C:\\one.txt".into(), "D:\\two.txt".into()]).unwrap();
+        let enter = drag_enter_event(paths.clone(), -12, 34);
+        assert_eq!(enter.event_name(), "shelf-drag-enter");
+        let payload = enter.payload();
+        assert_eq!(payload["paths"][0].as_str(), Some("C:\\one.txt"));
+        assert_eq!(payload["paths"][1].as_str(), Some("D:\\two.txt"));
+        assert_eq!(payload["position"]["x"].as_i64(), Some(-12));
+        assert_eq!(payload["position"]["y"].as_i64(), Some(34));
+        let drop = drag_drop_event(paths);
+        assert_eq!(drop.event_name(), "shelf-drag-drop");
+        let payload = drop.payload();
+        assert_eq!(payload["paths"][0].as_str(), Some("C:\\one.txt"));
+        assert_eq!(payload["paths"][1].as_str(), Some("D:\\two.txt"));
+
+        let text = text_content("selected text".into()).unwrap();
+        let enter = drag_enter_event(text.clone(), 7, 9);
+        let payload = enter.payload();
+        assert_eq!(payload["text"].as_str(), Some("selected text"));
+        assert_eq!(payload["position"]["x"].as_i64(), Some(7));
+        assert_eq!(payload["position"]["y"].as_i64(), Some(9));
+        let drop = drag_drop_event(text);
+        assert_eq!(drop.payload()["text"].as_str(), Some("selected text"));
+        let leave = ShellEvent::ShelfDragLeave;
+        assert_eq!(leave.event_name(), "shelf-drag-leave");
+        assert!(leave.payload().is_null());
+    }
+
+    #[test]
+    fn unicode_text_enforces_bound_and_rejects_empty_or_whitespace() {
+        assert_eq!(text_content(String::new()), None);
+        assert_eq!(text_content(" \r\n\t".into()), None);
+        assert_eq!(
+            text_from_utf16_units(&[0xFEFF, b'a' as u16, 0]).as_deref(),
+            Some("\u{feff}a")
+        );
+        assert_eq!(text_from_utf16_units(&[b'a' as u16, b'b' as u16]), None);
+        let mut over_limit = vec![b'x' as u16; MAX_TEXT_UNITS + 1];
+        over_limit[MAX_TEXT_UNITS] = 0;
+        assert_eq!(text_from_utf16_units(&over_limit), None);
+        let mut at_limit = vec![b'x' as u16; MAX_TEXT_UNITS];
+        at_limit[MAX_TEXT_UNITS - 1] = 0;
+        assert_eq!(
+            text_from_utf16_units(&at_limit)
+                .unwrap()
+                .encode_utf16()
+                .count(),
+            MAX_TEXT_UNITS - 1
+        );
+    }
+
+    #[test]
+    fn empty_path_list_is_not_an_accepted_payload() {
+        assert_eq!(paths_content(Vec::new()), None);
+    }
+}

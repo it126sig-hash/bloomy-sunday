@@ -7,6 +7,7 @@ pub mod mouse;
 pub mod notifications;
 pub mod peek;
 pub mod radio;
+pub mod shelf;
 pub mod shelf_preview;
 pub mod wifi;
 pub mod window;
