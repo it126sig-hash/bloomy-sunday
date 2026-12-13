@@ -1,285 +1,146 @@
-//! OS drop target for the notch (files and selected text).
-//!
-//! Tauri/wry registers its own drop targets on the WebView2 child windows that
-//! exist when the webview is built. The notch window is created hidden and
-//! WebView2 creates/recreates its render child later, so those targets can be
-//! stale — and OLE does not fall back to ancestors, so a drag over the notch
-//! finds nothing. This module revokes any existing target and registers ours on
-//! the toplevel and every current descendant, after the webview has painted.
+//! Tauri adapter and main-STA lifecycle for the native Shelf OLE drop targets.
 
-use std::cell::UnsafeCell;
-use std::sync::Mutex;
+use std::cell::RefCell;
+use std::sync::{mpsc, Arc, OnceLock};
+use std::thread::{self, ThreadId};
+use std::time::Duration;
 
+use ethra_core::events::{EventSink, EventSinkError, ShellEvent};
+use ethra_win32::shelf::ShelfDropTargetRegistration;
 use tauri::{AppHandle, Emitter, Manager};
-use windows::core::{implement, Ref, BOOL};
-use windows::Win32::Foundation::{HWND, LPARAM, POINT, POINTL};
-use windows::Win32::Graphics::Gdi::ScreenToClient;
-use windows::Win32::System::Com::{
-    CoInitializeEx, IDataObject, COINIT_APARTMENTTHREADED, DVASPECT_CONTENT, FORMATETC,
-    TYMED_HGLOBAL,
-};
-use windows::Win32::System::Memory::{GlobalLock, GlobalSize, GlobalUnlock};
-use windows::Win32::System::Ole::{
-    IDropTarget, IDropTarget_Impl, RegisterDragDrop, ReleaseStgMedium, RevokeDragDrop, CF_HDROP,
-    CF_UNICODETEXT, DROPEFFECT, DROPEFFECT_COPY, DROPEFFECT_NONE,
-};
-use windows::Win32::System::SystemServices::MODIFIERKEYS_FLAGS;
-use windows::Win32::UI::Shell::{DragFinish, DragQueryFileW, HDROP};
-use windows::Win32::UI::WindowsAndMessaging::EnumChildWindows;
 
-/// Upper bound on accepted text drops (~128k UTF-16 units). Anything larger is
-/// treated as unsupported rather than truncated.
-const MAX_TEXT_UNITS: usize = 1 << 17;
-
-/// Keeps every registered target alive for as long as OLE holds it. The COM
-/// pointers are only ever used by OLE, which marshals calls itself.
-struct TargetStore(#[allow(dead_code)] Vec<IDropTarget>);
-unsafe impl Send for TargetStore {}
-
-static SHELF_DROP_TARGETS: Mutex<Option<TargetStore>> = Mutex::new(None);
-
-/// What a drag carries that we accept.
-enum DragPayload {
-    Files(Vec<String>, HDROP),
-    Text(String),
+thread_local! {
+    static DROP_TARGETS: RefCell<Option<ShelfDropTargetRegistration>> = const { RefCell::new(None) };
 }
 
-#[implement(IDropTarget)]
-struct ShelfDropTarget {
-    app: AppHandle,
-    hwnd: HWND,
-    enter_valid: UnsafeCell<bool>,
-    cursor_effect: UnsafeCell<DROPEFFECT>,
-}
+static MAIN_THREAD_ID: OnceLock<ThreadId> = OnceLock::new();
+static MAIN_APP_HANDLE: OnceLock<AppHandle> = OnceLock::new();
+const MAIN_THREAD_DISPATCH_TIMEOUT: Duration = Duration::from_secs(3);
 
-impl ShelfDropTarget {
-    /// Files first (CF_HDROP), then selected text (CF_UNICODETEXT). `None` when
-    /// the drag carries neither.
-    unsafe fn extract(data: &IDataObject) -> Option<DragPayload> {
-        if let Some((paths, hdrop)) = unsafe { Self::extract_files(data) } {
-            return Some(DragPayload::Files(paths, hdrop));
-        }
-        unsafe { Self::extract_text(data) }.map(DragPayload::Text)
-    }
+struct TauriShelfEventSink(AppHandle);
 
-    /// Reads CF_HDROP from the drag data. `None` when the drag carries no files.
-    unsafe fn extract_files(data: &IDataObject) -> Option<(Vec<String>, HDROP)> {
-        let format = FORMATETC {
-            cfFormat: CF_HDROP.0,
-            ptd: std::ptr::null_mut(),
-            dwAspect: DVASPECT_CONTENT.0,
-            lindex: -1,
-            tymed: TYMED_HGLOBAL.0 as u32,
-        };
-        let medium = data.GetData(&format).ok()?;
-        let hdrop = HDROP(medium.u.hGlobal.0 as _);
-        let count = DragQueryFileW(hdrop, 0xFFFFFFFF, None);
-        if count == 0 {
-            unsafe { DragFinish(hdrop) };
-            return None;
-        }
-        let mut paths = Vec::with_capacity(count as usize);
-        for i in 0..count {
-            let len = DragQueryFileW(hdrop, i, None) as usize;
-            let mut buf = vec![0u16; len + 1];
-            DragQueryFileW(hdrop, i, Some(&mut buf));
-            paths.push(String::from_utf16_lossy(&buf[..len]));
-        }
-        Some((paths, hdrop))
-    }
-
-    /// Reads CF_UNICODETEXT (selected text dragged from another app). `None`
-    /// when absent, empty, or unreasonably large.
-    unsafe fn extract_text(data: &IDataObject) -> Option<String> {
-        let format = FORMATETC {
-            cfFormat: CF_UNICODETEXT.0,
-            ptd: std::ptr::null_mut(),
-            dwAspect: DVASPECT_CONTENT.0,
-            lindex: -1,
-            tymed: TYMED_HGLOBAL.0 as u32,
-        };
-        let mut medium = data.GetData(&format).ok()?;
-        let ptr = GlobalLock(medium.u.hGlobal) as *const u16;
-        if ptr.is_null() {
-            ReleaseStgMedium(&mut medium);
-            return None;
-        }
-
-        // Bound the scan by the allocation: a malformed data object could
-        // offer a buffer without a terminator.
-        let alloc_units = (GlobalSize(medium.u.hGlobal) / 2) as usize;
-        let max_units = alloc_units.min(MAX_TEXT_UNITS);
-        let mut len = 0usize;
-        while len < max_units && *ptr.add(len) != 0 {
-            len += 1;
-        }
-        let text = if len >= MAX_TEXT_UNITS || len >= max_units {
-            None
-        } else {
-            Some(String::from_utf16_lossy(std::slice::from_raw_parts(
-                ptr, len,
-            )))
-        };
-        let _ = GlobalUnlock(medium.u.hGlobal);
-        ReleaseStgMedium(&mut medium);
-
-        match text {
-            Some(t) if !t.trim().is_empty() => Some(t),
-            _ => None,
-        }
-    }
-
-    unsafe fn client_point(&self, pt: &POINTL) -> POINT {
-        let mut point = POINT { x: pt.x, y: pt.y };
-        let _ = ScreenToClient(self.hwnd, &mut point);
-        point
+impl EventSink for TauriShelfEventSink {
+    fn emit(&self, event: ShellEvent) -> Result<(), EventSinkError> {
+        self.0
+            .emit(event.event_name(), event.payload())
+            .map_err(|error| EventSinkError::new(error.to_string()))
     }
 }
 
-#[allow(non_snake_case)]
-impl IDropTarget_Impl for ShelfDropTarget_Impl {
-    fn DragEnter(
-        &self,
-        pdata: Ref<'_, IDataObject>,
-        _keys: MODIFIERKEYS_FLAGS,
-        pt: &POINTL,
-        effect: *mut DROPEFFECT,
-    ) -> windows::core::Result<()> {
-        let payload = pdata
-            .as_ref()
-            .and_then(|data| unsafe { ShelfDropTarget::extract(data) });
-        let Some(payload) = payload else {
-            unsafe {
-                *self.enter_valid.get() = false;
-                *self.cursor_effect.get() = DROPEFFECT_NONE;
-                *effect = DROPEFFECT_NONE;
+/// Capture Tauri's setup thread as the owner of the OLE registrations and keep
+/// its handle for console-control callbacks that do not receive an AppHandle.
+pub fn initialize_main_thread(app: AppHandle) -> Result<(), String> {
+    let current = thread::current().id();
+    match MAIN_THREAD_ID.get() {
+        Some(owner) if *owner != current => {
+            return Err("Shelf OLE owner was initialized from a different thread".into());
+        }
+        Some(_) => {}
+        None => MAIN_THREAD_ID
+            .set(current)
+            .map_err(|_| "Shelf OLE owner thread was initialized concurrently".to_owned())?,
+    }
+    let _ = MAIN_APP_HANDLE.set(app);
+    Ok(())
+}
+
+/// Register or replace drop targets on the main WebView and its current
+/// descendants. This function must run on the captured OLE STA.
+pub fn setup(app: &AppHandle) -> Result<(), String> {
+    ensure_main_thread()?;
+    let window = app.get_webview_window("main").ok_or_else(|| {
+        "main WebView window is unavailable for Shelf drop registration".to_owned()
+    })?;
+    let hwnd = window
+        .hwnd()
+        .map_err(|error| format!("get main WebView HWND: {error}"))?;
+    let sink: Arc<dyn EventSink> = Arc::new(TauriShelfEventSink(app.clone()));
+
+    DROP_TARGETS.with(|slot| {
+        let mut slot = slot
+            .try_borrow_mut()
+            .map_err(|_| "Shelf drop-target registration is already in progress".to_owned())?;
+        if let Some(previous) = slot.as_mut() {
+            if let Err(error) = previous.stop() {
+                return Err(format!("stop previous Shelf drop targets: {error}"));
             }
+        }
+        slot.take();
+
+        let registration = ethra_win32::shelf::register_drop_targets(hwnd, sink)?;
+        for error in registration.registration_errors() {
+            crate::diagnostics::record(
+                "shelf",
+                &format!("partial drop-target registration: {error}"),
+            );
+        }
+        *slot = Some(registration);
+        Ok(())
+    })
+}
+
+/// Stop owned targets on their OLE STA. Calls from other threads dispatch to
+/// the main thread and wait for a bounded time for the result.
+pub fn stop_targets(app: &AppHandle) -> Result<(), String> {
+    if is_main_thread() {
+        return stop_targets_on_main_thread();
+    }
+
+    let (sender, receiver) = mpsc::sync_channel(1);
+    app.run_on_main_thread(move || {
+        let _ = sender.send(stop_targets_on_main_thread());
+    })
+    .map_err(|error| format!("dispatch Shelf drop-target stop to main thread: {error}"))?;
+
+    receiver
+        .recv_timeout(MAIN_THREAD_DISPATCH_TIMEOUT)
+        .map_err(|error| match error {
+            mpsc::RecvTimeoutError::Timeout => {
+                "timed out waiting for Shelf drop-target stop on main thread".to_owned()
+            }
+            mpsc::RecvTimeoutError::Disconnected => {
+                "main thread did not report Shelf drop-target stop".to_owned()
+            }
+        })?
+}
+
+/// Stop from a Windows console callback, which has no AppHandle argument.
+pub fn stop_targets_from_console() -> Result<(), String> {
+    let app = MAIN_APP_HANDLE
+        .get()
+        .ok_or_else(|| "Shelf AppHandle is not initialized".to_owned())?;
+    stop_targets(app)
+}
+
+fn stop_targets_on_main_thread() -> Result<(), String> {
+    ensure_main_thread()?;
+    DROP_TARGETS.with(|slot| {
+        let mut slot = slot
+            .try_borrow_mut()
+            .map_err(|_| "Shelf drop-target stop is already in progress".to_owned())?;
+        let Some(mut registration) = slot.take() else {
             return Ok(());
         };
-
-        unsafe {
-            *self.enter_valid.get() = true;
-            *self.cursor_effect.get() = DROPEFFECT_COPY;
-            *effect = DROPEFFECT_COPY;
-        }
-
-        let point = unsafe { self.client_point(pt) };
-        match payload {
-            DragPayload::Files(paths, hdrop) => {
-                let _ = self.app.emit(
-                    "shelf-drag-enter",
-                    serde_json::json!({ "paths": paths, "position": { "x": point.x, "y": point.y } }),
-                );
-                unsafe { DragFinish(hdrop) };
-            }
-            DragPayload::Text(text) => {
-                let _ = self.app.emit(
-                    "shelf-drag-enter",
-                    serde_json::json!({ "text": text, "position": { "x": point.x, "y": point.y } }),
-                );
+        match registration.stop() {
+            Ok(()) => Ok(()),
+            Err(error) => {
+                *slot = Some(registration);
+                Err(error)
             }
         }
-        Ok(())
-    }
-
-    fn DragOver(
-        &self,
-        _keys: MODIFIERKEYS_FLAGS,
-        _pt: &POINTL,
-        effect: *mut DROPEFFECT,
-    ) -> windows::core::Result<()> {
-        unsafe { *effect = *self.cursor_effect.get() };
-        Ok(())
-    }
-
-    fn DragLeave(&self) -> windows::core::Result<()> {
-        if unsafe { *self.enter_valid.get() } {
-            unsafe { *self.enter_valid.get() = false };
-            let _ = self.app.emit("shelf-drag-leave", ());
-        }
-        Ok(())
-    }
-
-    fn Drop(
-        &self,
-        pdata: Ref<'_, IDataObject>,
-        _keys: MODIFIERKEYS_FLAGS,
-        _pt: &POINTL,
-        _effect: *mut DROPEFFECT,
-    ) -> windows::core::Result<()> {
-        if unsafe { *self.enter_valid.get() } {
-            unsafe { *self.enter_valid.get() = false };
-            let payload = pdata
-                .as_ref()
-                .and_then(|data| unsafe { ShelfDropTarget::extract(data) });
-            match payload {
-                Some(DragPayload::Files(paths, hdrop)) => {
-                    let _ = self
-                        .app
-                        .emit("shelf-drag-drop", serde_json::json!({ "paths": paths }));
-                    unsafe { DragFinish(hdrop) };
-                }
-                Some(DragPayload::Text(text)) => {
-                    let _ = self
-                        .app
-                        .emit("shelf-drag-drop", serde_json::json!({ "text": text }));
-                }
-                None => {}
-            }
-        }
-        Ok(())
-    }
+    })
 }
 
-/// (Re)registers the shelf drop target on the main window and all its current
-/// descendants. Safe to call repeatedly; existing registrations are replaced.
-pub fn setup(app: &AppHandle) {
-    let Some(win) = app.get_webview_window("main") else {
-        return;
-    };
-    let Ok(hwnd) = win.hwnd() else {
-        return;
-    };
-
-    struct Ctx {
-        app: AppHandle,
-        targets: Vec<IDropTarget>,
-    }
-
-    unsafe extern "system" fn child_proc(child: HWND, lparam: LPARAM) -> BOOL {
-        let ctx = &mut *(lparam.0 as *mut Ctx);
-        unsafe { inject(child, &ctx.app, &mut ctx.targets) };
-        BOOL(1)
-    }
-
-    unsafe {
-        let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
-        let mut ctx = Ctx {
-            app: app.clone(),
-            targets: Vec::new(),
-        };
-        inject(hwnd, app, &mut ctx.targets);
-        let _ = EnumChildWindows(
-            Some(hwnd),
-            Some(child_proc),
-            LPARAM(&mut ctx as *mut Ctx as isize),
-        );
-        if let Ok(mut guard) = SHELF_DROP_TARGETS.lock() {
-            *guard = Some(TargetStore(ctx.targets));
-        }
-    }
+fn is_main_thread() -> bool {
+    MAIN_THREAD_ID
+        .get()
+        .is_some_and(|owner| *owner == thread::current().id())
 }
 
-unsafe fn inject(hwnd: HWND, app: &AppHandle, out: &mut Vec<IDropTarget>) {
-    let target: IDropTarget = ShelfDropTarget {
-        app: app.clone(),
-        hwnd,
-        enter_valid: UnsafeCell::new(false),
-        cursor_effect: UnsafeCell::new(DROPEFFECT_NONE),
-    }
-    .into();
-    let _ = unsafe { RevokeDragDrop(hwnd) };
-    if unsafe { RegisterDragDrop(hwnd, &target) }.is_ok() {
-        out.push(target);
+fn ensure_main_thread() -> Result<(), String> {
+    if is_main_thread() {
+        Ok(())
+    } else {
+        Err("Shelf OLE registration must run on the Tauri main STA".into())
     }
 }

@@ -43,6 +43,12 @@ unsafe extern "system" fn ctrl_handler(ctrl_type: u32) -> BOOL {
                 &format!("notification listener stop failed: {error}"),
             );
         }
+        if let Err(error) = shelf::stop_targets_from_console() {
+            diagnostics::record(
+                "shutdown",
+                &format!("Shelf drop-target stop failed: {error}"),
+            );
+        }
         set_taskbar_visibility(true, true);
         NATIVE_TASKBAR_HIDDEN.store(false, Ordering::Relaxed);
         set_native_osd_suppressed(false);
@@ -310,6 +316,8 @@ fn main() {
             notifications::remove_windows_notification
         ])
         .setup(|app| {
+            crate::shelf::initialize_main_thread(app.handle().clone())
+                .map_err(std::io::Error::other)?;
             notifications::initialize(app.handle().clone());
             init_taskbar_marker(app.handle());
             // Populate the settings cache before anything else: a webview can
@@ -542,6 +550,12 @@ fn main() {
                                     &format!("Bluetooth service stop failed: {error}"),
                                 );
                             }
+                            if let Err(error) = crate::shelf::stop_targets(&ah) {
+                                diagnostics::record(
+                                    "shutdown",
+                                    &format!("Shelf drop-target stop failed: {error}"),
+                                );
+                            }
                             diagnostics::record("shutdown", "source=tray");
                             SHUTTING_DOWN.store(true, Ordering::Relaxed);
                             crate::commands::release_appbars(&ah);
@@ -568,6 +582,12 @@ fn main() {
                                 diagnostics::record(
                                     "restart",
                                     &format!("Bluetooth service stop failed: {error}"),
+                                );
+                            }
+                            if let Err(error) = crate::shelf::stop_targets(&ah) {
+                                diagnostics::record(
+                                    "restart",
+                                    &format!("Shelf drop-target stop failed: {error}"),
                                 );
                             }
                             diagnostics::record("restart", "source=tray");
@@ -621,6 +641,12 @@ fn main() {
                 diagnostics::record(
                     "shutdown",
                     &format!("Bluetooth service stop failed: {error}"),
+                );
+            }
+            if let Err(error) = crate::shelf::stop_targets(&app_handle) {
+                diagnostics::record(
+                    "shutdown",
+                    &format!("Shelf drop-target stop failed: {error}"),
                 );
             }
             crate::commands::release_appbars(&app_handle);

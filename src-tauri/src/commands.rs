@@ -51,13 +51,37 @@ pub async fn set_notch_visible(visible: bool) {
 #[tauri::command]
 pub fn setup_shelf_drop(app: AppHandle) {
     let first = app.clone();
-    let _ = app.run_on_main_thread(move || crate::shelf::setup(&first));
+    if let Err(error) = app.run_on_main_thread(move || {
+        if let Err(error) = crate::shelf::setup(&first) {
+            crate::diagnostics::record(
+                "shelf",
+                &format!("initial drop-target setup failed: {error}"),
+            );
+        }
+    }) {
+        crate::diagnostics::record(
+            "shelf",
+            &format!("dispatch initial drop-target setup failed: {error}"),
+        );
+    }
     // WebView2 can create or recreate its render child after first paint;
     // re-register once it has settled so the drop target tracks the live window.
     tauri::async_runtime::spawn(async move {
         tokio::time::sleep(tokio::time::Duration::from_millis(1500)).await;
         let late = app.clone();
-        let _ = app.run_on_main_thread(move || crate::shelf::setup(&late));
+        if let Err(error) = app.run_on_main_thread(move || {
+            if let Err(error) = crate::shelf::setup(&late) {
+                crate::diagnostics::record(
+                    "shelf",
+                    &format!("delayed drop-target setup failed: {error}"),
+                );
+            }
+        }) {
+            crate::diagnostics::record(
+                "shelf",
+                &format!("dispatch delayed drop-target setup failed: {error}"),
+            );
+        }
     });
 }
 
@@ -3365,6 +3389,12 @@ pub fn restore_taskbar_and_exit(handle: &AppHandle) {
             &format!("Bluetooth service stop failed: {error}"),
         );
     }
+    if let Err(error) = crate::shelf::stop_targets(handle) {
+        crate::diagnostics::record(
+            "shutdown",
+            &format!("Shelf drop-target stop failed: {error}"),
+        );
+    }
     crate::diagnostics::record("shutdown", "restoring taskbar and releasing AppBars");
     SHUTTING_DOWN.store(true, Ordering::Relaxed);
     release_appbars(handle);
@@ -3402,6 +3432,12 @@ pub async fn restart_bloom(handle: AppHandle) {
         crate::diagnostics::record(
             "restart",
             &format!("Bluetooth service stop failed: {error}"),
+        );
+    }
+    if let Err(error) = crate::shelf::stop_targets(&handle) {
+        crate::diagnostics::record(
+            "restart",
+            &format!("Shelf drop-target stop failed: {error}"),
         );
     }
     crate::diagnostics::record("restart", "restoring taskbar and releasing AppBars");
