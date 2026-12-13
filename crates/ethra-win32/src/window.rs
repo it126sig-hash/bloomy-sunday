@@ -92,8 +92,13 @@ pub fn re_assert_topmost(hwnd: HWND) {
 
 /// Toggle `WS_EX_TRANSPARENT` so empty overlay areas pass mouse events through to desktop/apps.
 pub fn set_click_through(hwnd: HWND, click_through: bool) {
+    let _ = try_set_click_through(hwnd, click_through);
+}
+
+/// Toggle click-through and verify that the extended style reflects the request.
+pub fn try_set_click_through(hwnd: HWND, click_through: bool) -> Result<(), String> {
     if hwnd.0.is_null() {
-        return;
+        return Err("HWND cannot be null".into());
     }
     unsafe {
         let ex_style = GetWindowLongPtrW(hwnd, GWL_EXSTYLE);
@@ -106,7 +111,12 @@ pub fn set_click_through(hwnd: HWND, click_through: bool) {
         if new_style != ex_style {
             SetWindowLongPtrW(hwnd, GWL_EXSTYLE, new_style);
         }
+        let actual_style = GetWindowLongPtrW(hwnd, GWL_EXSTYLE);
+        if actual_style & transparent_bit != new_style & transparent_bit {
+            return Err("Windows did not apply the click-through style".into());
+        }
     }
+    Ok(())
 }
 
 /// Returns the physical pixel bounds of the target monitor (or primary monitor if `None` / not found).

@@ -5,6 +5,8 @@ mod event_sink;
 use ethra_win32::window::{
     apply_overlay_styles, begin_window_drag, hwnd_from_handle, set_click_through,
 };
+use ethra_core::window::WindowId;
+use ethra_win32::window_controller::Win32WindowController;
 use ethra_core::types::RgbaImageData;
 use slint::winit_030::WinitWindowAccessor;
 use slint::{ComponentHandle, Image, PhysicalPosition, Rgba8Pixel, SharedPixelBuffer};
@@ -228,8 +230,19 @@ fn main() -> Result<(), Box<dyn Error>> {
 
     controls.show()?;
     overlay.show()?;
+    let window_controller = Win32WindowController::new();
+    let controls_hwnd = hwnd_from_handle(&controls.window().window_handle())
+        .ok_or("could not obtain controls HWND")?;
+    let overlay_hwnd = hwnd_from_handle(&overlay.window().window_handle())
+        .ok_or("could not obtain overlay HWND")?;
+    window_controller.register_window(WindowId::from("controls"), controls_hwnd.0 as isize)?;
+    window_controller.register_window(WindowId::from("overlay"), overlay_hwnd.0 as isize)?;
     schedule_mica_setup(controls.as_weak());
     schedule_native_setup(overlay.as_weak());
 
-    Ok(slint::run_event_loop()?)
+    let event_loop_result = slint::run_event_loop();
+    let _ = window_controller.unregister_window(&WindowId::from("controls"));
+    let _ = window_controller.unregister_window(&WindowId::from("overlay"));
+    event_loop_result?;
+    Ok(())
 }
