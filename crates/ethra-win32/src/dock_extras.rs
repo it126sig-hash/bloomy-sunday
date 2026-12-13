@@ -9,14 +9,19 @@ use std::collections::HashMap;
 use std::sync::{Mutex, OnceLock};
 use windows::core::{GUID, PCWSTR, PWSTR};
 use windows::Win32::Storage::FileSystem::{GetDriveTypeW, GetLogicalDrives, GetVolumeInformationW};
-use windows::Win32::System::Com::{CoInitializeEx, CoUninitialize, COINIT_MULTITHREADED};
+use windows::Win32::System::Com::{
+    CoCreateInstance, CoInitializeEx, CoUninitialize, CLSCTX_ALL, COINIT_APARTMENTTHREADED,
+    COINIT_MULTITHREADED,
+};
+use windows::Win32::System::Variant::VARIANT;
 use windows::Win32::UI::Shell::{
     FOLDERID_Desktop, FOLDERID_Documents, FOLDERID_Downloads, FOLDERID_Music, FOLDERID_Pictures,
-    FOLDERID_Videos, SHGetFileInfoW, SHGetKnownFolderPath, SHGetStockIconInfo, SHQueryRecycleBinW,
-    KF_FLAG_DEFAULT, SHFILEINFOW, SHGFI_ICON, SHGFI_LARGEICON, SHGSI_ICON, SHGSI_LARGEICON,
-    SHQUERYRBINFO, SHSTOCKICONINFO, SIID_RECYCLER, SIID_RECYCLERFULL,
+    FOLDERID_Videos, Folder, FolderItem, IShellDispatch, SHGetFileInfoW, SHGetKnownFolderPath,
+    SHGetStockIconInfo, SHQueryRecycleBinW, Shell, ShellExecuteW, KF_FLAG_DEFAULT, SHFILEINFOW,
+    SHGFI_ICON, SHGFI_LARGEICON, SHGSI_ICON, SHGSI_LARGEICON, SHQUERYRBINFO, SHSTOCKICONINFO,
+    SIID_RECYCLER, SIID_RECYCLERFULL,
 };
-use windows::Win32::UI::WindowsAndMessaging::DestroyIcon;
+use windows::Win32::UI::WindowsAndMessaging::{DestroyIcon, SW_SHOWNORMAL};
 
 /// id, display name, known-folder GUID. Order defines the dock and settings order.
 const KNOWN_FOLDERS: &[(&str, &str, GUID)] = &[
@@ -72,6 +77,81 @@ pub fn list_dock_extras(
     let custom_folders = list_custom_folders(custom_folders_raw);
     let recycle_bin = recycle_bin_enabled.then(recycle_bin_extra);
     order_extras(drives, folders, custom_folders, recycle_bin)
+}
+
+/// Open a listed extra using the same Explorer routing as the legacy host.
+pub fn open_dock_extra(kind: &str, path: &str) -> Result<(), String> {
+    let (file, params) = open_target(kind, path);
+    shell_execute(file, params, "open")
+}
+
+fn open_target<'a>(kind: &'a str, path: &'a str) -> (&'a str, Option<&'a str>) {
+    if kind == "recycle-bin" {
+        ("explorer.exe", Some("shell:RecycleBinFolder"))
+    } else if path.starts_with("shell:") {
+        ("explorer.exe", Some(path))
+    } else {
+        (path, None)
+    }
+}
+
+/// Eject through Explorer's drive FolderItem on a fresh STA, then use the
+/// existing ShellExecute fallback if the COM verb fails.
+pub fn eject_dock_extra(path: &str) -> Result<(), String> {
+    let path = path.to_string();
+    eject_drive_on_sta_thread(path.clone()).or_else(|_| {
+        shell_execute(&path, None, "eject").map_err(|_| format!("Could not eject {}", path))
+    })
+}
+
+fn shell_execute(file: &str, params: Option<&str>, verb: &str) -> Result<(), String> {
+    let file_wide = to_wide(file);
+    let verb_wide = to_wide(verb);
+    let params_wide = params.map(to_wide);
+    let result = unsafe {
+        ShellExecuteW(
+            None,
+            PCWSTR(verb_wide.as_ptr()),
+            PCWSTR(file_wide.as_ptr()),
+            params_wide
+                .as_ref()
+                .map_or(PCWSTR::null(), |params| PCWSTR(params.as_ptr())),
+            PCWSTR::null(),
+            SW_SHOWNORMAL,
+        )
+    };
+    if result.0 as usize <= 32 {
+        return Err(format!("Could not open {}", file));
+    }
+    Ok(())
+}
+
+fn drive_root_for_shell(path: &str) -> String {
+    path.trim_end_matches('\\').to_string()
+}
+
+fn eject_drive_on_sta_thread(root: String) -> Result<(), String> {
+    let failure = root.clone();
+    std::thread::spawn(move || {
+        use windows::core::BSTR;
+
+        let com_initialized = unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED).is_ok() };
+        let result = unsafe {
+            (|| -> windows::core::Result<()> {
+                let shell: IShellDispatch = CoCreateInstance(&Shell, None, CLSCTX_ALL)?;
+                let drives: Folder = shell.NameSpace(&VARIANT::from(17i32))?;
+                let item: FolderItem =
+                    drives.ParseName(&BSTR::from(drive_root_for_shell(&root)))?;
+                item.InvokeVerb(&VARIANT::from("Eject"))
+            })()
+        };
+        if com_initialized {
+            unsafe { CoUninitialize() };
+        }
+        result.map_err(|_| format!("Could not eject {}", root))
+    })
+    .join()
+    .unwrap_or_else(|_| Err(format!("Could not eject {}", failure)))
 }
 
 fn order_extras(
@@ -420,5 +500,24 @@ mod tests {
             result.into_iter().map(|extra| extra.id).collect::<Vec<_>>(),
             ["drive", "folder", "custom", "recycle-bin"]
         );
+    }
+
+    #[test]
+    fn open_routing_preserves_recycle_bin_shell_and_path_targets() {
+        assert_eq!(
+            open_target("recycle-bin", "ignored"),
+            ("explorer.exe", Some("shell:RecycleBinFolder"))
+        );
+        assert_eq!(
+            open_target("folder", "shell:Downloads"),
+            ("explorer.exe", Some("shell:Downloads"))
+        );
+        assert_eq!(open_target("drive", "D:\\"), ("D:\\", None));
+    }
+
+    #[test]
+    fn eject_drive_root_trims_only_trailing_backslashes() {
+        assert_eq!(drive_root_for_shell("E:\\\\"), "E:");
+        assert_eq!(drive_root_for_shell("E:/"), "E:/");
     }
 }
