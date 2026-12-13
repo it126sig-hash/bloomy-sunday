@@ -37,7 +37,7 @@
 | **C3a** | Adapter EventSink ke event loop Slint | `bloom-rust` + `bloom-qa` | `DONE` | `78296ae` | Meneruskan nama dan payload raw ke callback di event loop; C5 menambahkan router handler host. |
 | **C3b** | Adapter WindowController ke native HWND | `bloom-rust` + `bloom-qa` | `DONE` | `3320249` | Registry HWND thread-safe dan operasi geometry, visibility, click-through, DPI; kontrol native dijalankan pada thread pemanggil. |
 | **C4** | Lock settings lintas proses dan penyatuan path | `bloom-rust` + `bloom-qa` | `DONE` | `b053ab4` | Tauri dan Slint memakai `%APPDATA%/bloom/settings.json`; jalur lama dimigrasikan sekali dengan legacy source tetap utuh dan update berkoordinasi melalui sibling file lock. |
-| **C5** | Dispatcher EventSink host Slint | `bloom-rust` + `bloom-qa` | `DONE` | `PENDING` | Router mendaftarkan handler berdasarkan nama event; payload raw diteruskan di event loop Slint, dengan fallback log untuk event yang belum didaftarkan. Tes headless membuktikan thread delivery dan tes error memeriksa propagasi enqueue. |
+| **C5** | Dispatcher EventSink host Slint | `bloom-rust` + `bloom-qa` | `DONE` | `ff1cff7` | Router mendaftarkan handler berdasarkan nama event; payload raw diteruskan di event loop Slint, dengan fallback log untuk event yang belum didaftarkan. Tes headless membuktikan thread delivery dan tes error memeriksa propagasi enqueue. |
 | **D** | Port domain backend core/Win32 | `bloom-rust` + `bloom-qa` | `IN_PROGRESS` | `-` | D1–D5 memindahkan DTO media/audio/Wi-Fi/rect dan logger; state, updater, serta domain services lainnya masih menunggu subfase berikutnya. |
 | **D1** | Pindahkan DTO MediaSessionItem ke ethra-core | `bloom-rust` + `bloom-qa` | `DONE` | `b867ace` | Satu DTO kanonis di core dengan re-export ke event dan Tauri; shape JSON dipertahankan. |
 | **D2** | Pindahkan logger diagnostik ke ethra-core | `bloom-rust` + `bloom-qa` | `DONE` | `4edd5a1` | Wrapper Tauri menjaga API, lokasi log, panic hook, dan versi startup. |
@@ -188,7 +188,7 @@
 - **File:** `Cargo.lock`, `crates/ethra-app/Cargo.toml`, `crates/ethra-app/src/event_sink.rs`, `crates/ethra-app/src/main.rs`.
 - **Implementasi:** Mengganti callback logger PoC dengan router host yang mendaftarkan handler berdasarkan nama event, menolak nama kosong/duplikat, dan memberi perilaku eksplisit untuk event belum terdaftar. Nama serta payload `ShellEvent` tetap raw dan tidak berubah.
 - **Verifikasi:** QA independen PASS; workspace check/Clippy/test (42 tes), Tauri check locked, dan `git diff --check` PASS. Tes backend Slint headless mengirim event dari worker dan memastikan handler berjalan pada thread event loop; tes terpisah menguji propagasi error enqueue.
-- **Status:** `DONE`; checkpoint akan diisi setelah commit.
+- **Status:** `DONE`; checkpoint `ff1cff7`.
 
 ## 4. Ringkasan File Final
 
