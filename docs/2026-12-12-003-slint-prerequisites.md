@@ -40,7 +40,7 @@
 | **C5** | Dispatcher EventSink host Slint | `bloom-rust` + `bloom-qa` | `DONE` | `ff1cff7` | Router mendaftarkan handler berdasarkan nama event; payload raw diteruskan di event loop Slint, dengan fallback log untuk event yang belum didaftarkan. Tes headless membuktikan thread delivery dan tes error memeriksa propagasi enqueue. |
 | **C6a** | Producer Alt+Tab melalui EventSink | `bloom-rust` + `bloom-qa` | `DONE` | `d9d53be` | Keyboard dan edge Alt+Tab mengirim `ShellEvent` melalui satu sink; overlay menerima hanya lima varian Alt+Tab dan mempertahankan handler UI bertipe tanpa dispatch ganda. |
 | **C6b** | Producer mouse/edge dan shutdown hook | `bloom-rust` + `bloom-qa` | `DONE` | `8ef18ab` | Mouse hook memakai EventSink yang sama; thread membuat message queue sebelum siap, menerima `WM_QUIT`, melepas HHOOK pada thread pemilik, lalu di-join setelah `ui.run()` berhasil atau gagal. Kegagalan stop dilaporkan; OS membersihkan hook jika proses berakhir. |
-| **C7** | Lifecycle host WindowController | `bloom-rust` + `bloom-qa` | `DONE` | `PENDING` | Host mendaftarkan kedua HWND sesudah valid, lalu RAII guard membatalkan registrasi terbalik pada setup failure, error loop, dan exit normal. Tes dua HWND menguji operasi native secara independen. |
+| **C7** | Lifecycle host WindowController | `bloom-rust` + `bloom-qa` | `DONE` | `0392936` | Host mendaftarkan kedua HWND sesudah valid, lalu RAII guard membatalkan registrasi terbalik pada setup failure, error loop, dan exit normal. Tes dua HWND menguji operasi native secara independen. |
 | **D** | Port domain backend core/Win32 | `bloom-rust` + `bloom-qa` | `IN_PROGRESS` | `-` | D1–D5 memindahkan DTO media/audio/Wi-Fi/rect dan logger; state, updater, serta domain services lainnya masih menunggu subfase berikutnya. |
 | **D1** | Pindahkan DTO MediaSessionItem ke ethra-core | `bloom-rust` + `bloom-qa` | `DONE` | `b867ace` | Satu DTO kanonis di core dengan re-export ke event dan Tauri; shape JSON dipertahankan. |
 | **D2** | Pindahkan logger diagnostik ke ethra-core | `bloom-rust` + `bloom-qa` | `DONE` | `4edd5a1` | Wrapper Tauri menjaga API, lokasi log, panic hook, dan versi startup. |
@@ -211,7 +211,7 @@
 - **Implementasi:** Menambahkan RAII registration guard yang mencatat hanya HWND berhasil, melepas registrasi dalam urutan terbalik, dan mencoba ulang cleanup saat Drop. Cleanup eksplisit dijalankan setelah event loop baik sukses maupun error; error loop tetap menjadi error utama. Tes native memakai dua HWND tersembunyi.
 - **Verifikasi:** QA independen PASS; workspace check/Clippy/test (44 tes) dan `git diff --check` PASS. Tes menguji geometri, visibility, click-through, duplikasi, dan unregister pada dua window secara independen.
 - **Batas diketahui:** Tes tidak menyimulasikan kegagalan register/unregister atau cleanup event loop; belum ada smoke test interaktif host Slint. Operasi HWND tetap dijalankan di thread pemanggil dan terikat konteks DPI thread.
-- **Status:** `DONE`; checkpoint akan diisi setelah commit.
+- **Status:** `DONE`; checkpoint `0392936`.
 
 ## 4. Ringkasan File Final
 
