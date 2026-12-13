@@ -38,7 +38,7 @@
 | **C3b** | Adapter WindowController ke native HWND | `bloom-rust` + `bloom-qa` | `DONE` | `3320249` | Registry HWND thread-safe dan operasi geometry, visibility, click-through, DPI; kontrol native dijalankan pada thread pemanggil. |
 | **C4** | Lock settings lintas proses dan penyatuan path | `bloom-rust` + `bloom-qa` | `DONE` | `b053ab4` | Tauri dan Slint memakai `%APPDATA%/bloom/settings.json`; jalur lama dimigrasikan sekali dengan legacy source tetap utuh dan update berkoordinasi melalui sibling file lock. |
 | **C5** | Dispatcher EventSink host Slint | `bloom-rust` + `bloom-qa` | `DONE` | `ff1cff7` | Router mendaftarkan handler berdasarkan nama event; payload raw diteruskan di event loop Slint, dengan fallback log untuk event yang belum didaftarkan. Tes headless membuktikan thread delivery dan tes error memeriksa propagasi enqueue. |
-| **C6a** | Producer Alt+Tab melalui EventSink | `bloom-rust` + `bloom-qa` | `DONE` | `PENDING` | Keyboard dan edge Alt+Tab mengirim `ShellEvent` melalui satu sink; overlay menerima hanya lima varian Alt+Tab dan mempertahankan handler UI bertipe tanpa dispatch ganda. |
+| **C6a** | Producer Alt+Tab melalui EventSink | `bloom-rust` + `bloom-qa` | `DONE` | `d9d53be` | Keyboard dan edge Alt+Tab mengirim `ShellEvent` melalui satu sink; overlay menerima hanya lima varian Alt+Tab dan mempertahankan handler UI bertipe tanpa dispatch ganda. |
 | **D** | Port domain backend core/Win32 | `bloom-rust` + `bloom-qa` | `IN_PROGRESS` | `-` | D1–D5 memindahkan DTO media/audio/Wi-Fi/rect dan logger; state, updater, serta domain services lainnya masih menunggu subfase berikutnya. |
 | **D1** | Pindahkan DTO MediaSessionItem ke ethra-core | `bloom-rust` + `bloom-qa` | `DONE` | `b867ace` | Satu DTO kanonis di core dengan re-export ke event dan Tauri; shape JSON dipertahankan. |
 | **D2** | Pindahkan logger diagnostik ke ethra-core | `bloom-rust` + `bloom-qa` | `DONE` | `4edd5a1` | Wrapper Tauri menjaga API, lokasi log, panic hook, dan versi startup. |
@@ -195,7 +195,7 @@
 - **File:** `crates/ethra-core/src/events.rs`, `crates/ethra-win32/src/alttab.rs`, `crates/ethra-overlay/src/bridge/alttab.rs`.
 - **Implementasi:** Menambahkan konversi dua arah untuk lima varian `AltTabEvent`/`ShellEvent`; keyboard hook memakai `EventSink`, sementara bridge Overlay memvalidasi varian, mempertahankan dispatcher UI yang ada, dan mengarahkan callback mouse ke sink yang sama. Error enqueue/konversi dicatat tanpa panic.
 - **Verifikasi:** QA independen PASS; workspace check/Clippy/test (43 tes) dan `git diff --check` PASS. Semua nama dan payload raw Alt+Tab diperiksa; tidak ada jalur dispatch ganda atau dependency `AppHandle` pada producer.
-- **Status:** `DONE`; checkpoint akan diisi setelah commit.
+- **Status:** `DONE`; checkpoint `d9d53be`.
 
 ## 4. Ringkasan File Final
 
