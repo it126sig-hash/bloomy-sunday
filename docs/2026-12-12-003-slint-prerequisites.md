@@ -28,7 +28,9 @@
 | **C** | EventBus, WindowController, settings compatibility | `bloom-rust` | `IN_PROGRESS` | `-` | C1 settings raw-map store selesai; EventBus dan WindowController masih menunggu. |
 | **C1** | Settings store raw-map kompatibel | `bloom-rust` + `bloom-qa` | `DONE` | `24474d9` | Key `bloom-*` tak dikenal dipertahankan; nilai string; malformed JSON ditolak. Mutex saat ini melindungi writer dalam proses yang sama. |
 | **C2a** | ShellEvent inti, EventSink dan kontrak WindowController | `bloom-rust` + `bloom-qa` | `DONE` | `532db39` | 10 event inti dan DTO payload bertipe cocok dengan kontrak Tauri; tidak ada emitter yang dipindah. |
-| **C2b** | Lengkapi katalog event 31+ dan payload domain | `bloom-rust` | `TODO` | `-` | Termasuk Alt+Tab, Shelf, updater, notifications, pairing, system accent dan interaksi dock/notch. |
+| **C2b** | Lengkapi katalog event 31+ dan payload domain | `bloom-rust` | `IN_PROGRESS` | `-` | C2b1 menambahkan 13 event interaksi; event payload domain kompleks masih menunggu. |
+| **C2b1** | Event interaksi dan hover sederhana | `bloom-rust` + `bloom-qa` | `DONE` | `pending` | 13 event ditambahkan; `payload()` mengeluarkan bentuk JSON mentah kompatibel, tanpa envelope enum. |
+| **C2b2** | Event payload domain kompleks | `bloom-rust` | `TODO` | `-` | Alt+Tab, Shelf, Bluetooth discovery/pairing, notifications dan updater. |
 | **C3** | Adapter WindowController dan EventSink ke host Slint | `bloom-rust` | `TODO` | `-` | Implementasi runtime setelah kontrak core lengkap. |
 | **D** | Port domain backend core/Win32 | `bloom-rust` | `TODO` | `-` | Dipecah per domain, tiap subfase maksimal 4 file. |
 | **E** | Design system Slint untuk Settings | `bloom-frontend` | `TODO` | `-` | Theme dan komponen dasar. |
@@ -92,8 +94,14 @@
 - **File:** `crates/ethra-core/src/{events.rs,types.rs,window.rs,lib.rs}`.
 - **Implementasi:** Menambahkan `ShellEvent` dan DTO typed untuk 10 event inti, nama event stabil, `EventSink: Send + Sync`, `WindowId`, `WindowControlError`, dan `WindowController` untuk geometry, show/hide, click-through, HWND opsional, serta skala monitor. DTO media, volume, brightness dan settings disamakan dengan payload Tauri; caller Tauri belum dialihkan.
 - **Verifikasi:** QA independen PASS; `cargo check --workspace --locked`, `cargo clippy --workspace --all-targets --locked`, `cargo test --workspace --locked` (14 lulus), `git diff --check` PASS.
-- **Batas diketahui:** Katalog belum mencakup semua event 31+; belum ada runtime adapter. `ShellEvent` terserialisasi sebagai enum bertag, sehingga adapter perlu memilih `event_name()` dan men-serialize payload variant saja agar bentuk payload tetap kompatibel.
+- **Batas diketahui:** Katalog belum mencakup semua event 31+; belum ada runtime adapter. Adapter harus memakai `event_name()` dan `payload()` agar hanya payload variant yang dikirim, sesuai bentuk event Tauri.
 - **Status:** `DONE`; checkpoint `532db39`.
+
+### 2026-12-13 — Fase C2b1 — Event interaksi sederhana (`bloom-rust` + `bloom-qa`)
+- **File:** `crates/ethra-core/src/events.rs`.
+- **Implementasi:** Menambahkan 13 event Tauri untuk visibility, dock maximized, edge hover/pointer, notch close/trigger, dock outside click, installed apps dan system accent. `event_name()` mempertahankan nama event lama; `payload()` menghasilkan nilai raw (`bool`, `null` unit, `String`) tanpa enum envelope. Settings changed wajib string, external changed nullable.
+- **Verifikasi:** QA independen PASS; `cargo check --workspace --locked`, `cargo clippy --workspace --all-targets --locked`, `cargo test --workspace --locked` (15 core + 1 win32 lulus), `git diff --check` PASS. Audit emitter Tauri mengonfirmasi nama dan payload; belum ada adapter/runtime caller.
+- **Status:** `DONE`; checkpoint menunggu commit.
 
 ## 4. Ringkasan File Final
 
