@@ -1,5 +1,7 @@
 use serde::Serialize;
 
+use crate::alttab::AltTabOpenPayload;
+
 /// Typed snapshot emitted when the active media session changes.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct MediaUpdatePayload {
@@ -52,6 +54,42 @@ pub struct SettingsExternalChangedPayload {
     pub value: Option<String>,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct ShelfPosition {
+    pub x: i32,
+    pub y: i32,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct ShelfDragPaths {
+    pub paths: Vec<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct ShelfDragText {
+    pub text: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(untagged)]
+pub enum ShelfDragContent {
+    Paths(ShelfDragPaths),
+    Text(ShelfDragText),
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct ShelfDragEnterPayload {
+    #[serde(flatten)]
+    pub content: ShelfDragContent,
+    pub position: ShelfPosition,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct ShelfDragDropPayload {
+    #[serde(flatten)]
+    pub content: ShelfDragContent,
+}
+
 /// Core event surface currently ported from the Tauri event bus.
 #[derive(Debug, Clone, PartialEq)]
 pub enum ShellEvent {
@@ -78,6 +116,14 @@ pub enum ShellEvent {
     VolumeEdgeHover(bool),
     InstalledAppsUpdated,
     SystemAccentChanged(String),
+    AltTabOpen(AltTabOpenPayload),
+    AltTabCycle(i32),
+    AltTabConfirm,
+    AltTabClose,
+    AltTabEdgeHover(bool),
+    ShelfDragEnter(ShelfDragEnterPayload),
+    ShelfDragLeave,
+    ShelfDragDrop(ShelfDragDropPayload),
 }
 
 impl ShellEvent {
@@ -107,6 +153,14 @@ impl ShellEvent {
             Self::VolumeEdgeHover(_) => "volume-edge-hover",
             Self::InstalledAppsUpdated => "installed-apps-updated",
             Self::SystemAccentChanged(_) => "system-accent-changed",
+            Self::AltTabOpen(_) => "alt-tab-open",
+            Self::AltTabCycle(_) => "alt-tab-cycle",
+            Self::AltTabConfirm => "alt-tab-confirm",
+            Self::AltTabClose => "alt-tab-close",
+            Self::AltTabEdgeHover(_) => "alttab-edge-hover",
+            Self::ShelfDragEnter(_) => "shelf-drag-enter",
+            Self::ShelfDragLeave => "shelf-drag-leave",
+            Self::ShelfDragDrop(_) => "shelf-drag-drop",
         }
     }
 
@@ -122,7 +176,10 @@ impl ShellEvent {
             | Self::NotchClose
             | Self::NotchTriggerClick
             | Self::DockOutsideClick
-            | Self::InstalledAppsUpdated => Ok(serde_json::Value::Null),
+            | Self::InstalledAppsUpdated
+            | Self::AltTabConfirm
+            | Self::AltTabClose
+            | Self::ShelfDragLeave => Ok(serde_json::Value::Null),
             Self::BrightnessChange(payload) => serde_json::to_value(payload),
             Self::VolumeChange(payload) => serde_json::to_value(payload),
             Self::DockOverlap(payload)
@@ -136,6 +193,11 @@ impl ShellEvent {
             Self::SettingsChanged(payload) => serde_json::to_value(payload),
             Self::SettingsExternalChanged(payload) => serde_json::to_value(payload),
             Self::SystemAccentChanged(payload) => serde_json::to_value(payload),
+            Self::AltTabOpen(payload) => serde_json::to_value(payload),
+            Self::AltTabCycle(payload) => serde_json::to_value(payload),
+            Self::AltTabEdgeHover(payload) => serde_json::to_value(payload),
+            Self::ShelfDragEnter(payload) => serde_json::to_value(payload),
+            Self::ShelfDragDrop(payload) => serde_json::to_value(payload),
         };
 
         payload.expect("ShellEvent payload types are JSON serializable")
@@ -163,6 +225,7 @@ pub trait EventSink: Send + Sync {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::alttab::{AltTabMode, AltTabSource};
 
     #[test]
     fn event_names_match_existing_shell_contract() {
@@ -339,5 +402,103 @@ mod tests {
         ] {
             assert_eq!(event.payload(), serde_json::Value::Null);
         }
+    }
+
+    #[test]
+    fn alt_tab_events_match_existing_tauri_names_and_payloads() {
+        let open = ShellEvent::AltTabOpen(AltTabOpenPayload {
+            direction: -1,
+            mode: AltTabMode::SameApp,
+            active_hwnd: 42,
+            pinned: true,
+            source: AltTabSource::Edge,
+        });
+        assert_eq!(open.event_name(), "alt-tab-open");
+        assert_eq!(
+            open.payload(),
+            serde_json::json!({
+                "direction": -1,
+                "mode": "same_app",
+                "active_hwnd": 42,
+                "pinned": true,
+                "source": "edge"
+            })
+        );
+
+        let cycle = ShellEvent::AltTabCycle(-1);
+        assert_eq!(cycle.event_name(), "alt-tab-cycle");
+        assert_eq!(cycle.payload(), serde_json::json!(-1));
+
+        let edge_hover = ShellEvent::AltTabEdgeHover(true);
+        assert_eq!(edge_hover.event_name(), "alttab-edge-hover");
+        assert_eq!(edge_hover.payload(), serde_json::json!(true));
+
+        for (event, expected_name) in [
+            (ShellEvent::AltTabConfirm, "alt-tab-confirm"),
+            (ShellEvent::AltTabClose, "alt-tab-close"),
+        ] {
+            assert_eq!(event.event_name(), expected_name);
+            assert_eq!(event.payload(), serde_json::Value::Null);
+        }
+    }
+
+    #[test]
+    fn shelf_events_preserve_file_and_text_payload_shapes() {
+        let position = ShelfPosition { x: 12, y: 34 };
+        let file_enter = ShellEvent::ShelfDragEnter(ShelfDragEnterPayload {
+            content: ShelfDragContent::Paths(ShelfDragPaths {
+                paths: vec!["C:\\file.txt".into()],
+            }),
+            position: position.clone(),
+        });
+        assert_eq!(file_enter.event_name(), "shelf-drag-enter");
+        assert_eq!(
+            file_enter.payload(),
+            serde_json::json!({
+                "paths": ["C:\\file.txt"],
+                "position": { "x": 12, "y": 34 }
+            })
+        );
+
+        let text_enter = ShellEvent::ShelfDragEnter(ShelfDragEnterPayload {
+            content: ShelfDragContent::Text(ShelfDragText {
+                text: "selected text".into(),
+            }),
+            position,
+        });
+        assert_eq!(text_enter.event_name(), "shelf-drag-enter");
+        assert_eq!(
+            text_enter.payload(),
+            serde_json::json!({
+                "text": "selected text",
+                "position": { "x": 12, "y": 34 }
+            })
+        );
+
+        let file_drop = ShellEvent::ShelfDragDrop(ShelfDragDropPayload {
+            content: ShelfDragContent::Paths(ShelfDragPaths {
+                paths: vec!["C:\\file.txt".into()],
+            }),
+        });
+        assert_eq!(file_drop.event_name(), "shelf-drag-drop");
+        assert_eq!(
+            file_drop.payload(),
+            serde_json::json!({ "paths": ["C:\\file.txt"] })
+        );
+
+        let text_drop = ShellEvent::ShelfDragDrop(ShelfDragDropPayload {
+            content: ShelfDragContent::Text(ShelfDragText {
+                text: "selected text".into(),
+            }),
+        });
+        assert_eq!(text_drop.event_name(), "shelf-drag-drop");
+        assert_eq!(
+            text_drop.payload(),
+            serde_json::json!({ "text": "selected text" })
+        );
+
+        let leave = ShellEvent::ShelfDragLeave;
+        assert_eq!(leave.event_name(), "shelf-drag-leave");
+        assert_eq!(leave.payload(), serde_json::Value::Null);
     }
 }
