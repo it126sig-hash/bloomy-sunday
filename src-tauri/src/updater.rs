@@ -3,55 +3,26 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Emitter, Manager};
 use tauri_plugin_updater::UpdaterExt;
 
-/// Minimum time between background update checks. Manual checks bypass this.
-const CHECK_INTERVAL_SECS: i64 = 24 * 60 * 60;
+pub use ethra_core::updater::UpdateCheckResult;
+use ethra_core::updater::{
+    install_attempted_recently, result_from_state, state_is_current, PersistedUpdateState,
+    CHECK_INTERVAL_SECS,
+};
+
 /// Network timeout for a single manifest request. Generous on purpose: a
 /// stalled TCP connect to github.com can burn ~21s in SYN retries before
 /// succeeding, and the previous 10s cap made every check time out on such
 /// routes (no update found / no badge).
 const CHECK_TIMEOUT_SECS: u64 = 60;
-/// A release must be at least this old before auto-update installs it, so a
-/// broken release cannot reach everyone within minutes of being published.
-const MIN_AUTO_INSTALL_AGE_SECS: i64 = 24 * 60 * 60;
-/// Minimum time before an auto-install retries a version whose installer was
-/// already launched. Without it, a failed install would re-download and exit
-/// on every startup, because the process exits from inside the install path.
-const AUTO_INSTALL_RETRY_SECS: i64 = 24 * 60 * 60;
 const STATE_FILE: &str = "update-state.json";
 
 /// Serializes manifest requests so concurrent callers share a single network hit.
 static CHECK_LOCK: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 static UPDATE_BUSY: AtomicBool = AtomicBool::new(false);
 static LAST_CHECK: Mutex<Option<UpdateCheckResult>> = Mutex::new(None);
-
-#[derive(Clone, Default, Serialize)]
-pub struct UpdateCheckResult {
-    pub available: bool,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub version: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub date: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub body: Option<String>,
-}
-
-#[derive(Default, Serialize, Deserialize)]
-struct PersistedUpdateState {
-    last_check: i64,
-    app_version: String,
-    version: String,
-    date: String,
-    /// Version whose installer was last launched, auto or manual.
-    #[serde(default)]
-    attempted_version: String,
-    /// Unix seconds of the last install attempt.
-    #[serde(default)]
-    attempted_at: i64,
-}
 
 fn now_secs() -> i64 {
     SystemTime::now()
@@ -85,25 +56,6 @@ fn write_state(app: &AppHandle, state: &PersistedUpdateState) {
     }
 }
 
-fn result_from_state(state: &PersistedUpdateState) -> UpdateCheckResult {
-    if state.version.is_empty() {
-        return UpdateCheckResult::default();
-    }
-    UpdateCheckResult {
-        available: true,
-        version: Some(state.version.clone()),
-        date: (!state.date.is_empty()).then(|| state.date.clone()),
-        body: None,
-    }
-}
-
-/// Persisted state only describes the version that wrote it: after an update it
-/// still names the old version and the update it found, which must never be
-/// shown against the newly installed one.
-fn state_is_current(state: &PersistedUpdateState, current_version: &str) -> bool {
-    state.app_version == current_version
-}
-
 /// Returns a cached result only when the last check is recent and was made
 /// against the version currently running (so updating invalidates the cache).
 fn cached_result(app: &AppHandle) -> Option<UpdateCheckResult> {
@@ -118,19 +70,7 @@ fn cached_result(app: &AppHandle) -> Option<UpdateCheckResult> {
 }
 
 pub fn release_is_old_enough(result: &UpdateCheckResult) -> bool {
-    match result.date.as_deref().and_then(parse_rfc3339_utc) {
-        Some(published) => now_secs() - published >= MIN_AUTO_INSTALL_AGE_SECS,
-        None => false,
-    }
-}
-
-/// True when an installer was already launched for this exact version recently.
-/// On Windows the process exits from inside the install path, so without this
-/// a failed install would relaunch the installer on every startup.
-fn install_attempted_recently(state: &PersistedUpdateState, version: &str, now: i64) -> bool {
-    state.attempted_version == version
-        && state.attempted_at > 0
-        && now - state.attempted_at < AUTO_INSTALL_RETRY_SECS
+    ethra_core::updater::release_is_old_enough(result, now_secs())
 }
 
 /// Checks for an update at most once per `CHECK_INTERVAL_SECS` unless `force`
@@ -375,119 +315,4 @@ pub fn get_update_state(app: AppHandle) -> UpdateCheckResult {
         return UpdateCheckResult::default();
     }
     result_from_state(&state)
-}
-
-fn parse_rfc3339_utc(value: &str) -> Option<i64> {
-    if value.len() < 20 || !value.ends_with('Z') {
-        return None;
-    }
-    let bytes = value.as_bytes();
-    if bytes[4] != b'-' || bytes[7] != b'-' || bytes[10] != b'T' {
-        return None;
-    }
-    let year: i64 = value.get(0..4)?.parse().ok()?;
-    let month: i64 = value.get(5..7)?.parse().ok()?;
-    let day: i64 = value.get(8..10)?.parse().ok()?;
-    let hour: i64 = value.get(11..13)?.parse().ok()?;
-    let minute: i64 = value.get(14..16)?.parse().ok()?;
-    let second: i64 = value.get(17..19)?.parse().ok()?;
-    if !(1..=12).contains(&month)
-        || !(1..=31).contains(&day)
-        || hour > 23
-        || minute > 59
-        || second > 60
-    {
-        return None;
-    }
-    let days = days_from_civil(year, month, day);
-    Some(days * 86_400 + hour * 3_600 + minute * 60 + second)
-}
-
-/// Howard Hinnant's days-from-civil algorithm.
-fn days_from_civil(year: i64, month: i64, day: i64) -> i64 {
-    let year = if month <= 2 { year - 1 } else { year };
-    let era = if year >= 0 { year } else { year - 399 } / 400;
-    let year_of_era = year - era * 400;
-    let shifted_month = if month > 2 { month - 3 } else { month + 9 };
-    let day_of_year = (153 * shifted_month + 2) / 5 + day - 1;
-    let day_of_era = year_of_era * 365 + year_of_era / 4 - year_of_era / 100 + day_of_year;
-    era * 146_097 + day_of_era - 719_468
-}
-
-#[cfg(test)]
-mod tests {
-    use super::{
-        days_from_civil, install_attempted_recently, parse_rfc3339_utc, state_is_current,
-        PersistedUpdateState,
-    };
-
-    #[test]
-    fn parses_tauri_action_pub_date() {
-        assert_eq!(parse_rfc3339_utc("1970-01-01T00:00:00Z"), Some(0));
-        assert_eq!(
-            parse_rfc3339_utc("2026-09-13T18:14:46Z"),
-            Some(1_789_323_286)
-        );
-        assert_eq!(
-            parse_rfc3339_utc("2026-09-13T18:14:46.123Z"),
-            Some(1_789_323_286)
-        );
-    }
-
-    #[test]
-    fn rejects_non_utc_and_malformed_dates() {
-        assert_eq!(parse_rfc3339_utc("2026-09-13T18:14:46+02:00"), None);
-        assert_eq!(parse_rfc3339_utc("not-a-date"), None);
-        assert_eq!(parse_rfc3339_utc("2026-13-40T99:99:99Z"), None);
-    }
-
-    #[test]
-    fn computes_civil_days() {
-        assert_eq!(days_from_civil(1970, 1, 1), 0);
-        assert_eq!(days_from_civil(2026, 9, 13), 20_709);
-    }
-
-    #[test]
-    fn parses_legacy_update_state_without_attempt_fields() {
-        let state: PersistedUpdateState = serde_json::from_str(
-            r#"{"last_check":1,"app_version":"3.8.7","version":"3.8.8","date":"2026-09-13T18:14:46Z"}"#,
-        )
-        .expect("legacy state parses");
-        assert_eq!(state.attempted_version, "");
-        assert_eq!(state.attempted_at, 0);
-    }
-
-    #[test]
-    fn skips_recent_install_attempts_only() {
-        let state = PersistedUpdateState {
-            attempted_version: "3.8.8".into(),
-            attempted_at: 1_000,
-            ..Default::default()
-        };
-
-        assert!(install_attempted_recently(&state, "3.8.8", 1_000 + 3_600));
-        assert!(!install_attempted_recently(
-            &state,
-            "3.8.8",
-            1_000 + 24 * 60 * 60
-        ));
-        assert!(!install_attempted_recently(&state, "3.8.9", 1_000 + 3_600));
-
-        let empty = PersistedUpdateState::default();
-        assert!(!install_attempted_recently(&empty, "3.8.8", 1_000));
-    }
-
-    #[test]
-    fn persisted_state_only_applies_to_the_version_that_wrote_it() {
-        // State written by 3.8.7 saying "3.9.1 is available" must not surface
-        // once 3.9.1 is installed, or the badge sticks for a whole session.
-        let state = PersistedUpdateState {
-            app_version: "3.8.7".into(),
-            version: "3.9.1".into(),
-            ..Default::default()
-        };
-
-        assert!(state_is_current(&state, "3.8.7"));
-        assert!(!state_is_current(&state, "3.9.1"));
-    }
 }
