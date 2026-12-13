@@ -50,6 +50,39 @@ pub fn hicon_to_rgba(hicon: HICON) -> Option<RgbaImageData> {
     }
 }
 
+/// Convert a caller-owned `HBITMAP` to RGBA pixels using the same GDI path as
+/// icon extraction. The caller retains responsibility for deleting the bitmap.
+pub fn hbitmap_to_rgba(bitmap: HBITMAP) -> Option<RgbaImageData> {
+    if bitmap.0.is_null() {
+        return None;
+    }
+    let mut image = unsafe { extract_color_bitmap(bitmap, HBITMAP::default()) }?;
+    normalize_wic_alpha(&mut image);
+    Some(image)
+}
+
+fn normalize_wic_alpha(image: &mut RgbaImageData) {
+    let pixels = image.rgba.as_chunks::<4>().0;
+    if pixels.iter().all(|pixel| pixel[3] == 0) {
+        for pixel in image.rgba.as_chunks_mut::<4>().0 {
+            pixel[3] = 255;
+        }
+        return;
+    }
+
+    for pixel in image.rgba.as_chunks_mut::<4>().0 {
+        let alpha = u32::from(pixel[3]);
+        if alpha == 0 {
+            pixel[..3].fill(0);
+        } else if alpha < 255 {
+            for channel in &mut pixel[..3] {
+                let straight = (u32::from(*channel) * 255 + alpha / 2) / alpha;
+                *channel = straight.min(255) as u8;
+            }
+        }
+    }
+}
+
 unsafe fn extract_color_bitmap(color_bmp: HBITMAP, mask_bmp: HBITMAP) -> Option<RgbaImageData> {
     let mut bmp = BITMAP::default();
     if GetObjectW(
@@ -212,4 +245,34 @@ unsafe fn extract_icon_for_window(hwnd: HWND, path: &str) -> Option<RgbaImageDat
     }
 
     None
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn zero_alpha_fallback_makes_missing_alpha_opaque() {
+        let mut image = RgbaImageData {
+            width: 2,
+            height: 1,
+            rgba: vec![10, 20, 30, 0, 40, 50, 60, 0],
+        };
+        normalize_wic_alpha(&mut image);
+        assert_eq!(image.rgba, vec![10, 20, 30, 255, 40, 50, 60, 255]);
+    }
+
+    #[test]
+    fn partially_transparent_pixels_are_unpremultiplied() {
+        let mut image = RgbaImageData {
+            width: 3,
+            height: 1,
+            rgba: vec![64, 32, 0, 128, 10, 20, 30, 0, 255, 127, 1, 255],
+        };
+        normalize_wic_alpha(&mut image);
+        assert_eq!(
+            image.rgba,
+            vec![128, 64, 0, 128, 0, 0, 0, 0, 255, 127, 1, 255]
+        );
+    }
 }
