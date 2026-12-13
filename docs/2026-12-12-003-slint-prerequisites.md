@@ -36,8 +36,9 @@
 | **C3** | Adapter WindowController dan EventSink ke host Slint | `bloom-rust` + `bloom-qa` | `DONE` | `3320249` | C3a dan C3b menyediakan adapter event loop dan native HWND untuk dua window PoC. Producer/feature callbacks belum dihubungkan; koordinasi lifetime HWND tetap tanggung jawab pemanggil. |
 | **C3a** | Adapter EventSink ke event loop Slint | `bloom-rust` + `bloom-qa` | `DONE` | `78296ae` | Meneruskan nama dan payload raw ke callback di event loop; PoC callback saat ini hanya logger. |
 | **C3b** | Adapter WindowController ke native HWND | `bloom-rust` + `bloom-qa` | `DONE` | `3320249` | Registry HWND thread-safe dan operasi geometry, visibility, click-through, DPI; kontrol native dijalankan pada thread pemanggil. |
-| **D** | Port domain backend core/Win32 | `bloom-rust` + `bloom-qa` | `IN_PROGRESS` | `-` | D1 memindahkan DTO `MediaSessionItem`; domain services lainnya menunggu subfase berikutnya. |
+| **D** | Port domain backend core/Win32 | `bloom-rust` + `bloom-qa` | `IN_PROGRESS` | `-` | D1 memindahkan DTO `MediaSessionItem`; D2 memindahkan logger diagnostik. Domain lain menunggu subfase berikutnya. |
 | **D1** | Pindahkan DTO MediaSessionItem ke ethra-core | `bloom-rust` + `bloom-qa` | `DONE` | `b867ace` | Satu DTO kanonis di core dengan re-export ke event dan Tauri; shape JSON dipertahankan. |
+| **D2** | Pindahkan logger diagnostik ke ethra-core | `bloom-rust` + `bloom-qa` | `DONE` | `4edd5a1` | Wrapper Tauri menjaga API, lokasi log, panic hook, dan versi startup. |
 | **E** | Design system Slint untuk Settings | `bloom-frontend` | `TODO` | `-` | Theme dan komponen dasar. |
 | **F** | Migrasi Settings window dan bridge | `bloom-rust` + `bloom-frontend` | `TODO` | `-` | Keenam tab dan operasi file/settings. |
 | **G** | Lengkapi Overlay dan integrasi native | `bloom-rust` + `bloom-frontend` | `TODO` | `-` | OSD, mixer, Alt+Tab, click-through, lifecycle. |
@@ -147,6 +148,12 @@
 - **Implementasi:** Memindahkan `MediaSessionItem` ke definisi kanonis `ethra_core::types`, mempertahankan path `ethra_core::events::MediaSessionItem` dan `src_tauri::types::MediaSessionItem` lewat re-export, serta menambahkan dependency lokal `ethra-core` ke host Tauri. DTO lain tidak disentuh.
 - **Verifikasi:** QA independen PASS; workspace check/Clippy/test (27 tes), `src-tauri cargo check --locked`, serialization shape test, dan `git diff --check` PASS.
 - **Status:** `DONE`; checkpoint `b867ace`.
+
+### 2026-12-13 — Fase D2 — Logger diagnostik ke ethra-core (`bloom-rust` + `bloom-qa`)
+- **File:** `crates/ethra-core/src/{diagnostics.rs,lib.rs}`, `src-tauri/src/diagnostics.rs`.
+- **Implementasi:** Logger core menerima path dari host; wrapper Tauri tetap menentukan `%LOCALAPPDATA%/com.sehaz.bloom/diagnostics.log`, menjaga `initialize()`/`record()`, chaining panic hook, dan versi startup dari package Tauri. Format record, sanitasi/truncation, bounded lock, dan rotasi 1 MiB dipertahankan.
+- **Verifikasi:** QA independen PASS; workspace check/Clippy, test (30 lulus: 26 `ethra-core` + 4 `ethra-win32`), `src-tauri cargo check --locked`, dan `git diff --check` PASS.
+- **Status:** `DONE`; checkpoint `4edd5a1`.
 
 ## 4. Ringkasan File Final
 

@@ -1,0 +1,24 @@
+# Modul Slint Migration
+
+## Tujuan
+
+Migrasikan Bloom dari Tauri + React ke host Slint secara bertahap, sambil menjaga aplikasi aktif dan kompatibilitas data pengguna sampai cutover penuh.
+
+## Batas Arsitektur
+
+- `ethra-core`: DTO, event typed, settings store, dan logika platform-agnostik.
+- `ethra-win32`: operasi Windows dan adapter `WindowController` berbasis HWND.
+- `ethra-overlay`: sidecar Overlay Slint selama transisi.
+- `ethra-app`: PoC host Slint; belum menjadi host produksi pengganti Tauri.
+- `src-tauri`: tetap menjadi aplikasi aktif; wrapper kompatibilitas dipertahankan selama port domain.
+
+## Invarian
+
+- Key settings dan folder pengguna tetap memakai prefix/path `bloom-*` dan `%APPDATA%/bloom`.
+- Payload event memakai nama dan bentuk raw yang kompatibel dengan listener lama.
+- Pemanggil `WindowController` harus menyelaraskan lifetime HWND; validasi dan pemakaian native handle tidak atomik.
+- Semua jalur lifecycle produksi harus mempertahankan pemulihan taskbar dan pembersihan AppBar.
+
+## Change Log
+
+- 2026-12-13: C2b memetakan 40 `ShellEvent`; C3 menambahkan adapter EventSink dan WindowController untuk PoC; D1 memindahkan `MediaSessionItem` ke core; D2 memindahkan logger diagnostik dengan wrapper Tauri kompatibel. Detail verifikasi ada di [work doc #003](../../2026-12-12-003-slint-prerequisites.md).
