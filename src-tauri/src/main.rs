@@ -449,7 +449,7 @@ fn main() {
             setup_settings_watcher(app.handle().clone());
             diagnostics::record("services_ready", "hooks and settings watcher initialized");
             wifi::setup_wifi_notifications(app.handle().clone());
-            bluetooth::setup_bluetooth_notifications(app.handle().clone());
+            bluetooth::initialize_bluetooth_service(app.handle().clone());
 
             // Listen for second-instance signal to open settings
             if let Some(&h_event) = SINGLE_INSTANCE_EVENT_HANDLE.get() {
@@ -504,7 +504,8 @@ fn main() {
             {
                 use tauri::menu::{Menu, MenuItem};
                 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
-                let quit_item = MenuItem::with_id(app, "quit", "Quit Bloomy Sunday", true, None::<&str>)?;
+                let quit_item =
+                    MenuItem::with_id(app, "quit", "Quit Bloomy Sunday", true, None::<&str>)?;
                 let restart_item =
                     MenuItem::with_id(app, "restart", "Restart Bloomy Sunday", true, None::<&str>)?;
                 let settings_item =
