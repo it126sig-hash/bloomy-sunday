@@ -28,10 +28,10 @@
 | **C** | EventBus, WindowController, settings compatibility | `bloom-rust` | `IN_PROGRESS` | `-` | C1 settings raw-map store selesai; EventBus dan WindowController masih menunggu. |
 | **C1** | Settings store raw-map kompatibel | `bloom-rust` + `bloom-qa` | `DONE` | `24474d9` | Key `bloom-*` tak dikenal dipertahankan; nilai string; malformed JSON ditolak. Mutex saat ini melindungi writer dalam proses yang sama. |
 | **C2a** | ShellEvent inti, EventSink dan kontrak WindowController | `bloom-rust` + `bloom-qa` | `DONE` | `532db39` | 10 event inti dan DTO payload bertipe cocok dengan kontrak Tauri; tidak ada emitter yang dipindah. |
-| **C2b** | Lengkapi katalog event dan payload domain | `bloom-rust` | `IN_PROGRESS` | `-` | C2b1 + C2b2a memetakan 31 event; domain Bluetooth, notifications, updater dan event lain masih menunggu. |
+| **C2b** | Lengkapi katalog event dan payload domain | `bloom-rust` | `IN_PROGRESS` | `-` | C2b1 + C2b2a + C2b2b memetakan 37 event; `splash-done`, `weather-refresh`, dan `dock-win-number` masih belum menjadi `ShellEvent`. |
 | **C2b1** | Event interaksi dan hover sederhana | `bloom-rust` + `bloom-qa` | `DONE` | `586aa2a` | 13 event ditambahkan; `payload()` mengeluarkan bentuk JSON mentah kompatibel, tanpa envelope enum. |
 | **C2b2a** | Event Alt+Tab dan Shelf | `bloom-rust` + `bloom-qa` | `DONE` | `678d0c9` | Alt+Tab dan Shelf raw payload cocok dengan listener/emitter lama; belum ada runtime bridge. |
-| **C2b2b** | Event Bluetooth, notifications dan updater | `bloom-rust` | `TODO` | `-` | Termasuk discovery/pairing, added/removed notifications dan status update. |
+| **C2b2b** | Event Bluetooth, notifications dan updater | `bloom-rust` + `bloom-qa` | `DONE` | `57facf2` | Enam event kompleks memakai DTO typed; payload diverifikasi terhadap emitter Tauri dan listener TypeScript. Runtime bridge belum ada. |
 | **C3** | Adapter WindowController dan EventSink ke host Slint | `bloom-rust` | `TODO` | `-` | Implementasi runtime setelah kontrak core lengkap. |
 | **D** | Port domain backend core/Win32 | `bloom-rust` | `TODO` | `-` | Dipecah per domain, tiap subfase maksimal 4 file. |
 | **E** | Design system Slint untuk Settings | `bloom-frontend` | `TODO` | `-` | Theme dan komponen dasar. |
@@ -109,6 +109,13 @@
 - **Implementasi:** Menambahkan 5 event Alt+Tab (`open/cycle/confirm/close/edge-hover`) dan 3 event Shelf (`drag-enter/leave/drop`). Payload Alt+Tab memakai mode/source snake_case; payload Shelf typed untagged files/text mempertahankan posisi `{x,y}` hanya saat enter. `ShellEvent::payload()` menghasilkan JSON inner payload yang cocok dengan Tauri.
 - **Verifikasi:** QA independen PASS; `cargo check --workspace --locked`, `cargo clippy --workspace --all-targets --locked`, `cargo test --workspace --locked` (17 core + 1 win32 lulus), dan `git diff --check` PASS. Runtime event bridge belum tersambung.
 - **Status:** `DONE`; checkpoint `678d0c9`.
+
+### 2026-12-13 — Fase C2b2b — Event Bluetooth, notifikasi dan updater (`bloom-rust` + `bloom-qa`)
+- **File:** `crates/ethra-core/src/events.rs`.
+- **Implementasi:** Menambahkan payload typed untuk `bluetooth-nearby` (array device), `bluetooth-pairing-request` (kind lowercase dan PIN nullable), `windows-notification-added` (DTO delapan field), `windows-notification-removed` (ID numerik), `update-available` (field opsional dihilangkan saat kosong), dan `auto-update-status` (checking/downloading/installing/done dengan progress opsional).
+- **Verifikasi:** QA independen cocokkan event name dan bentuk JSON terhadap emitter Tauri serta listener/type TypeScript; tidak ditemukan mismatch. `cargo check --workspace --locked`, `cargo clippy --workspace --all-targets --locked`, `cargo test --workspace --locked` (20 `ethra-core` + 1 `ethra-win32`, 21 lulus), dan `git diff --check` PASS.
+- **Batas diketahui:** Belum ada konstruksi produksi `ShellEvent` atau adapter yang meneruskan event ke Slint; validasi ini mencakup kontrak dan serialisasi saja. Tiga event lain (`splash-done`, `weather-refresh`, `dock-win-number`) masih belum dipetakan.
+- **Status:** `DONE`; checkpoint `57facf2`.
 
 ## 4. Ringkasan File Final
 

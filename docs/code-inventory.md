@@ -182,6 +182,8 @@ Seluruh event string di bawah akan dipetakan ke `enum ShellEvent` di `crates/eth
 | **Notifications** | `windows-notification-added`, `windows-notification-removed` | `notifications.rs` | `App.tsx` |
 | **Updater** | `update-available`, `auto-update-status` | `updater.rs` | `App.tsx`, `Settings.tsx` |
 
+Katalog `ShellEvent` di `crates/ethra-core/src/events.rs` sekarang memodelkan 37 event dengan payload raw yang kompatibel. Tiga event pada tabel di atas masih belum dipetakan sebagai variant: `splash-done`, `weather-refresh`, dan `dock-win-number`. Adapter produksi `EventSink` → Slint juga belum diimplementasikan; payload typed ini baru kontrak core.
+
 ---
 
 ## 6. Dependensi, Konfigurasi, Assets & CI/CD
