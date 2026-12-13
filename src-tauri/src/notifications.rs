@@ -1,4 +1,4 @@
-use serde::Serialize;
+pub use ethra_core::events::WindowsNotificationPayload as WindowsNotification;
 use std::sync::{Mutex, OnceLock};
 use tauri::{AppHandle, Emitter};
 use windows::Foundation::TypedEventHandler;
@@ -13,18 +13,6 @@ use windows::UI::Notifications::{
 };
 
 const WINDOWS_EPOCH_OFFSET_MS: i64 = 11_644_473_600_000;
-
-#[derive(Clone, Debug, Serialize)]
-pub struct WindowsNotification {
-    id: String,
-    windows_id: u32,
-    app_id: String,
-    app_name: String,
-    title: String,
-    body: String,
-    timestamp: i64,
-    active: bool,
-}
 
 static LISTENER: OnceLock<Mutex<Option<(UserNotificationListener, i64)>>> = OnceLock::new();
 
@@ -277,4 +265,40 @@ pub fn open_windows_notification_app(app_id: String) -> Result<(), String> {
         ));
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::WindowsNotification;
+    use ethra_core::events::ShellEvent;
+
+    #[test]
+    fn legacy_notification_alias_preserves_serialized_and_event_payload_shapes() {
+        let notification = WindowsNotification {
+            id: "app.example:7:1234".into(),
+            windows_id: 7,
+            app_id: "app.example".into(),
+            app_name: "Example App".into(),
+            title: "Hello".into(),
+            body: "Notification body".into(),
+            timestamp: 1_234,
+            active: true,
+        };
+        let expected = serde_json::json!({
+            "id": "app.example:7:1234",
+            "windows_id": 7,
+            "app_id": "app.example",
+            "app_name": "Example App",
+            "title": "Hello",
+            "body": "Notification body",
+            "timestamp": 1234,
+            "active": true
+        });
+
+        assert_eq!(serde_json::to_value(&notification).unwrap(), expected);
+
+        let event = ShellEvent::WindowsNotificationAdded(notification);
+        assert_eq!(event.event_name(), "windows-notification-added");
+        assert_eq!(event.payload(), expected);
+    }
 }
