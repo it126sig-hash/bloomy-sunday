@@ -29,7 +29,11 @@ Melanjutkan penyelesaian backend migrasi Slint secara modular sambil menjaga kon
 | D13b | Listing folder/drive dan ikon ke service Win32 | `DONE` | `75c074b` | Enumerasi dan ikon berada di service; open/eject diadapter pada D13c. |
 | D13c | Open/eject DockExtra melalui service Win32 | `DONE` | `2bab50f` | Tauri command menjadi dispatcher tipis; runtime Windows smoke drive/network/icons/recycle-bin/open/eject masih pending. |
 | D13 | Gate software Dock Extras | `DONE (software)` | `2bab50f` | D13a–D13c software gates PASS; runtime Windows smoke tetap manual dan pending. |
-| D14–D17 | Tray, services, command slices dan gate backend | `TODO` | `-` | Dilanjutkan setelah Dock Extras. |
+| D14a | DTO `TrayApp` di core dan Tauri re-export | `TODO` | `-` | Maks. 3 file; pertahankan field/JSON dan tambahkan serialize tests. |
+| D14b | Discovery/enumeration tray ke Win32 | `TODO` | `-` | Maks. 4 file; UIA/Registry features dan app-name resolver injeksi dari Tauri. |
+| D14c | Activation/context menu dan lifecycle host | `TODO` | `-` | Maks. 3 file; jaga taskbar/Explorer exposure dan cleanup. |
+| D14 | Gate tray software + smoke Windows | `TODO` | `-` | Smoke manual di medium-integrity: Explorer tray, grouping/order, promoted/overflow, activation/menu dan cleanup. |
+| D15–D17 | Services, command slices dan gate backend | `TODO` | `-` | Setelah D14 selesai. |
 
 ## 3. Log Progres & Debugging
 
@@ -95,6 +99,11 @@ Melanjutkan penyelesaian backend migrasi Slint secara modular sambil menjaga kon
 ### 2026-12-14 — D13 — Gate software Dock Extras ditutup (`bloom-qa` + `bloom-docs`)
 - **Cakupan:** D13a–D13c melewati software gates. Tidak ada perubahan kode pada sinkronisasi gate ini.
 - **Verifikasi:** QA PASS; runtime Windows smoke untuk drive/network/icons/recycle-bin/open/eject tetap menjadi pemeriksaan manual terpisah dan belum dilakukan.
+
+### 2026-12-14 — Rencana D14a–D14c Tray (#003)
+- **Cakupan:** D14a mempertahankan DTO/JSON tray; D14b memindahkan discovery/enumeration dengan app-name resolver injeksi; D14c memindahkan activation/context-menu host sambil menjaga cleanup dan exposure Explorer/taskbar.
+- **Batas file:** D14a 3 file, D14b 4 file termasuk workspace UIA/Registry features, D14c 3 file; urut dan exit criteria lengkap ada di [implementation plan #003](../implementation_plan-003-cd-completion.md).
+- **Smoke wajib:** setelah D14c, gunakan medium-integrity dan cek Explorer tray, grouping/order, promoted/overflow, activation/menu, serta cleanup tanpa perubahan taskbar/exposure tertinggal.
 
 ## 4. File Final
 
