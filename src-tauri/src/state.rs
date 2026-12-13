@@ -1,10 +1,12 @@
 use crate::types::{AppInfo, IntRect, SystemCommand};
+use ethra_core::types::DisplayControlState;
 use std::collections::HashMap;
 use std::sync::mpsc::Sender;
 use std::sync::{
-    atomic::{AtomicBool, AtomicI32, AtomicI64, AtomicIsize, AtomicU32, AtomicU64},
+    atomic::{AtomicBool, AtomicI32, AtomicI64, AtomicIsize, AtomicU64},
     Mutex, OnceLock,
 };
+use std::sync::Arc;
 use tauri::{AppHandle, PhysicalPosition, PhysicalSize};
 
 pub static COMMAND_SENDER: OnceLock<Sender<SystemCommand>> = OnceLock::new();
@@ -37,9 +39,16 @@ pub static INSTALLED_APPS_CACHE: OnceLock<Mutex<Vec<AppInfo>>> = OnceLock::new()
 pub static IS_SCANNING: AtomicBool = AtomicBool::new(false);
 
 pub static BRIGHTNESS_SENDER: OnceLock<Sender<u32>> = OnceLock::new();
-pub static CURRENT_BRIGHTNESS: AtomicU32 = AtomicU32::new(50);
-pub static CURRENT_VOLUME: AtomicU32 = AtomicU32::new(50);
-pub static LAST_BRIGHTNESS_CHANGE: AtomicI64 = AtomicI64::new(0);
+/// The host keeps the canonical Arc until process exit; commands borrow clones
+/// briefly and system workers retain clones for the lifetime of their threads.
+static DISPLAY_CONTROL_STATE: OnceLock<Arc<DisplayControlState>> = OnceLock::new();
+
+/// Tauri-host-owned process state shared by display commands and worker threads.
+/// The core type itself has no global lifetime or host dependency.
+pub fn display_control_state() -> Arc<DisplayControlState> {
+    Arc::clone(DISPLAY_CONTROL_STATE.get_or_init(|| Arc::new(DisplayControlState::default())))
+}
+
 pub static ANY_MEDIA_PLAYING: AtomicBool = AtomicBool::new(false);
 pub static SELECTED_MEDIA_SOURCE_ID: Mutex<Option<String>> = Mutex::new(None);
 pub static FORCE_MEDIA_UPDATE: AtomicBool = AtomicBool::new(false);

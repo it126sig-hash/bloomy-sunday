@@ -1,4 +1,5 @@
 use serde::{Deserialize, Serialize};
+use std::sync::atomic::{AtomicI64, AtomicU32, Ordering};
 
 /// Raw RGBA image data ready to upload to a UI texture without Base64 encoding.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -56,6 +57,54 @@ pub struct VirtualDesktopInfo {
     pub wallpaper: Option<String>,
 }
 
+/// Host-independent display control values shared by a host's workers and commands.
+///
+/// A host owns this instance and shares it with `Arc`. Relaxed atomics preserve
+/// the existing cache semantics: each value is independently observable, and
+/// these values do not publish or synchronize any other data.
+pub struct DisplayControlState {
+    current_brightness: AtomicU32,
+    current_volume: AtomicU32,
+    last_brightness_change_ms: AtomicI64,
+}
+
+impl Default for DisplayControlState {
+    fn default() -> Self {
+        Self {
+            current_brightness: AtomicU32::new(50),
+            current_volume: AtomicU32::new(50),
+            last_brightness_change_ms: AtomicI64::new(0),
+        }
+    }
+}
+
+impl DisplayControlState {
+    pub fn current_brightness(&self) -> u32 {
+        self.current_brightness.load(Ordering::Relaxed)
+    }
+
+    pub fn set_current_brightness(&self, value: u32) {
+        self.current_brightness.store(value, Ordering::Relaxed);
+    }
+
+    pub fn current_volume(&self) -> u32 {
+        self.current_volume.load(Ordering::Relaxed)
+    }
+
+    pub fn set_current_volume(&self, value: u32) {
+        self.current_volume.store(value, Ordering::Relaxed);
+    }
+
+    pub fn last_brightness_change_ms(&self) -> i64 {
+        self.last_brightness_change_ms.load(Ordering::Relaxed)
+    }
+
+    pub fn set_last_brightness_change_ms(&self, timestamp_ms: i64) {
+        self.last_brightness_change_ms
+            .store(timestamp_ms, Ordering::Relaxed);
+    }
+}
+
 /// Current Wi-Fi connection and radio state exposed by the shell.
 #[derive(Clone, Serialize)]
 pub struct WifiStatus {
@@ -69,7 +118,44 @@ pub struct WifiStatus {
 
 #[cfg(test)]
 mod tests {
-    use super::{AppInfo, MediaSessionItem, ScreenRect, VirtualDesktopInfo, WifiStatus};
+    use super::{
+        AppInfo, DisplayControlState, MediaSessionItem, ScreenRect, VirtualDesktopInfo, WifiStatus,
+    };
+    use std::sync::Arc;
+
+    #[test]
+    fn display_control_state_starts_with_the_legacy_defaults() {
+        let state = DisplayControlState::default();
+
+        assert_eq!(state.current_brightness(), 50);
+        assert_eq!(state.current_volume(), 50);
+        assert_eq!(state.last_brightness_change_ms(), 0);
+    }
+
+    #[test]
+    fn display_control_state_updates_are_shared_by_cloned_arcs() {
+        let state = Arc::new(DisplayControlState::default());
+        let worker_state = Arc::clone(&state);
+
+        worker_state.set_current_brightness(73);
+        worker_state.set_current_volume(28);
+        worker_state.set_last_brightness_change_ms(123_456);
+
+        assert_eq!(state.current_brightness(), 73);
+        assert_eq!(state.current_volume(), 28);
+        assert_eq!(state.last_brightness_change_ms(), 123_456);
+    }
+
+    #[test]
+    fn display_control_state_timestamp_is_independently_updated() {
+        let state = DisplayControlState::default();
+
+        state.set_current_brightness(84);
+        assert_eq!(state.last_brightness_change_ms(), 0);
+        state.set_last_brightness_change_ms(987_654);
+        assert_eq!(state.current_brightness(), 84);
+        assert_eq!(state.last_brightness_change_ms(), 987_654);
+    }
 
     #[test]
     fn screen_rect_preserves_the_legacy_int_rect_json_shape() {

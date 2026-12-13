@@ -3717,7 +3717,7 @@ fn set_radio_state_sync(
 
 #[tauri::command]
 pub fn get_volume() -> f32 {
-    crate::state::CURRENT_VOLUME.load(std::sync::atomic::Ordering::Relaxed) as f32 / 100.0
+    crate::state::display_control_state().current_volume() as f32 / 100.0
 }
 
 /// Live volume and mute state of the default render endpoint, also refreshing
@@ -3727,7 +3727,8 @@ pub fn get_volume() -> f32 {
 /// with this instead of the cached default.
 #[tauri::command]
 pub async fn get_volume_state() -> Result<VolumeChangeEvent, String> {
-    tauri::async_runtime::spawn_blocking(|| unsafe {
+    let display_state = crate::state::display_control_state();
+    tauri::async_runtime::spawn_blocking(move || unsafe {
         use windows::Win32::Media::Audio::Endpoints::IAudioEndpointVolume;
         use windows::Win32::Media::Audio::{eConsole, eRender, IMMDeviceEnumerator};
         use windows::Win32::System::Com::{
@@ -3752,7 +3753,7 @@ pub async fn get_volume_state() -> Result<VolumeChangeEvent, String> {
                 .GetMasterVolumeLevelScalar()
                 .map_err(|e| e.to_string())?;
             let is_muted = endpoint.GetMute().map(|m| m.as_bool()).unwrap_or(false);
-            CURRENT_VOLUME.store((volume * 100.0) as u32, Ordering::Relaxed);
+            display_state.set_current_volume((volume * 100.0) as u32);
             Ok(VolumeChangeEvent { volume, is_muted })
         })();
         if com_initialized {
@@ -3766,7 +3767,7 @@ pub async fn get_volume_state() -> Result<VolumeChangeEvent, String> {
 
 #[tauri::command]
 pub fn get_brightness() -> u32 {
-    crate::state::CURRENT_BRIGHTNESS.load(std::sync::atomic::Ordering::Relaxed)
+    crate::state::display_control_state().current_brightness()
 }
 
 /// Wi-Fi radio and association state, so the notch quick settings tile can show
@@ -3878,8 +3879,9 @@ pub fn open_airplane_mode_settings() {
 #[tauri::command]
 pub fn set_brightness(app: AppHandle, brightness: u32) {
     let val = brightness.min(100);
-    crate::state::CURRENT_BRIGHTNESS.store(val, Ordering::Relaxed);
-    crate::state::LAST_BRIGHTNESS_CHANGE.store(crate::utils::get_now_ms(), Ordering::Relaxed);
+    let display_state = crate::state::display_control_state();
+    display_state.set_current_brightness(val);
+    display_state.set_last_brightness_change_ms(crate::utils::get_now_ms());
     let _ = app.emit(
         "brightness-change",
         BrightnessChangeEvent { brightness: val },

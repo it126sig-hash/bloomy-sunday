@@ -2,7 +2,7 @@ use std::path::Path;
 use std::sync::mpsc::{channel, sync_channel, Sender, SyncSender};
 use std::sync::{
     atomic::{AtomicBool, AtomicI32, AtomicI64, AtomicIsize, AtomicU32, AtomicU64, AtomicU8, Ordering},
-    Mutex, OnceLock,
+    Arc, Mutex, OnceLock,
 };
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use tauri::{AppHandle, Emitter, Manager};
@@ -1266,6 +1266,8 @@ unsafe fn get_active_media_session(
 pub fn setup_system_worker(app_handle: AppHandle) -> Sender<SystemCommand> {
     let (tx, rx) = channel::<SystemCommand>();
     let handle_system = app_handle.clone();
+    let display_state = crate::state::display_control_state();
+    let brightness_state = Arc::clone(&display_state);
     std::thread::spawn(move || {
         use base64::{engine::general_purpose, Engine as _};
         use windows::Media::Control::{
@@ -1431,8 +1433,7 @@ pub fn setup_system_worker(app_handle: AppHandle) -> Sender<SystemCommand> {
                         if (vol - last_volume).abs() > 0.001 || is_muted != last_muted {
                             last_volume = vol;
                             last_muted = is_muted;
-                            crate::state::CURRENT_VOLUME
-                                .store((vol * 100.0) as u32, Ordering::Relaxed);
+                            display_state.set_current_volume((vol * 100.0) as u32);
                             let _ = handle_system.emit(
                                 "volume-change",
                                 VolumeChangeEvent {
@@ -1731,7 +1732,7 @@ pub fn setup_system_worker(app_handle: AppHandle) -> Sender<SystemCommand> {
                 .unwrap_or(50),
             Err(_) => 50,
         };
-        CURRENT_BRIGHTNESS.store(last_brightness, Ordering::Relaxed);
+        brightness_state.set_current_brightness(last_brightness);
         // Brightness keys are handled by Windows or the firmware, so follow the
         // resulting changes as they happen; the overlay then appears at once.
         // Changes Bloom made itself (its slider) are skipped like the poll did.
@@ -1741,20 +1742,20 @@ pub fn setup_system_worker(app_handle: AppHandle) -> Sender<SystemCommand> {
             for event in events {
                 let Ok(event) = event else { break };
                 let brightness = event.brightness as u32;
-                if get_now_ms() - LAST_BRIGHTNESS_CHANGE.load(Ordering::Relaxed) < 2000
+                if get_now_ms() - brightness_state.last_brightness_change_ms() < 2000
                     || brightness == last_brightness
                 {
                     continue;
                 }
                 last_brightness = brightness;
-                CURRENT_BRIGHTNESS.store(brightness, Ordering::Relaxed);
+                brightness_state.set_current_brightness(brightness);
                 let _ = handle_brightness
                     .emit("brightness-change", BrightnessChangeEvent { brightness });
             }
         }
         // Fall back to polling when the subscription is unavailable or ends.
         loop {
-            if get_now_ms() - LAST_BRIGHTNESS_CHANGE.load(Ordering::Relaxed) < 2000 {
+            if get_now_ms() - brightness_state.last_brightness_change_ms() < 2000 {
                 std::thread::sleep(std::time::Duration::from_millis(500));
                 continue;
             }
@@ -1763,7 +1764,7 @@ pub fn setup_system_worker(app_handle: AppHandle) -> Sender<SystemCommand> {
                     let brightness = b.current_brightness as u32;
                     if brightness != last_brightness {
                         last_brightness = brightness;
-                        CURRENT_BRIGHTNESS.store(brightness, Ordering::Relaxed);
+                        brightness_state.set_current_brightness(brightness);
                         let _ = handle_brightness
                             .emit("brightness-change", BrightnessChangeEvent { brightness });
                     }
