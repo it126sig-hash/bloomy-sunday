@@ -26,8 +26,10 @@ Melanjutkan penyelesaian backend migrasi Slint secara modular sambil menjaga kon
 | D12f | Audit drag-out; native `DoDragDrop` ditunda | `DONE (audit)` | `audit` | `startDrag` contract dipetakan; pertahankan `tauri-plugin-drag` sampai Shelf UI Slint terintegrasi dan smoke Windows lulus. Gate software D12 selesai; live OLE/WebView2 smoke tetap pending terpisah. |
 | D12 | Gate software Shelf | `DONE (software)` | `docs #53` | Semua D12a–D12f software gates/QA PASS; live OLE/WebView2 smoke masih menjadi pemeriksaan manual terpisah. |
 | D13a | DTO/helper pure DockExtra di core, re-export Tauri | `DONE` | `0be7446` | QA PASS; operasi open/eject dan enumerasi Win32 belum dipindahkan; konstanta tipe drive memiliki coupling semantik kecil yang diterima. |
-| D13b | Listing folder/drive dan ikon ke service Win32 | `DONE` | `75c074b` | QA PASS; `get_dock_extras` menjaga urutan/kontrak, open/eject tetap Tauri; drive/network/icons/recycle-bin runtime smoke masih pending. |
-| D13–D17 | Dock extras tersisa, tray, services, command slices dan gate backend | `TODO` | `-` | Dilanjutkan setelah D13b. |
+| D13b | Listing folder/drive dan ikon ke service Win32 | `DONE` | `75c074b` | Enumerasi dan ikon berada di service; open/eject diadapter pada D13c. |
+| D13c | Open/eject DockExtra melalui service Win32 | `DONE` | `2bab50f` | Tauri command menjadi dispatcher tipis; runtime Windows smoke drive/network/icons/recycle-bin/open/eject masih pending. |
+| D13 | Gate software Dock Extras | `DONE (software)` | `2bab50f` | D13a–D13c software gates PASS; runtime Windows smoke tetap manual dan pending. |
+| D14–D17 | Tray, services, command slices dan gate backend | `TODO` | `-` | Dilanjutkan setelah Dock Extras. |
 
 ## 3. Log Progres & Debugging
 
@@ -84,6 +86,15 @@ Melanjutkan penyelesaian backend migrasi Slint secara modular sambil menjaga kon
 - **File:** `Cargo.toml`, `crates/ethra-win32/src/{dock_extras,lib}.rs`, `src-tauri/src/dock_extras.rs`.
 - **Implementasi:** Listing drive/folder/custom folder, recycle-bin entry, ikon shell dan caching dipindahkan ke service Win32; command Tauri mendelegasikan enumerasi dan tetap menangani open/eject. Workspace mengaktifkan fitur `Win32_NetworkManagement_WNet` untuk mapped drive.
 - **Verifikasi:** QA PASS; workspace check/Clippy/106 tes, Tauri check dan 39 lulus/1 ignored, rustfmt terarah dan diff-check. Runtime Windows smoke drive/network/icons/recycle-bin masih pending. **Commit:** `75c074b`.
+
+### 2026-12-14 — D13c — Open/eject DockExtra (`bloom-rust` + `bloom-qa`)
+- **File:** `crates/ethra-win32/src/dock_extras.rs`, `src-tauri/src/dock_extras.rs`.
+- **Implementasi:** Operasi open/eject dipindahkan ke service `ethra-win32`; command Tauri menjadi dispatcher tipis.
+- **Verifikasi:** QA PASS; workspace check/Clippy dan 108 tes, Tauri check dan 39 lulus/1 ignored, rustfmt serta diff-check lulus. Runtime Windows smoke drive/network/icons/recycle-bin/open/eject masih pending. **Commit:** `2bab50f`.
+
+### 2026-12-14 — D13 — Gate software Dock Extras ditutup (`bloom-qa` + `bloom-docs`)
+- **Cakupan:** D13a–D13c melewati software gates. Tidak ada perubahan kode pada sinkronisasi gate ini.
+- **Verifikasi:** QA PASS; runtime Windows smoke untuk drive/network/icons/recycle-bin/open/eject tetap menjadi pemeriksaan manual terpisah dan belum dilakukan.
 
 ## 4. File Final
 
