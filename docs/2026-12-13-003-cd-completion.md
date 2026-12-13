@@ -18,6 +18,7 @@ Melanjutkan penyelesaian backend migrasi Slint secara modular sambil menjaga kon
 | C | Fondasi EventSink, settings dan WindowController | `DONE` | `2fcb364` | Dicatat rinci di work doc #003 tanggal 2026-12-12. |
 | D12a | DTO `ShelfPreview` di core dan re-export Tauri | `DONE` | `c85ed8f` | QA PASS; shape JSON kompatibel. |
 | D12b | Dependency preview Win32 | `DONE` | `075095e` | Image codec dibatasi ke format Shelf; dependency Tauri dipertahankan. |
+| D12b2 | Sinkronisasi `src-tauri/Cargo.lock` untuk dependency crate Win32 | `DONE` | `f2116ef` | Lock hanya menambahkan base64/image/zip untuk `ethra-win32`; Tauri locked check/test lulus. |
 | D12c–D12f | Service preview, drag-in, adapter/lifecycle dan audit drag-out | `TODO` | `-` | Urutan serta file scope ada di [implementation plan #003](../implementation_plan-003-cd-completion.md). |
 | D13–D17 | Dock extras, tray, services, command slices dan gate backend | `TODO` | `-` | Dikerjakan setelah Shelf. |
 
@@ -32,6 +33,11 @@ Melanjutkan penyelesaian backend migrasi Slint secara modular sambil menjaga kon
 - **File:** `Cargo.toml`, `crates/ethra-win32/Cargo.toml`, `Cargo.lock`.
 - **Implementasi:** Menambahkan dependency workspace base64/image/zip dan fitur Windows PDF/Storage untuk crate Win32; codec image dibatasi ke PNG/JPEG/GIF/WebP/BMP/ICO/TIFF. Manifest/lock Tauri tidak berubah.
 - **Verifikasi:** QA PASS; workspace check/Clippy dan 88 tes lulus; diff-check lulus. `cargo fmt --all -- --check` menemukan drift format lama di file Rust luar scope. **Commit:** `075095e`.
+
+### 2026-12-13 — D12b2 — Sinkronisasi lock Tauri (`bloom-rust` + `bloom-qa`)
+- **File:** `src-tauri/Cargo.lock`.
+- **Implementasi:** Menyinkronkan lockfile host Tauri dengan dependency base64/image/zip yang digunakan `ethra-win32`.
+- **Verifikasi:** QA PASS; Tauri `cargo check --locked` dan test (43 lulus/1 ignored), serta `git diff --check` lulus. **Commit:** `f2116ef`.
 
 ## 4. File Final
 
