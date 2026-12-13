@@ -52,6 +52,7 @@
 | **D6b** | State host-independent display-control | `bloom-rust` + `bloom-qa` | `DONE` | `4f43cf3` | Brightness/volume/timestamp berada di `DisplayControlState`; Tauri memiliki singleton `Arc`, command dan worker berbagi clone; nilai host/native lain tetap di Tauri. |
 | **D7** | Updater policy dan state | `bloom-rust` + `bloom-qa` | `DONE` | `084a9ca` | DTO hasil, state persisted, parsing tanggal UTC, aturan versi/umur/retry berada di core; Tauri tetap menangani plugin, IO, command, event, startup dan install. |
 | **D8a** | Settings JSON document IO | `bloom-rust` + `bloom-qa` | `DONE` | `675dc8b` | API generic core mempertahankan arbitrary JSON, key asing, BOM, dan validasi sebelum replace; RawSettings string-map, path/migrasi, cache, dan transaction lock order tetap kompatibel. |
+| **D8b** | Monitor/DPI dan audit primitives icon RGBA | `bloom-rust` + `bloom-qa` | `DONE` | `ebcaead` | Monitor/work-area dan raw RGBA sudah berada di ethra-win32; helper konversi DPI murni mengunci baseline 96 DPI. Pipeline WIC Base64 Tauri ditunda ke D16 demi kontrak Base64 lama dan batas file. |
 | **E** | Design system Slint untuk Settings | `bloom-frontend` | `TODO` | `-` | Theme dan komponen dasar. |
 | **F** | Migrasi Settings window dan bridge | `bloom-rust` + `bloom-frontend` | `TODO` | `-` | Keenam tab dan operasi file/settings. |
 | **G** | Lengkapi Overlay dan integrasi native | `bloom-rust` + `bloom-frontend` | `TODO` | `-` | OSD, mixer, Alt+Tab, click-through, lifecycle. |
@@ -248,8 +249,14 @@
 - **Verifikasi:** QA independen PASS; workspace check/Clippy/test (59 tes), Tauri check locked, dan `git diff --check` PASS. Tes mencakup nested/unknown values, BOM, missing/malformed file, atomic replace/error cleanup, dan wrapper round-trip.
 - **Status:** `DONE`; checkpoint `675dc8b`.
 
+### 2026-12-13 — Fase D8b — Monitor/DPI dan audit primitives icon RGBA (`bloom-rust` + `bloom-qa`)
+- **File:** `crates/ethra-win32/src/window_controller.rs`.
+- **Temuan/implementasi:** `get_monitor_rect`, work-area positioning, `GetDpiForWindow`, serta icon `RgbaImageData` sudah berada di `ethra-win32`; pilihan monitor berbasis `tauri::Monitor` tetap adapter host. Ekstraksi WIC PNG Base64 di `utils.rs` masih dipakai commands/dock extras/Shelf dan tidak dipindah pada subfase ini; dicatat untuk D16 command slices. Helper murni `dpi_to_scale_factor` mempertahankan pembagian baseline 96 dan error untuk DPI nol.
+- **Verifikasi:** QA independen PASS; workspace check/Clippy/test (60 tes), Tauri check locked, dan `git diff --check` PASS. Tes helper mencakup DPI 0/96/144/192.
+- **Status:** `DONE`; checkpoint `ebcaead`.
+
 ## 4. Ringkasan File Final
 
 - **Fase C:** `DONE`. EventSink, producer Alt+Tab/mouse, settings lock/path, hook shutdown, dan lifecycle WindowController siap sebagai fondasi migrasi fitur.
-- **Fase D:** tetap `IN_PROGRESS`; D1–D8a sudah selesai, D8b–D17 masih perlu dikerjakan sebelum plan #003 dapat difinalisasi.
+- **Fase D:** tetap `IN_PROGRESS`; D1–D8b sudah selesai, D9–D17 masih perlu dikerjakan sebelum plan #003 dapat difinalisasi.
 - **Risiko tersisa:** perbaikan settings bila file kanonis malformed masih manual; `PostThreadMessageW` yang gagal berulang dapat menghalangi unhook sebelum process exit; operasi HWND harus dilakukan pada thread/context DPI yang sesuai.
