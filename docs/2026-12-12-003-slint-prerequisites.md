@@ -48,7 +48,7 @@
 | **D3** | Satukan AudioSessionInfo di ethra-core | `bloom-rust` + `bloom-qa` | `DONE` | `519721d` | Tipe audio core kini serializable; duplicate Tauri diganti re-export tanpa mengubah callers. |
 | **D4** | Satukan WifiStatus di ethra-core | `bloom-rust` + `bloom-qa` | `DONE` | `56cf52a` | Tipe kanonis menjaga nullable field sebagai JSON null; callers memakai re-export. |
 | **D5** | Satukan IntRect dengan ScreenRect | `bloom-rust` + `bloom-qa` | `DONE` | `0829b67` | Re-export `ScreenRect as IntRect` menjaga import Tauri dan bentuk JSON empat field; serialization dan round-trip test lulus. |
-| **D6a** | DTO bersama tersisa: AppInfo dan VirtualDesktopInfo | `bloom-rust` + `bloom-qa` | `DONE` | `PENDING` | Keduanya kanonis di ethra-core, Tauri tetap re-export path lama; tes JSON mengunci tuple hwnd sebagai array, nullable fields, profile omission, dan round-trip. |
+| **D6a** | DTO bersama tersisa: AppInfo dan VirtualDesktopInfo | `bloom-rust` + `bloom-qa` | `DONE` | `fba18d6` | Keduanya kanonis di ethra-core, Tauri tetap re-export path lama; tes JSON mengunci tuple hwnd sebagai array, nullable fields, profile omission, dan round-trip. |
 | **E** | Design system Slint untuk Settings | `bloom-frontend` | `TODO` | `-` | Theme dan komponen dasar. |
 | **F** | Migrasi Settings window dan bridge | `bloom-rust` + `bloom-frontend` | `TODO` | `-` | Keenam tab dan operasi file/settings. |
 | **G** | Lengkapi Overlay dan integrasi native | `bloom-rust` + `bloom-frontend` | `TODO` | `-` | OSD, mixer, Alt+Tab, click-through, lifecycle. |
@@ -225,7 +225,7 @@
 - **File:** `crates/ethra-core/src/types.rs`, `src-tauri/src/types.rs`.
 - **Implementasi:** Memindahkan kedua DTO ke tipe kanonis core sambil menjaga re-export Tauri. Derive, urutan field, serta atribut Serde tetap sama.
 - **Verifikasi:** QA independen PASS; workspace check/Clippy/test (46 tes), Tauri check locked, dan `git diff --check` PASS. Shape populated/absent, tuple-list HWND, nullable fields, profile omission dan round-trip diuji.
-- **Status:** `DONE`; checkpoint `PENDING`.
+- **Status:** `DONE`; checkpoint `fba18d6`.
 
 ## 4. Ringkasan File Final
 
