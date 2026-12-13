@@ -1109,6 +1109,7 @@ version = "0.1.0"
 dependencies = [
  "ethra-core",
  "ethra-win32",
+ "serde_json",
  "slint",
  "slint-build",
  "tray-icon",

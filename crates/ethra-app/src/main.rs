@@ -1,5 +1,7 @@
 slint::include_modules!();
 
+mod event_sink;
+
 use ethra_win32::window::{
     apply_overlay_styles, begin_window_drag, hwnd_from_handle, set_click_through,
 };
@@ -166,6 +168,10 @@ fn main() -> Result<(), Box<dyn Error>> {
 
     let controls = EthraPocControlWindow::new()?;
     let overlay = EthraPocOverlayWindow::new()?;
+
+    let _event_sink = event_sink::SlintEventSink::new(|name, payload| {
+        eprintln!("Slint event bridge received {name}: {payload}");
+    });
 
     controls.set_click_through(true);
     overlay.set_click_through(true);
