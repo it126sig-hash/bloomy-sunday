@@ -6,18 +6,8 @@ use std::io::Read;
 use std::path::Path;
 
 use base64::Engine;
+pub use ethra_core::shelf::ShelfPreview;
 use windows::core::HSTRING;
-
-/// What a shelf tile shows for a file or folder.
-#[derive(Clone, serde::Serialize)]
-pub struct ShelfPreview {
-    /// A PNG preview as a data URI.
-    pub thumb: Option<String>,
-    /// The opening text of a document or text file, when there's no picture.
-    pub text: Option<String>,
-    /// The item is a folder (for its placeholder icon).
-    pub folder: bool,
-}
 
 /// How much opening text a tile shows; it has room for about eight lines.
 const TEXT_PREVIEW_CHARS: usize = 400;
