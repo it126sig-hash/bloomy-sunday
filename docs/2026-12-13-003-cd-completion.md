@@ -17,7 +17,8 @@ Melanjutkan penyelesaian backend migrasi Slint secara modular sambil menjaga kon
 |---|---|---|---|---|
 | C | Fondasi EventSink, settings dan WindowController | `DONE` | `2fcb364` | Dicatat rinci di work doc #003 tanggal 2026-12-12. |
 | D12a | DTO `ShelfPreview` di core dan re-export Tauri | `DONE` | `c85ed8f` | QA PASS; shape JSON kompatibel. |
-| D12b–D12f | Dependency, service preview, drag-in, adapter/lifecycle dan audit drag-out | `TODO` | `-` | Urutan serta file scope ada di [implementation plan #003](../implementation_plan-003-cd-completion.md). |
+| D12b | Dependency preview Win32 | `DONE` | `075095e` | Image codec dibatasi ke format Shelf; dependency Tauri dipertahankan. |
+| D12c–D12f | Service preview, drag-in, adapter/lifecycle dan audit drag-out | `TODO` | `-` | Urutan serta file scope ada di [implementation plan #003](../implementation_plan-003-cd-completion.md). |
 | D13–D17 | Dock extras, tray, services, command slices dan gate backend | `TODO` | `-` | Dikerjakan setelah Shelf. |
 
 ## 3. Log Progres & Debugging
@@ -26,6 +27,11 @@ Melanjutkan penyelesaian backend migrasi Slint secara modular sambil menjaga kon
 - **File:** `crates/ethra-core/src/shelf.rs`, `crates/ethra-core/src/lib.rs`, `src-tauri/src/shelf_preview.rs`.
 - **Implementasi:** DTO preview dipindahkan ke core; path Tauri lama tetap diekspor ulang.
 - **Verifikasi:** QA PASS; workspace 88 tes/check/Clippy, Tauri 45 lulus/1 ignored/check, rustfmt terarah dan `git diff --check` lulus. **Commit:** `c85ed8f`.
+
+### 2026-12-13 — D12b — Dependency preview Win32 (`bloom-rust` + `bloom-qa`)
+- **File:** `Cargo.toml`, `crates/ethra-win32/Cargo.toml`, `Cargo.lock`.
+- **Implementasi:** Menambahkan dependency workspace base64/image/zip dan fitur Windows PDF/Storage untuk crate Win32; codec image dibatasi ke PNG/JPEG/GIF/WebP/BMP/ICO/TIFF. Manifest/lock Tauri tidak berubah.
+- **Verifikasi:** QA PASS; workspace check/Clippy dan 88 tes lulus; diff-check lulus. `cargo fmt --all -- --check` menemukan drift format lama di file Rust luar scope. **Commit:** `075095e`.
 
 ## 4. File Final
 
