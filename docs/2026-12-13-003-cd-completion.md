@@ -20,7 +20,8 @@ Melanjutkan penyelesaian backend migrasi Slint secara modular sambil menjaga kon
 | D12b | Dependency preview Win32 | `DONE` | `075095e` | Image codec dibatasi ke format Shelf; dependency Tauri dipertahankan. |
 | D12b2 | Sinkronisasi `src-tauri/Cargo.lock` untuk dependency crate Win32 | `DONE` | `f2116ef` | Lock hanya menambahkan base64/image/zip untuk `ethra-win32`; Tauri locked check/test lulus. |
 | D12c | Service preview di Win32 dan adapter data URI Tauri | `DONE` | `109739b` | Workspace 95 tes/check/Clippy; Tauri 43 lulus/1 ignored/check; Explorer/PDF runtime smoke belum dilakukan. |
-| D12d–D12f | Native drag-in, adapter/lifecycle dan audit drag-out | `TODO` | `-` | Urutan serta file scope ada di [implementation plan #003](../implementation_plan-003-cd-completion.md). |
+| D12d | Layanan native OLE drag-in dengan EventSink | `DONE` | `cbb1c4d` | Workspace 98 tes/check/Clippy; Tauri 43 lulus/1 ignored/check/test; live HWND smoke masih pending. |
+| D12e–D12f | Adapter/lifecycle drag-in dan audit drag-out | `TODO` | `-` | Urutan serta file scope ada di [implementation plan #003](../implementation_plan-003-cd-completion.md). |
 | D13–D17 | Dock extras, tray, services, command slices dan gate backend | `TODO` | `-` | Dikerjakan setelah Shelf. |
 
 ## 3. Log Progres & Debugging
@@ -44,6 +45,11 @@ Melanjutkan penyelesaian backend migrasi Slint secara modular sambil menjaga kon
 - **File:** `crates/ethra-win32/src/{shelf_preview,icon,lib}.rs`, `src-tauri/src/shelf_preview.rs`.
 - **Implementasi:** Generator preview berpindah ke `ethra-win32`; adapter Tauri mempertahankan DTO dan data URI PNG, dengan konversi HBITMAP→RGBA dari helper icon bersama.
 - **Verifikasi:** QA PASS; workspace check/Clippy dan 95 tes, Tauri check dan 43 lulus/1 ignored, rustfmt terarah serta diff-check lulus. Explorer/PDF runtime smoke belum dilakukan. **Commit:** `109739b`.
+
+### 2026-12-13 — D12d — Layanan native OLE drag-in (`bloom-rust` + `bloom-qa`)
+- **File:** `Cargo.toml`, `crates/ethra-win32/src/{shelf,lib}.rs`.
+- **Implementasi:** OLE drop target dipindahkan ke service Win32; menerima drop file/teks dan mengirim event Shelf melalui `EventSink`. Adapter Tauri dan lifecycle HWND masih D12e.
+- **Verifikasi:** QA PASS; workspace check/Clippy dan 98 tes, Tauri check/test (43 lulus/1 ignored), rustfmt terarah dan diff-check lulus. Live HWND smoke pending. **Commit:** `cbb1c4d`.
 
 ## 4. File Final
 
