@@ -3,7 +3,7 @@
 //! the native WLAN API. A notification listener emits `wifi-changed` when a
 //! scan finishes or the connection changes, so the view never has to poll.
 
-use serde::Serialize;
+pub use ethra_core::wifi::{WifiNetwork, WifiNetworkList};
 use std::collections::HashMap;
 use std::sync::mpsc::{channel, Sender};
 use std::sync::{Mutex, OnceLock};
@@ -30,28 +30,6 @@ use windows::Win32::NetworkManagement::WiFi::{
 
 /// How long to wait for Windows to report the outcome of a connection attempt.
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(25);
-
-#[derive(Clone, Serialize)]
-pub struct WifiNetwork {
-    pub ssid: String,
-    /// Signal quality, 0-100.
-    pub signal: u32,
-    /// "open", "wep", "wpa", "wpa2", "wpa3", "owe", "enterprise" or "other".
-    pub security: &'static str,
-    pub connected: bool,
-    /// Windows has a saved profile for it, so it connects without a password.
-    pub saved: bool,
-}
-
-#[derive(Clone, Serialize)]
-pub struct WifiNetworkList {
-    pub networks: Vec<WifiNetwork>,
-    /// Windows refused to list networks because location access is off for
-    /// desktop apps (required for Wi-Fi scans since Windows 11 24H2).
-    pub location_denied: bool,
-    pub local_ip: Option<String>,
-    pub vpn_name: Option<String>,
-}
 
 /// One visible network as the connect path needs it.
 struct Candidate {
