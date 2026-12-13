@@ -93,7 +93,7 @@ impl WifiNotificationWatcher {
         let context_id = register_callback_context(Arc::clone(&context))?;
         let rc = unsafe {
             WlanRegisterNotification(
-                client.0,
+                client.raw_handle(),
                 WLAN_NOTIFICATION_SOURCE_ACM,
                 true,
                 Some(on_notification),
@@ -145,7 +145,7 @@ impl WifiNotificationWatcher {
         let unregister_result = if let Some(resources) = resources.as_ref() {
             let rc = unsafe {
                 WlanRegisterNotification(
-                    resources.client.0,
+                    resources.client.raw_handle(),
                     WLAN_NOTIFICATION_SOURCE_NONE,
                     true,
                     None,
@@ -210,7 +210,7 @@ pub fn list_networks() -> Result<WifiNetworkList, String> {
 pub fn scan() -> Result<(), String> {
     let client = Client::open()?;
     let interface = client.interface()?;
-    let rc = unsafe { WlanScan(client.0, &interface, None, None, None) };
+    let rc = unsafe { WlanScan(client.raw_handle(), &interface, None, None, None) };
     if rc != 0 {
         return Err(format!("Couldn't scan for networks ({rc})"));
     }
@@ -220,7 +220,7 @@ pub fn scan() -> Result<(), String> {
 pub fn disconnect() -> Result<(), String> {
     let client = Client::open()?;
     let interface = client.interface()?;
-    let rc = unsafe { WlanDisconnect(client.0, &interface, None) };
+    let rc = unsafe { WlanDisconnect(client.raw_handle(), &interface, None) };
     if rc != 0 {
         return Err(format!("Couldn't disconnect ({rc})"));
     }
@@ -232,8 +232,14 @@ pub fn forget(ssid: &str) -> Result<(), String> {
     let interface = client.interface()?;
     let candidate = find_candidate(&client, &interface, ssid)?;
     let profile = candidate.profile.ok_or("not-saved")?;
-    let rc =
-        unsafe { WlanDeleteProfile(client.0, &interface, &HSTRING::from(profile.as_str()), None) };
+    let rc = unsafe {
+        WlanDeleteProfile(
+            client.raw_handle(),
+            &interface,
+            &HSTRING::from(profile.as_str()),
+            None,
+        )
+    };
     if rc != 0 {
         return Err(format!("Couldn't forget the network ({rc})"));
     }
@@ -248,7 +254,7 @@ pub fn connected_ssid() -> Option<String> {
     let mut data: *mut std::ffi::c_void = std::ptr::null_mut();
     unsafe {
         let rc = WlanQueryInterface(
-            client.0,
+            client.raw_handle(),
             &interface,
             wlan_intf_opcode_current_connection,
             None,
@@ -402,9 +408,18 @@ struct Candidate {
 }
 
 /// A WLAN client handle, closed on drop.
-struct Client(HANDLE);
+/// An opaque WLAN session handle represented by its address so the owning
+/// service can move between threads. WLAN handles are process-wide session
+/// tokens, not thread-affine objects; this wrapper never dereferences the
+/// address and passes it only back to WLAN API functions. The watcher keeps its
+/// sole owning `Client` behind `WatcherLifecycle`'s mutex and closes it once.
+struct Client(usize);
 
 impl Client {
+    fn raw_handle(&self) -> HANDLE {
+        HANDLE(self.0 as *mut std::ffi::c_void)
+    }
+
     fn open() -> Result<Self, String> {
         let mut version = 0u32;
         let mut handle = HANDLE::default();
@@ -412,12 +427,12 @@ impl Client {
         if rc != 0 {
             return Err(format!("Couldn't reach the Wi-Fi service ({rc})"));
         }
-        Ok(Self(handle))
+        Ok(Self(handle.0 as usize))
     }
 
     fn interface(&self) -> Result<GUID, String> {
         let mut list: *mut WLAN_INTERFACE_INFO_LIST = std::ptr::null_mut();
-        let rc = unsafe { WlanEnumInterfaces(self.0, None, &mut list) };
+        let rc = unsafe { WlanEnumInterfaces(self.raw_handle(), None, &mut list) };
         if rc != 0 {
             return Err(format!("Couldn't list Wi-Fi adapters ({rc})"));
         }
@@ -436,7 +451,7 @@ impl Client {
 impl Drop for Client {
     fn drop(&mut self) {
         unsafe {
-            WlanCloseHandle(self.0, None);
+            WlanCloseHandle(self.raw_handle(), None);
         }
     }
 }
@@ -610,7 +625,8 @@ fn visible_networks(
     interface: &GUID,
 ) -> Result<Option<Vec<(WifiNetwork, Candidate)>>, String> {
     let mut list: *mut WLAN_AVAILABLE_NETWORK_LIST = std::ptr::null_mut();
-    let rc = unsafe { WlanGetAvailableNetworkList(client.0, interface, 0, None, &mut list) };
+    let rc =
+        unsafe { WlanGetAvailableNetworkList(client.raw_handle(), interface, 0, None, &mut list) };
     if rc == ERROR_ACCESS_DENIED.0 {
         return Ok(None);
     }
@@ -798,7 +814,7 @@ fn get_profile_xml(client: &Client, interface: &GUID, name: &str) -> Option<Stri
     let mut xml = PWSTR::null();
     let rc = unsafe {
         WlanGetProfile(
-            client.0,
+            client.raw_handle(),
             interface,
             &HSTRING::from(name),
             None,
@@ -821,7 +837,7 @@ fn set_profile_xml(client: &Client, interface: &GUID, xml: &str) -> Result<(), S
     let mut reason = 0u32;
     let rc = unsafe {
         WlanSetProfile(
-            client.0,
+            client.raw_handle(),
             interface,
             0,
             &HSTRING::from(xml),
@@ -909,7 +925,7 @@ fn connect_sync(
         dot11BssType: dot11_BSS_type_infrastructure,
         dwFlags: 0,
     };
-    let rc = unsafe { WlanConnect(client.0, &interface, &parameters, None) };
+    let rc = unsafe { WlanConnect(client.raw_handle(), &interface, &parameters, None) };
     let outcome = if rc != 0 {
         Err(format!("Couldn't connect ({rc})"))
     } else {
@@ -928,7 +944,12 @@ fn connect_sync(
                     let _ = set_profile_xml(&client, &interface, &xml);
                 }
                 None => unsafe {
-                    WlanDeleteProfile(client.0, &interface, &HSTRING::from(name.as_str()), None);
+                    WlanDeleteProfile(
+                        client.raw_handle(),
+                        &interface,
+                        &HSTRING::from(name.as_str()),
+                        None,
+                    );
                 },
             }
         }
@@ -960,6 +981,13 @@ mod tests {
         wlan_notification_acm_connection_complete, wlan_notification_acm_disconnected,
         wlan_notification_acm_scan_complete,
     };
+
+    #[test]
+    fn wifi_notification_watcher_is_send_and_sync_for_host_ownership() {
+        fn assert_send_sync<T: Send + Sync>() {}
+
+        assert_send_sync::<super::WifiNotificationWatcher>();
+    }
 
     #[derive(Default)]
     struct RecordingSink(Mutex<Vec<ShellEvent>>);
