@@ -55,6 +55,67 @@ pub struct SettingsExternalChangedPayload {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct BluetoothNearbyDevicePayload {
+    pub id: String,
+    pub name: String,
+    pub kind: String,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum BluetoothPairingKind {
+    Confirm,
+    Display,
+    Provide,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct BluetoothPairingRequestPayload {
+    pub id: String,
+    pub kind: BluetoothPairingKind,
+    pub pin: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct WindowsNotificationPayload {
+    pub id: String,
+    pub windows_id: u32,
+    pub app_id: String,
+    pub app_name: String,
+    pub title: String,
+    pub body: String,
+    pub timestamp: i64,
+    pub active: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct UpdateAvailablePayload {
+    pub available: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub version: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub date: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub body: Option<String>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum AutoUpdatePhase {
+    Checking,
+    Downloading,
+    Installing,
+    Done,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct AutoUpdateStatusPayload {
+    pub status: AutoUpdatePhase,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub progress: Option<u32>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct ShelfPosition {
     pub x: i32,
     pub y: i32,
@@ -124,6 +185,12 @@ pub enum ShellEvent {
     ShelfDragEnter(ShelfDragEnterPayload),
     ShelfDragLeave,
     ShelfDragDrop(ShelfDragDropPayload),
+    BluetoothNearby(Vec<BluetoothNearbyDevicePayload>),
+    BluetoothPairingRequest(BluetoothPairingRequestPayload),
+    WindowsNotificationAdded(WindowsNotificationPayload),
+    WindowsNotificationRemoved(u32),
+    UpdateAvailable(UpdateAvailablePayload),
+    AutoUpdateStatus(AutoUpdateStatusPayload),
 }
 
 impl ShellEvent {
@@ -161,6 +228,12 @@ impl ShellEvent {
             Self::ShelfDragEnter(_) => "shelf-drag-enter",
             Self::ShelfDragLeave => "shelf-drag-leave",
             Self::ShelfDragDrop(_) => "shelf-drag-drop",
+            Self::BluetoothNearby(_) => "bluetooth-nearby",
+            Self::BluetoothPairingRequest(_) => "bluetooth-pairing-request",
+            Self::WindowsNotificationAdded(_) => "windows-notification-added",
+            Self::WindowsNotificationRemoved(_) => "windows-notification-removed",
+            Self::UpdateAvailable(_) => "update-available",
+            Self::AutoUpdateStatus(_) => "auto-update-status",
         }
     }
 
@@ -198,6 +271,12 @@ impl ShellEvent {
             Self::AltTabEdgeHover(payload) => serde_json::to_value(payload),
             Self::ShelfDragEnter(payload) => serde_json::to_value(payload),
             Self::ShelfDragDrop(payload) => serde_json::to_value(payload),
+            Self::BluetoothNearby(payload) => serde_json::to_value(payload),
+            Self::BluetoothPairingRequest(payload) => serde_json::to_value(payload),
+            Self::WindowsNotificationAdded(payload) => serde_json::to_value(payload),
+            Self::WindowsNotificationRemoved(payload) => serde_json::to_value(payload),
+            Self::UpdateAvailable(payload) => serde_json::to_value(payload),
+            Self::AutoUpdateStatus(payload) => serde_json::to_value(payload),
         };
 
         payload.expect("ShellEvent payload types are JSON serializable")
@@ -500,5 +579,108 @@ mod tests {
         let leave = ShellEvent::ShelfDragLeave;
         assert_eq!(leave.event_name(), "shelf-drag-leave");
         assert_eq!(leave.payload(), serde_json::Value::Null);
+    }
+
+    #[test]
+    fn bluetooth_event_payloads_match_existing_shapes() {
+        let nearby = ShellEvent::BluetoothNearby(vec![BluetoothNearbyDevicePayload {
+            id: "device-id".into(),
+            name: "Headphones".into(),
+            kind: "headphones".into(),
+        }]);
+        assert_eq!(nearby.event_name(), "bluetooth-nearby");
+        assert_eq!(
+            nearby.payload(),
+            serde_json::json!([{"id":"device-id","name":"Headphones","kind":"headphones"}])
+        );
+
+        let pairing = ShellEvent::BluetoothPairingRequest(BluetoothPairingRequestPayload {
+            id: "pair-id".into(),
+            kind: BluetoothPairingKind::Confirm,
+            pin: None,
+        });
+        assert_eq!(pairing.event_name(), "bluetooth-pairing-request");
+        assert_eq!(
+            pairing.payload(),
+            serde_json::json!({"id":"pair-id","kind":"confirm","pin":null})
+        );
+    }
+
+    #[test]
+    fn windows_notification_payloads_match_existing_shapes() {
+        let added = ShellEvent::WindowsNotificationAdded(WindowsNotificationPayload {
+            id: "app:7:123".into(),
+            windows_id: 7,
+            app_id: "sample.app".into(),
+            app_name: "Sample".into(),
+            title: "Title".into(),
+            body: "Body".into(),
+            timestamp: 123,
+            active: true,
+        });
+        assert_eq!(added.event_name(), "windows-notification-added");
+        assert_eq!(
+            added.payload(),
+            serde_json::json!({
+                "id":"app:7:123",
+                "windows_id":7,
+                "app_id":"sample.app",
+                "app_name":"Sample",
+                "title":"Title",
+                "body":"Body",
+                "timestamp":123,
+                "active":true
+            })
+        );
+
+        let removed = ShellEvent::WindowsNotificationRemoved(7);
+        assert_eq!(removed.event_name(), "windows-notification-removed");
+        assert_eq!(removed.payload(), serde_json::json!(7));
+    }
+
+    #[test]
+    fn update_payloads_omit_absent_optionals_and_keep_known_statuses() {
+        let no_update = ShellEvent::UpdateAvailable(UpdateAvailablePayload {
+            available: false,
+            version: None,
+            date: None,
+            body: None,
+        });
+        assert_eq!(no_update.event_name(), "update-available");
+        assert_eq!(no_update.payload(), serde_json::json!({"available":false}));
+
+        let update = ShellEvent::UpdateAvailable(UpdateAvailablePayload {
+            available: true,
+            version: Some("1.2.3".into()),
+            date: Some("2026-12-13T00:00:00Z".into()),
+            body: Some("Release notes".into()),
+        });
+        assert_eq!(update.event_name(), "update-available");
+        assert_eq!(
+            update.payload(),
+            serde_json::json!({
+                "available":true,
+                "version":"1.2.3",
+                "date":"2026-12-13T00:00:00Z",
+                "body":"Release notes"
+            })
+        );
+
+        let status_cases = [
+            (AutoUpdatePhase::Checking, None, "checking", None),
+            (AutoUpdatePhase::Downloading, Some(0), "downloading", Some(0)),
+            (AutoUpdatePhase::Downloading, Some(67), "downloading", Some(67)),
+            (AutoUpdatePhase::Installing, None, "installing", None),
+            (AutoUpdatePhase::Done, None, "done", None),
+        ];
+        for (status, progress, expected_status, expected_progress) in status_cases {
+            let event = ShellEvent::AutoUpdateStatus(AutoUpdateStatusPayload { status, progress });
+            assert_eq!(event.event_name(), "auto-update-status");
+            let mut expected = serde_json::json!({"status": expected_status});
+            if let Some(progress) = expected_progress {
+                expected["progress"] = serde_json::json!(progress);
+            }
+            assert_eq!(event.payload(), expected);
+        }
     }
 }
