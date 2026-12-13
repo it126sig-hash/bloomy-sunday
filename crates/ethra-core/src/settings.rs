@@ -1,5 +1,6 @@
 use serde_json::Value;
 use std::collections::HashMap;
+use std::fmt;
 use std::fs::{self, File, OpenOptions};
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
@@ -12,6 +13,43 @@ use std::time::{Duration, SystemTime};
 /// This deliberately keeps keys the current UI does not know about so a
 /// Slint host can update one setting without deleting newer `bloom-*` keys.
 pub type RawSettings = HashMap<String, String>;
+
+/// An arbitrary JSON-valued settings object. Unlike [`RawSettings`], this
+/// document preserves unknown keys and nested/non-string values verbatim.
+pub type SettingsDocument = HashMap<String, Value>;
+
+#[derive(Debug)]
+pub enum SettingsDocumentReadError {
+    Read(io::Error),
+    InvalidJson(serde_json::Error),
+}
+
+impl fmt::Display for SettingsDocumentReadError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Read(error) => error.fmt(f),
+            Self::InvalidJson(error) => error.fmt(f),
+        }
+    }
+}
+
+impl std::error::Error for SettingsDocumentReadError {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        match self {
+            Self::Read(error) => Some(error),
+            Self::InvalidJson(error) => Some(error),
+        }
+    }
+}
+
+impl SettingsDocumentReadError {
+    fn into_io_error(self) -> io::Error {
+        match self {
+            Self::Read(error) => error,
+            Self::InvalidJson(error) => io::Error::new(io::ErrorKind::InvalidData, error),
+        }
+    }
+}
 
 static RAW_SETTINGS_LOCK: Mutex<()> = Mutex::new(());
 static NEXT_SETTINGS_TEMP_FILE: AtomicU64 = AtomicU64::new(0);
@@ -46,6 +84,33 @@ pub fn lock_settings_file(path: &Path) -> io::Result<SettingsFileLock> {
         .open(lock_path)?;
     file.lock()?;
     Ok(SettingsFileLock { _file: file })
+}
+
+/// Read a generic settings document without filtering, coercing, or normalizing
+/// any key or value. A missing file is an empty document; malformed JSON and
+/// filesystem errors remain distinguishable to host wrappers.
+pub fn read_settings_document(path: &Path) -> Result<SettingsDocument, SettingsDocumentReadError> {
+    let content = match fs::read_to_string(path) {
+        Ok(content) => content,
+        Err(error) if error.kind() == io::ErrorKind::NotFound => {
+            return Ok(SettingsDocument::new());
+        }
+        Err(error) => return Err(SettingsDocumentReadError::Read(error)),
+    };
+    serde_json::from_str(content.trim_start_matches('\u{feff}'))
+        .map_err(SettingsDocumentReadError::InvalidJson)
+}
+
+/// Replace a generic settings document through a same-directory atomic rename.
+/// Existing malformed documents are refused so callers cannot silently erase
+/// data after an earlier read/parse problem. Callers coordinate transactions
+/// with [`lock_settings_file`] and must not nest that lock inside this API.
+pub fn write_settings_document(path: &Path, settings: &SettingsDocument) -> io::Result<()> {
+    let _existing =
+        read_settings_document(path).map_err(SettingsDocumentReadError::into_io_error)?;
+    let content = serde_json::to_vec(settings)
+        .map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error))?;
+    atomic_write_settings_bytes(path, &content)
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -313,6 +378,12 @@ fn validate_raw_settings(settings: &RawSettings) -> io::Result<()> {
 }
 
 fn atomic_write_raw_settings(path: &Path, settings: &RawSettings) -> io::Result<()> {
+    let content = serde_json::to_vec_pretty(settings)
+        .map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error))?;
+    atomic_write_settings_bytes(path, &content)
+}
+
+fn atomic_write_settings_bytes(path: &Path, content: &[u8]) -> io::Result<()> {
     let parent = path
         .parent()
         .filter(|parent| !parent.as_os_str().is_empty())
@@ -324,9 +395,6 @@ fn atomic_write_raw_settings(path: &Path, settings: &RawSettings) -> io::Result<
             "settings path has no file name",
         )
     })?;
-    let content = serde_json::to_vec_pretty(settings)
-        .map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error))?;
-
     let (temporary_path, mut temporary_file) = loop {
         let suffix = NEXT_SETTINGS_TEMP_FILE.fetch_add(1, Ordering::Relaxed);
         let temporary_name = format!(
@@ -347,7 +415,7 @@ fn atomic_write_raw_settings(path: &Path, settings: &RawSettings) -> io::Result<
     };
 
     let write_result = temporary_file
-        .write_all(&content)
+        .write_all(content)
         .and_then(|()| temporary_file.sync_all());
     drop(temporary_file);
     if let Err(error) = write_result {
@@ -416,6 +484,65 @@ mod tests {
         fn drop(&mut self) {
             let _ = fs::remove_dir_all(&self.directory);
         }
+    }
+
+    #[test]
+    fn generic_settings_document_roundtrips_nested_unknown_values() {
+        let file = TempSettingsFile::new();
+        let settings = SettingsDocument::from([
+            (
+                "bloom-future-setting".into(),
+                serde_json::json!({"nested":[1,true,null,{"mode":"future"}]}),
+            ),
+            ("custom-extension".into(), serde_json::json!(false)),
+        ]);
+
+        write_settings_document(&file.path, &settings).unwrap();
+        assert_eq!(read_settings_document(&file.path).unwrap(), settings);
+
+        let replacement = SettingsDocument::from([("unrelated".into(), serde_json::json!([2, 3]))]);
+        write_settings_document(&file.path, &replacement).unwrap();
+        assert_eq!(read_settings_document(&file.path).unwrap(), replacement);
+    }
+
+    #[test]
+    fn generic_settings_document_accepts_bom_and_missing_files() {
+        let file = TempSettingsFile::new();
+        assert!(read_settings_document(&file.path).unwrap().is_empty());
+
+        fs::write(
+            &file.path,
+            b"\xEF\xBB\xBF{\"bloom-future\":{\"enabled\":true}}",
+        )
+        .unwrap();
+        assert_eq!(
+            read_settings_document(&file.path).unwrap()["bloom-future"],
+            serde_json::json!({"enabled": true})
+        );
+    }
+
+    #[test]
+    fn generic_settings_document_refuses_malformed_replacement() {
+        let file = TempSettingsFile::new();
+        let malformed = br#"{"bloom-nested":["incomplete"}"#;
+        fs::write(&file.path, malformed).unwrap();
+        let replacement = SettingsDocument::from([("bloom-new".into(), serde_json::json!(true))]);
+
+        assert!(write_settings_document(&file.path, &replacement).is_err());
+        assert_eq!(fs::read(&file.path).unwrap(), malformed);
+    }
+
+    #[test]
+    fn atomic_settings_document_write_cleans_temp_after_replace_error() {
+        let file = TempSettingsFile::new();
+        fs::create_dir(&file.path).unwrap();
+
+        assert!(atomic_write_settings_bytes(&file.path, b"{}").is_err());
+        let entries: Vec<_> = fs::read_dir(&file.directory)
+            .unwrap()
+            .map(|entry| entry.unwrap().file_name())
+            .collect();
+        assert_eq!(entries, vec![std::ffi::OsString::from("settings.json")]);
     }
 
     #[test]

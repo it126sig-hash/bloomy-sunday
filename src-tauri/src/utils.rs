@@ -1052,11 +1052,14 @@ pub fn get_now_ms() -> i64 {
 pub fn read_settings_file(
     path: &std::path::Path,
 ) -> Result<std::collections::HashMap<String, serde_json::Value>, String> {
-    match std::fs::read_to_string(path) {
-        Ok(content) => serde_json::from_str(content.trim_start_matches('\u{feff}'))
-            .map_err(|e| format!("Invalid settings file: {e}")),
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(Default::default()),
-        Err(e) => Err(format!("Could not read settings file: {e}")),
+    match ethra_core::settings::read_settings_document(path) {
+        Ok(settings) => Ok(settings),
+        Err(ethra_core::settings::SettingsDocumentReadError::InvalidJson(error)) => {
+            Err(format!("Invalid settings file: {error}"))
+        }
+        Err(ethra_core::settings::SettingsDocumentReadError::Read(error)) => {
+            Err(format!("Could not read settings file: {error}"))
+        }
     }
 }
 
@@ -1181,8 +1184,7 @@ pub fn write_settings_file(
     path: &std::path::Path,
     settings: &std::collections::HashMap<String, serde_json::Value>,
 ) -> Result<(), String> {
-    let content = serde_json::to_vec(settings).map_err(|e| e.to_string())?;
-    atomic_write_file(path, &content)
+    ethra_core::settings::write_settings_document(path, settings).map_err(|error| error.to_string())
 }
 
 /// The four webviews may save at once. Keep each read/modify/write transaction
@@ -1568,6 +1570,23 @@ mod tests {
         std::fs::write(&path, "{invalid").unwrap();
         assert!(super::save_setting_file(&path, "bloom-another".into(), "true".into()).is_err());
         assert_eq!(std::fs::read_to_string(&path).unwrap(), "{invalid");
+        std::fs::remove_dir_all(path.parent().unwrap()).unwrap();
+    }
+
+    #[test]
+    fn settings_document_wrappers_preserve_arbitrary_json_values() {
+        let _guard = TEST_SETTINGS_LOCK.lock().unwrap();
+        let path = test_settings_path();
+        let settings = HashMap::from([
+            (
+                "bloom-unknown-future".to_string(),
+                serde_json::json!({"nested":[1, false, null, {"keep":"all"}]}),
+            ),
+            ("extension-key".to_string(), serde_json::json!(42)),
+        ]);
+
+        super::write_settings_file(&path, &settings).unwrap();
+        assert_eq!(super::read_settings_file(&path).unwrap(), settings);
         std::fs::remove_dir_all(path.parent().unwrap()).unwrap();
     }
 
