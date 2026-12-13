@@ -1272,13 +1272,16 @@ dependencies = [
 name = "ethra-win32"
 version = "0.1.0"
 dependencies = [
+ "base64 0.22.1",
  "ethra-core",
+ "image",
  "raw-window-handle",
  "serde",
  "windows 0.62.2",
  "windows-collections",
  "windows-core 0.62.2",
  "wmi",
+ "zip",
 ]
 
 [[package]]
