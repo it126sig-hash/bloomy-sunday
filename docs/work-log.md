@@ -11,7 +11,7 @@
 | Urutan | Tanggal | Modul / Area | Mode / Tier | Judul Pekerjaan | Status | Work Doc / Referensi | Commit |
 |---|---|---|---|---|---|---|---|
 | `#001` | `2026-12-12` | `docs` / `orchestrator` | `CHORE` / `LITE` | Inventaris kode migrasi Slint, autorun `/bloom-orchestrator`, aturan wajib baca inventaris, log pekerjaan & tanggal+urutan plan | `COMPLETED` | [code-inventory.md](./code-inventory.md) | `docs(orchestrator)` |
-| `#003` | `2026-12-12` | `slint-migration` | `REFACTOR` / `FULL` | Menuntaskan prasyarat Slint sebelum Notch | `IN_PROGRESS` | [work doc #003](./2026-12-12-003-slint-prerequisites.md) | `A1 1c543f7`, `A2 a8c5955`, `B1 a8b6bff/92bc6f9`, `B2a fa817ac`, `B2b 01b9224`, `B3 9c27f22`, `C1 24474d9`, `C2a 532db39`, `C2b1 586aa2a`, `C2b2a pending` |
+| `#003` | `2026-12-12` | `slint-migration` | `REFACTOR` / `FULL` | Menuntaskan prasyarat Slint sebelum Notch | `IN_PROGRESS` | [work doc #003](./2026-12-12-003-slint-prerequisites.md) | `A1 1c543f7`, `A2 a8c5955`, `B1 a8b6bff/92bc6f9`, `B2a fa817ac`, `B2b 01b9224`, `B3 9c27f22`, `C1 24474d9`, `C2a 532db39`, `C2b1 586aa2a`, `C2b2a 678d0c9` |
 
 ---
 
@@ -41,4 +41,4 @@
   8. Fase C1 menambahkan raw-map settings store di `ethra-core` yang menjaga key `bloom-*` tak dikenal, menyimpan nilai sebagai string, mendukung BOM/file hilang, menolak overwrite file rusak, dan menguji update antar-thread. QA dan seluruh gate workspace lulus. Mutex masih process-local. **Checkpoint:** `24474d9`.
   9. Fase C2a menambahkan `ShellEvent` bertipe untuk sepuluh event inti, DTO payload, `EventSink`, serta kontrak `WindowController`; QA dan seluruh gate workspace lulus (14 tes). Event lain dan adapter host belum dikerjakan; adapter harus mengirim payload inner variant agar kompatibel dengan listener lama. **Checkpoint:** `532db39`.
   10. Fase C2b1 menambahkan 13 event interaksi dengan nama kompatibel dan payload raw; `ShellEvent` tidak lagi serializable sebagai envelope. QA memeriksa emitter Tauri, bentuk JSON, dan workspace gate (16 tes) PASS. Event domain kompleks dan adapter runtime masih menunggu. **Checkpoint:** `586aa2a`.
-  11. Fase C2b2a menambahkan payload typed untuk 5 event Alt+Tab dan 3 event Shelf. QA cocokkan bentuk JSON files/text, posisi Shelf, dan enum Alt+Tab dengan listener lama; gate workspace (18 tes) PASS. Event Bluetooth/notifications/updater dan adapter runtime belum ada. **Checkpoint:** menunggu commit.
+  11. Fase C2b2a menambahkan payload typed untuk 5 event Alt+Tab dan 3 event Shelf. QA cocokkan bentuk JSON files/text, posisi Shelf, dan enum Alt+Tab dengan listener lama; gate workspace (18 tes) PASS. Event Bluetooth/notifications/updater dan adapter runtime belum ada. **Checkpoint:** `678d0c9`.

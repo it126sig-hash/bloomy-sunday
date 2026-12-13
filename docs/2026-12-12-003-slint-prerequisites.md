@@ -30,7 +30,7 @@
 | **C2a** | ShellEvent inti, EventSink dan kontrak WindowController | `bloom-rust` + `bloom-qa` | `DONE` | `532db39` | 10 event inti dan DTO payload bertipe cocok dengan kontrak Tauri; tidak ada emitter yang dipindah. |
 | **C2b** | Lengkapi katalog event dan payload domain | `bloom-rust` | `IN_PROGRESS` | `-` | C2b1 + C2b2a memetakan 31 event; domain Bluetooth, notifications, updater dan event lain masih menunggu. |
 | **C2b1** | Event interaksi dan hover sederhana | `bloom-rust` + `bloom-qa` | `DONE` | `586aa2a` | 13 event ditambahkan; `payload()` mengeluarkan bentuk JSON mentah kompatibel, tanpa envelope enum. |
-| **C2b2a** | Event Alt+Tab dan Shelf | `bloom-rust` + `bloom-qa` | `DONE` | `pending` | Alt+Tab dan Shelf raw payload cocok dengan listener/emitter lama; belum ada runtime bridge. |
+| **C2b2a** | Event Alt+Tab dan Shelf | `bloom-rust` + `bloom-qa` | `DONE` | `678d0c9` | Alt+Tab dan Shelf raw payload cocok dengan listener/emitter lama; belum ada runtime bridge. |
 | **C2b2b** | Event Bluetooth, notifications dan updater | `bloom-rust` | `TODO` | `-` | Termasuk discovery/pairing, added/removed notifications dan status update. |
 | **C3** | Adapter WindowController dan EventSink ke host Slint | `bloom-rust` | `TODO` | `-` | Implementasi runtime setelah kontrak core lengkap. |
 | **D** | Port domain backend core/Win32 | `bloom-rust` | `TODO` | `-` | Dipecah per domain, tiap subfase maksimal 4 file. |
@@ -108,7 +108,7 @@
 - **File:** `crates/ethra-core/src/{events.rs,alttab.rs}`.
 - **Implementasi:** Menambahkan 5 event Alt+Tab (`open/cycle/confirm/close/edge-hover`) dan 3 event Shelf (`drag-enter/leave/drop`). Payload Alt+Tab memakai mode/source snake_case; payload Shelf typed untagged files/text mempertahankan posisi `{x,y}` hanya saat enter. `ShellEvent::payload()` menghasilkan JSON inner payload yang cocok dengan Tauri.
 - **Verifikasi:** QA independen PASS; `cargo check --workspace --locked`, `cargo clippy --workspace --all-targets --locked`, `cargo test --workspace --locked` (17 core + 1 win32 lulus), dan `git diff --check` PASS. Runtime event bridge belum tersambung.
-- **Status:** `DONE`; checkpoint menunggu commit.
+- **Status:** `DONE`; checkpoint `678d0c9`.
 
 ## 4. Ringkasan File Final
 
