@@ -5,5 +5,6 @@ pub mod icon;
 pub mod mouse;
 pub mod notifications;
 pub mod peek;
+pub mod wifi;
 pub mod window;
 pub mod window_controller;
