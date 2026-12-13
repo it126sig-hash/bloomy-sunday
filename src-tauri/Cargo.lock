@@ -444,6 +444,7 @@ version = "0.5.5"
 dependencies = [
  "base64 0.22.1",
  "ethra-core",
+ "ethra-win32",
  "image",
  "rustfft",
  "serde",
@@ -1265,6 +1266,18 @@ version = "0.1.0"
 dependencies = [
  "serde",
  "serde_json",
+]
+
+[[package]]
+name = "ethra-win32"
+version = "0.1.0"
+dependencies = [
+ "ethra-core",
+ "raw-window-handle",
+ "serde",
+ "windows 0.62.2",
+ "windows-core 0.62.2",
+ "wmi",
 ]
 
 [[package]]
