@@ -1,6 +1,6 @@
 use serde_json::Value;
 use std::collections::HashMap;
-use std::fs::{self, OpenOptions};
+use std::fs::{self, File, OpenOptions};
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -15,6 +15,38 @@ pub type RawSettings = HashMap<String, String>;
 
 static RAW_SETTINGS_LOCK: Mutex<()> = Mutex::new(());
 static NEXT_SETTINGS_TEMP_FILE: AtomicU64 = AtomicU64::new(0);
+
+/// An exclusive lock on the persistent sibling `<settings-file>.lock` file.
+/// The lock file is intentionally left in place so every process coordinates
+/// through the same filesystem object; dropping this guard releases the lock.
+pub struct SettingsFileLock {
+    _file: File,
+}
+
+/// Acquire an exclusive cross-process lock associated with a settings path.
+/// Callers that also use an in-process mutex must acquire that mutex first.
+pub fn lock_settings_file(path: &Path) -> io::Result<SettingsFileLock> {
+    let parent = path
+        .parent()
+        .filter(|parent| !parent.as_os_str().is_empty())
+        .unwrap_or(Path::new("."));
+    fs::create_dir_all(parent)?;
+    let file_name = path.file_name().ok_or_else(|| {
+        io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "settings path has no file name",
+        )
+    })?;
+    let lock_path = parent.join(format!("{}.lock", file_name.to_string_lossy()));
+    let file = OpenOptions::new()
+        .read(true)
+        .write(true)
+        .create(true)
+        .truncate(false)
+        .open(lock_path)?;
+    file.lock()?;
+    Ok(SettingsFileLock { _file: file })
+}
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct EthraSettings {
@@ -192,6 +224,7 @@ pub fn write_raw_settings(path: &Path, settings: &RawSettings) -> io::Result<()>
     let _guard = RAW_SETTINGS_LOCK
         .lock()
         .map_err(|_| io::Error::other("settings file lock is poisoned"))?;
+    let _file_guard = lock_settings_file(path)?;
     let _existing = read_raw_settings_unlocked(path)?;
     validate_raw_settings(settings)?;
     atomic_write_raw_settings(path, settings)
@@ -206,6 +239,7 @@ where
     let _guard = RAW_SETTINGS_LOCK
         .lock()
         .map_err(|_| io::Error::other("settings file lock is poisoned"))?;
+    let _file_guard = lock_settings_file(path)?;
     let mut settings = read_raw_settings_unlocked(path)?;
     update(&mut settings);
     validate_raw_settings(&settings)?;
@@ -357,6 +391,8 @@ pub fn watch_settings_file(path: PathBuf, on_change: Arc<dyn Fn(EthraSettings) +
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::process::{Command, Stdio};
+    use std::time::Instant;
 
     struct TempSettingsFile {
         directory: PathBuf,
@@ -503,5 +539,146 @@ mod tests {
                 Some(&index.to_string())
             );
         }
+    }
+
+    #[test]
+    fn path_lock_child_process_entrypoint() {
+        let Some(path) = std::env::var_os("ETHRA_SETTINGS_LOCK_CHILD_PATH") else {
+            return;
+        };
+        let marker = std::env::var_os("ETHRA_SETTINGS_LOCK_CHILD_MARKER").unwrap();
+        let _guard = lock_settings_file(Path::new(&path)).unwrap();
+        fs::write(marker, b"acquired").unwrap();
+    }
+
+    #[test]
+    fn path_update_child_process_entrypoint() {
+        let Some(path) = std::env::var_os("ETHRA_SETTINGS_UPDATE_CHILD_PATH") else {
+            return;
+        };
+        let key = std::env::var("ETHRA_SETTINGS_UPDATE_CHILD_KEY").unwrap();
+        let value = std::env::var("ETHRA_SETTINGS_UPDATE_CHILD_VALUE").unwrap();
+        let ready = std::env::var_os("ETHRA_SETTINGS_UPDATE_CHILD_READY").unwrap();
+        let start = std::env::var_os("ETHRA_SETTINGS_UPDATE_CHILD_START").unwrap();
+        fs::write(ready, b"ready").unwrap();
+        while !Path::new(&start).exists() {
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        update_raw_settings(Path::new(&path), |settings| {
+            settings.insert(key, value);
+        })
+        .unwrap();
+    }
+
+    #[test]
+    fn path_lock_blocks_another_process_until_guard_drops() {
+        let file = TempSettingsFile::new();
+        let marker = file.directory.join("child-acquired");
+        let _ = fs::remove_file(&marker);
+        let guard = lock_settings_file(&file.path).unwrap();
+        let mut child = Command::new(std::env::current_exe().unwrap())
+            .arg("--exact")
+            .arg("settings::tests::path_lock_child_process_entrypoint")
+            .env("ETHRA_SETTINGS_LOCK_CHILD_PATH", &file.path)
+            .env("ETHRA_SETTINGS_LOCK_CHILD_MARKER", &marker)
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+            .unwrap();
+
+        let deadline = Instant::now() + Duration::from_secs(2);
+        while !marker.exists() && Instant::now() < deadline {
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        assert!(!marker.exists(), "child acquired a held path lock");
+
+        drop(guard);
+        let status = child.wait().unwrap();
+        assert!(status.success(), "child process failed: {status}");
+        assert_eq!(fs::read(&marker).unwrap(), b"acquired");
+
+        // The persistent lock file remains available and can be locked again.
+        drop(lock_settings_file(&file.path).unwrap());
+    }
+
+    #[test]
+    fn separate_process_updates_keep_disjoint_keys() {
+        let file = TempSettingsFile::new();
+        let start = file.directory.join("start-updates");
+        let children: Vec<_> = (0..2)
+            .map(|index| {
+                let ready = file.directory.join(format!("ready-{index}"));
+                let child = Command::new(std::env::current_exe().unwrap())
+                    .arg("--exact")
+                    .arg("settings::tests::path_update_child_process_entrypoint")
+                    .env("ETHRA_SETTINGS_UPDATE_CHILD_PATH", &file.path)
+                    .env(
+                        "ETHRA_SETTINGS_UPDATE_CHILD_KEY",
+                        format!("bloom-process-{index}"),
+                    )
+                    .env(
+                        "ETHRA_SETTINGS_UPDATE_CHILD_VALUE",
+                        format!("value-{index}"),
+                    )
+                    .env("ETHRA_SETTINGS_UPDATE_CHILD_READY", &ready)
+                    .env("ETHRA_SETTINGS_UPDATE_CHILD_START", &start)
+                    .stdout(Stdio::null())
+                    .stderr(Stdio::null())
+                    .spawn()
+                    .unwrap();
+                (child, ready)
+            })
+            .collect();
+
+        let deadline = Instant::now() + Duration::from_secs(5);
+        while children.iter().any(|(_, ready)| !ready.exists()) && Instant::now() < deadline {
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        assert!(children.iter().all(|(_, ready)| ready.exists()));
+        fs::write(&start, b"go").unwrap();
+
+        for (mut child, _) in children {
+            let status = child.wait().unwrap();
+            assert!(status.success(), "child process failed: {status}");
+        }
+        let settings = load_raw_settings(&file.path).unwrap();
+        assert_eq!(settings.len(), 2);
+        assert_eq!(settings.get("bloom-process-0").map(String::as_str), Some("value-0"));
+        assert_eq!(settings.get("bloom-process-1").map(String::as_str), Some("value-1"));
+    }
+
+    #[test]
+    fn replace_and_update_are_serialized() {
+        let file = TempSettingsFile::new();
+        let (entered_tx, entered_rx) = std::sync::mpsc::channel();
+        let (release_tx, release_rx) = std::sync::mpsc::channel();
+        let update_path = file.path.clone();
+        let updater = std::thread::spawn(move || {
+            update_raw_settings(&update_path, |settings| {
+                entered_tx.send(()).unwrap();
+                release_rx.recv().unwrap();
+                settings.insert("bloom-update".into(), "kept-until-replace".into());
+            })
+            .unwrap();
+        });
+        entered_rx.recv().unwrap();
+
+        let replace_path = file.path.clone();
+        let (replace_started_tx, replace_started_rx) = std::sync::mpsc::channel();
+        let replacement = RawSettings::from([("bloom-replaced".into(), "true".into())]);
+        let replacer = std::thread::spawn(move || {
+            replace_started_tx.send(()).unwrap();
+            write_raw_settings(&replace_path, &replacement).unwrap();
+        });
+        replace_started_rx.recv().unwrap();
+        std::thread::sleep(Duration::from_millis(50));
+        release_tx.send(()).unwrap();
+
+        updater.join().unwrap();
+        replacer.join().unwrap();
+        assert_eq!(
+            load_raw_settings(&file.path).unwrap(),
+            RawSettings::from([("bloom-replaced".into(), "true".into())])
+        );
     }
 }

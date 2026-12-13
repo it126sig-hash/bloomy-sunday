@@ -25,3 +25,4 @@ Migrasikan Bloom dari Tauri + React ke host Slint secara bertahap, sambil menjag
 - 2026-12-13: D3 menyatukan `AudioSessionInfo` ke `ethra-core::audio`, menambahkan serialisasi, dan menjaga export Tauri lama.
 - 2026-12-13: D4 memindahkan `WifiStatus` ke `ethra-core::types`; `Option` tetap diserialisasi sebagai JSON null dan caller Tauri memakai re-export.
 - 2026-12-13: D5 menyatukan `IntRect` dengan `ethra-core::types::ScreenRect`; re-export menjaga import dan bentuk JSON Tauri, dengan tes serialisasi serta round-trip.
+- 2026-12-13: C4 menyatukan path settings Tauri/Slint di `%APPDATA%/bloom/settings.json`, menambahkan OS file lock lintas proses, dan migrasi sekali jalan dari path Tauri lama tanpa menghapus file sumber.

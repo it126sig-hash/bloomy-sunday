@@ -25,8 +25,8 @@
 | **B2a2** | Native move area untuk window frameless | `bloom-rust` | `DONE` | `fa817ac` | `WindowMoveArea` tidak memindahkan window pada PoC; fallback caption drag Win32 berhasil dan tombol tetap interaktif. |
 | **B2b** | Tray icon + menu Muda dengan Slint event loop | `bloom-rust` | `DONE` | `01b9224` | QA statis lulus. Low Integrity diblokir UIPI; run medium-integrity berhasil mendaftarkan tray. User mengonfirmasi ikon tampil dan menu `Show Controls` serta `Quit PoC` berfungsi. |
 | **B3** | SharedPixelBuffer RGBA, font dan hasil renderer/backdrop | `bloom-rust` | `DONE` | `9c27f22` | Software renderer menampilkan sample RGBA per-pixel alpha dan font Syne; build/test lulus dan inspeksi visual PoC lulus. |
-| **C** | EventBus, WindowController, settings compatibility | `bloom-rust` | `IN_PROGRESS` | `-` | C1–C3 menyediakan store, katalog 40 event, EventSink, dan WindowController; producer fitur serta handler produksi belum tersambung. |
-| **C1** | Settings store raw-map kompatibel | `bloom-rust` + `bloom-qa` | `DONE` | `24474d9` | Key `bloom-*` tak dikenal dipertahankan; nilai string; malformed JSON ditolak. Mutex saat ini melindungi writer dalam proses yang sama. |
+| **C** | EventBus, WindowController, settings compatibility | `bloom-rust` | `IN_PROGRESS` | `-` | C1–C4 menyediakan store, katalog 40 event, adapter, serta path dan lock settings bersama; dispatcher dan producer produksi serta validasi lifecycle host masih menunggu. |
+| **C1** | Settings store raw-map kompatibel | `bloom-rust` + `bloom-qa` | `DONE` | `24474d9` | Key `bloom-*` tak dikenal dipertahankan; nilai string; malformed JSON ditolak. C4 melengkapi mutex proses dengan OS file lock lintas proses. |
 | **C2a** | ShellEvent inti, EventSink dan kontrak WindowController | `bloom-rust` + `bloom-qa` | `DONE` | `532db39` | 10 event inti dan DTO payload bertipe cocok dengan kontrak Tauri; tidak ada emitter yang dipindah. |
 | **C2b** | Lengkapi katalog event dan payload domain | `bloom-rust` + `bloom-qa` | `DONE` | `-` | C2b1 + C2b2a + C2b2b + C2b2c memetakan 40 event dengan payload kompatibel. Adapter runtime dibahas di C3. |
 | **C2b1** | Event interaksi dan hover sederhana | `bloom-rust` + `bloom-qa` | `DONE` | `586aa2a` | 13 event ditambahkan; `payload()` mengeluarkan bentuk JSON mentah kompatibel, tanpa envelope enum. |
@@ -36,6 +36,7 @@
 | **C3** | Adapter WindowController dan EventSink ke host Slint | `bloom-rust` + `bloom-qa` | `DONE` | `3320249` | C3a dan C3b menyediakan adapter event loop dan native HWND untuk dua window PoC. Producer/feature callbacks belum dihubungkan; koordinasi lifetime HWND tetap tanggung jawab pemanggil. |
 | **C3a** | Adapter EventSink ke event loop Slint | `bloom-rust` + `bloom-qa` | `DONE` | `78296ae` | Meneruskan nama dan payload raw ke callback di event loop; PoC callback saat ini hanya logger. |
 | **C3b** | Adapter WindowController ke native HWND | `bloom-rust` + `bloom-qa` | `DONE` | `3320249` | Registry HWND thread-safe dan operasi geometry, visibility, click-through, DPI; kontrol native dijalankan pada thread pemanggil. |
+| **C4** | Lock settings lintas proses dan penyatuan path | `bloom-rust` + `bloom-qa` | `DONE` | `pending` | Tauri dan Slint memakai `%APPDATA%/bloom/settings.json`; jalur lama dimigrasikan sekali dengan legacy source tetap utuh dan update berkoordinasi melalui sibling file lock. |
 | **D** | Port domain backend core/Win32 | `bloom-rust` + `bloom-qa` | `IN_PROGRESS` | `-` | D1–D5 memindahkan DTO media/audio/Wi-Fi/rect dan logger; state, updater, serta domain services lainnya masih menunggu subfase berikutnya. |
 | **D1** | Pindahkan DTO MediaSessionItem ke ethra-core | `bloom-rust` + `bloom-qa` | `DONE` | `b867ace` | Satu DTO kanonis di core dengan re-export ke event dan Tauri; shape JSON dipertahankan. |
 | **D2** | Pindahkan logger diagnostik ke ethra-core | `bloom-rust` + `bloom-qa` | `DONE` | `4edd5a1` | Wrapper Tauri menjaga API, lokasi log, panic hook, dan versi startup. |
@@ -175,6 +176,12 @@
 - **Implementasi:** `ScreenRect` kini menjadi tipe kanonis untuk geometri empat field; Tauri mengekspor ulangnya sebagai `IntRect` agar jalur import dan payload command tetap kompatibel. Tes memastikan bentuk JSON dan round-trip deserialisasi.
 - **Verifikasi:** QA independen PASS; workspace check/Clippy/test (33 lulus), Tauri check locked, dan `git diff --check` PASS. Tidak ada perubahan IPC, event, setting, atau perilaku window.
 - **Status:** `DONE`; checkpoint `0829b67`.
+
+### 2026-12-13 — Fase C4 — Settings bersama lintas proses (`bloom-rust` + `bloom-qa`)
+- **File:** `crates/ethra-core/src/settings.rs`, `src-tauri/src/utils.rs`, `src-tauri/src/commands.rs`.
+- **Implementasi:** Menambahkan RAII OS file lock pada file sibling persisten; raw-map core dan Tauri save/import/reset/export/watcher memakai lock yang sama dan path kanonis `%APPDATA%/bloom/settings.json`. Migrasi dari `app_config_dir` lama berlangsung sekali, mempertahankan file sumber, menggabungkan key yang hilang, dan memberi prioritas pada nilai kanonis.
+- **Verifikasi:** QA independen PASS; workspace check/Clippy/test (38 lulus), Tauri check/test (55 lulus, 1 ignored), dan `git diff --check` PASS. Malformed legacy diabaikan jika canonical valid; bila canonical rusak, migrasi menolak perubahan dan file lama tetap utuh.
+- **Status:** `DONE`; checkpoint `akan dicatat setelah commit kode`.
 
 ## 4. Ringkasan File Final
 

@@ -1,0 +1,110 @@
+---
+UserFacing: true
+RequestFeedback: true
+Summary: Plan modular untuk menutup EventBus, WindowController, kompatibilitas settings, dan port backend Slint Fase C-D pada plan #003.
+---
+
+# Plan Penyelesaian Fase C dan D — Prasyarat Slint
+
+## 1. Identitas Plan
+
+- **Tanggal Plan:** `2026-12-13`
+- **Urutan Plan:** `#003` — kelanjutan plan aktif, bukan plan baru.
+- **Modul/Surface:** `slint-migration`
+- **Mode & Tier:** `REFACTOR` | `FULL`
+- **Rujukan:** [work doc #003](docs/2026-12-12-003-slint-prerequisites.md), [roadmap Slint](docs/slint-migration-plan.md), [inventaris kode](docs/code-inventory.md)
+- **Plan Notch #002:** tetap terpisah dan tidak diubah.
+
+## 2. Tujuan & Batas
+
+1. Menutup Fase C: settings aman dipakai saat Tauri dan Slint berjalan berdampingan; EventSink memiliki dispatcher runtime dan menerima event dari producer yang sudah dimigrasikan; WindowController lulus pemeriksaan lifecycle host.
+2. Menutup Fase D sebagai port Fase 1 roadmap: logika domain yang dapat dipakai ulang berada di `ethra-core`/`ethra-win32`, sedangkan `src-tauri` hanya menyisakan adapter kompatibilitas selama transisi.
+3. Mempertahankan nama dan payload 40 `ShellEvent`, key/nilai settings `bloom-*`, lokasi `%APPDATA%/bloom`, serta perilaku Tauri yang aktif.
+4. Mempertahankan pemulihan taskbar, crash marker, watchdog, single-instance, dan pembersihan AppBar pada setiap jalur shutdown/restart.
+
+### Asumsi yang Perlu Disepakati
+
+> [!IMPORTANT]
+> 1. C tidak mensyaratkan implementasi seluruh 40 handler fitur UI. Fase C menyediakan jalur event umum yang teruji dan menghubungkan producer yang sudah dimigrasikan; parity UI tiap fitur tetap dikerjakan pada fase Settings/Overlay/Notch.
+> 2. Tauri tetap berjalan side-by-side hingga cutover Fase 7. Karena itu, penulisan `settings.json` dari dua proses harus memakai satu mekanisme writer lintas proses atau strategi single-writer yang terdokumentasi dan ditegakkan.
+> 3. Fase D memakai nama crate aktual `ethra-*`; dokumentasi #002 yang masih menyebut `bloom-core`/`bloom-win32` tidak menjadi target implementasi.
+> 4. Tiap subfase mengunci file aktualnya lewat CodeGraph sebelum implementasi; tabel di bawah membatasi tanggung jawab dan ukuran, sedangkan file target baru disesuaikan bila pemetaan caller menunjukkan kebutuhan.
+
+## 3. Status dan Temuan Awal
+
+- C1 raw settings map, C2 katalog event 40 varian, C3a `SlintEventSink`, dan C3b `Win32WindowController` sudah memiliki checkpoint.
+- Callback `ethra-app` saat ini hanya logger. Producer/handler produksi belum dihubungkan.
+- `RAW_SETTINGS_LOCK` hanya mengunci proses yang sama; Tauri masih punya jalur IO settings sendiri. Tauri `app_config_dir()` juga berbeda dari path kanonis core (`%APPDATA%/bloom`), sehingga C4 mencakup penyatuan path dan migrasi aman dari file legacy.
+- Operasi `Win32WindowController` dijalankan pada thread pemanggil; lifetime HWND dan DPI-awareness bergantung pada caller.
+- D1–D5 sudah memindahkan/menyatukan `MediaSessionItem`, logger, `AudioSessionInfo`, `WifiStatus`, dan `IntRect`/`ScreenRect`.
+- Masih ada `state`, `updater`, settings/utils, domain Win32, services, dan logika command yang terikat ke Tauri. Roadmap Fase 1 mensyaratkan test port dan nol referensi `tauri::` di `ethra-core` serta `ethra-win32`.
+
+## 4. Urutan Fase C — Tutup Kontrak Runtime
+
+Semua fase diurutkan. Lanjut ke fase berikutnya setelah exit criteria fase aktif lulus dan checkpoint tercatat.
+
+| Fase | Lingkup dan batas file | Exit criteria |
+|---|---|---|
+| **C4 — Settings lintas proses** | `crates/ethra-core/src/settings.rs`, `src-tauri/src/utils.rs`, `src-tauri/src/commands.rs` | Tauri dan Slint memakai `%APPDATA%/bloom/settings.json`; migrasi sekali jalan dari direktori Tauri lama memakai marker, merge dengan konflik kanonis-menang, dan membiarkan sumber lama utuh; save/import/reset memakai lock lintas proses yang sama; update parsial menjaga key lain dan nilai; malformed JSON tidak tertimpa; uji writer lintas proses lulus di Windows. |
+| **C5 — Dispatcher EventSink** | `crates/ethra-app/src/event_sink.rs`, `crates/ethra-app/src/main.rs`, maksimal satu file test | Ganti logger PoC dengan dispatcher yang bisa mendaftarkan/menangani callback; dispatch tetap di event loop Slint; uji event sampai ke callback dan pastikan error enqueue diteruskan. Semua 40 nama/payload tetap lolos kontrak yang ada. |
+| **C6a — Producer Alt+Tab** | `crates/ethra-win32/src/alttab.rs`, bridge Alt+Tab di `crates/ethra-overlay/src/bridge/`, maksimal dua file tambahan | Producer memakai injeksi `EventSink`/adapter bertipe; nama dan payload Alt+Tab tetap sama; tidak ada emit ganda atau ketergantungan baru pada `AppHandle` di producer yang dipindahkan. |
+| **C6b — Producer mouse/edge** | `crates/ethra-win32/src/mouse.rs`, adapter host/overlay terkait, maksimal dua file tambahan | Event edge, pointer, overlap yang sudah dimigrasikan dikirim lewat sink; payload cocok kontrak dan hook berhenti bersih saat shutdown. |
+| **C7 — WindowController host lifecycle** | `crates/ethra-app/src/main.rs`, `crates/ethra-win32/src/window_controller.rs`, maksimal dua file test/bridge | Registrasi dilakukan setelah HWND siap; unregister pada exit normal dan kegagalan setup; geometri, visibility dan click-through diuji pada dua window; batas thread/DPI dinyatakan dan dipatuhi. |
+| **C8 — QA dan penutupan C** | Tidak mengubah kode kecuali remediasi fase terpisah; docs #003 dan `MODULE.md` | QA independen lulus; semua producer yang telah dimigrasikan tercatat; C ditandai `DONE` hanya setelah C4–C7 lulus. Handler UI fitur yang belum dimigrasikan tetap menjadi item E/G. |
+
+### Gate Fase C
+
+- `cargo check --workspace --locked`, `cargo clippy --workspace --all-targets --locked`, `cargo test --workspace --locked`, `src-tauri cargo check --locked`, `git diff --check`.
+- Smoke test Windows: dua window Slint, event loop dispatch, registrasi/unregistrasi HWND, operasi controller dan shutdown normal.
+- Uji settings saat dua proses hidup: update serentak tidak kehilangan key; key asing dan bentuk string tetap terjaga.
+- Audit CodeGraph callers untuk producer, sink, dispatcher dan operasi window; kontrak seluruh event yang sudah dikatalogkan tetap kompatibel.
+
+## 5. Urutan Fase D — Port Domain Backend
+
+Tiap entri D berikut adalah satu atau beberapa subfase kecil. Pecah `services.rs` dan `commands.rs` berdasarkan domain, maksimal empat file per subfase; jangan memindahkan file raksasa utuh sekaligus.
+
+| Fase | Lingkup utama | Target modular | Exit criteria |
+|---|---|---|---|
+| **D6a — DTO bersama tersisa** | DTO di `src-tauri/src/types.rs` | `ethra-core/src/types.rs` dan re-export Tauri; maksimal empat file | Tidak ada definisi duplikat untuk DTO yang sudah menjadi kontrak lintas host; serialisasi kompatibel; caller Tauri tetap compile. |
+| **D6b — State host-independent** | Pisahkan atomics/cache/state domain dari `AppHandle`, posisi/ukuran Tauri, dan handle host | `src-tauri/src/state.rs`, modul baru di `ethra-core`, maksimal dua adapter | Core bebas `tauri::`; state host-specific diinjeksi; lifecycle, lock dan ownership setiap static terdokumentasi dan diuji. |
+| **D7 — Updater** | Pisahkan parsing manifest, version/state logic, signature/download orchestration dari command facade Tauri | `src-tauri/src/updater.rs`, modul `ethra-core` updater, maksimal dua file tambahan | Pure logic dan persisted state diuji; wrapper Tauri menjaga command/event lama; core bebas `tauri::`. |
+| **D8a — Settings IO dan utilitas data** | Pindahkan utilitas settings/cache/pinned-app yang platform-agnostik | `src-tauri/src/utils.rs`, `crates/ethra-core/src/settings.rs`, maksimal dua file | API raw-map tetap menjaga key asing/nilai string; import/export/reset dan cache punya caller yang jelas; tidak ada lost update lintas proses. |
+| **D8b — Monitor, DPI, icon, thumbnail primitives** | Ekstrak operasi Windows dari `utils.rs` | `crates/ethra-win32/src/{window,icon}.rs` dan wrapper sumber, maksimal empat file | API menyediakan tipe core atau raw RGBA; test helper murni lulus; caller Tauri/Slint tetap kompatibel. |
+| **D9 — Notifications** | Listener dan operasi WinRT notifikasi | `src-tauri/src/notifications.rs`, modul `ethra-win32`, bridge tipis bila perlu | Permission, list/remove/clear/open dan event berjalan lewat adapter; listener dihentikan saat shutdown; tidak ada `tauri::` di modul Win32. |
+| **D10 — Wi-Fi** | Native Wi-Fi API dan notification watcher | `src-tauri/src/wifi.rs`, modul `ethra-win32`, adapter event | Scan/connect/disconnect/forget dan notification parity terjaga; payload memakai EventSink; watcher dibersihkan aman. |
+| **D11 — Bluetooth** | WinRT device/radio, discovery dan pairing | `src-tauri/src/bluetooth.rs`, modul `ethra-win32`, adapter event | List/connect/discovery/pair/unpair dan pairing payload kompatibel; watcher memiliki lifecycle eksplisit; tidak ada AppHandle di domain Win32. |
+| **D12 — Shelf** | OLE drop target, preview/thumbnail, open/prune | `src-tauri/src/shelf.rs`, `shelf_preview.rs`, modul `ethra-win32`/core, maksimal empat file tiap subfase | Drop target didaftarkan/dilepas mengikuti HWND; preview/file/text payload dan cache tetap kompatibel; test yang ada ikut dipindah. |
+| **D13 — Dock extras** | Folder, drive, recycle bin, open/eject | `src-tauri/src/dock_extras.rs`, modul `ethra-win32`, bridge tipis | Perilaku open/eject dan error Windows terjaga; fungsi domain tidak bergantung pada Tauri. |
+| **D14 — System tray** | Scraper UIA/Win32, aktivasi dan context menu | `src-tauri/src/tray.rs`, modul `ethra-win32` tray, adapter host | Enumerasi, ikon, aktivasi dan native menu sama; lifetime COM/UIA dan tray bersih; cakupan integritas proses dicatat. |
+| **D15a — Keyboard dan Alt+Tab hooks** | Potongan keyboard hook dari `services.rs` | `services.rs`, modul `ethra-win32/alttab.rs`, maksimal dua file tambahan | Hook lifecycle tidak bocor; shortcut/selection parity teruji; event keluar melalui injected sink. |
+| **D15b — AppBar/taskbar lifecycle** | AppBar, hide/restore, watchdog, crash marker, single-instance | `services.rs`, `utils.rs`, `state.rs`, modul Win32 khusus, maksimal empat file | Semua jalur exit/restart/crash memulihkan taskbar dan melepas AppBar; watchdog dan marker teruji; tidak mengubah invariant Bloom. |
+| **D15c — Audio, SMTC dan visualizer** | WASAPI sessions, media session, FFT, native OSD | `services.rs`, `crates/ethra-win32/src/audio.rs`, DTO/bridge terkait, maksimal empat file | Kontrol dan payload media/audio tetap kompatibel; worker berhenti aman; visualizer dibatasi saat UI tidak aktif. |
+| **D15d — Display, monitor dan capture** | Brightness/accent watcher, monitor/window events, DWM thumbnails | `services.rs`, modul Win32 display/thumbnail, maksimal empat file | DPI/multi-monitor dan raw RGBA benar; watchers dilepas; caller lama tetap terlayani. |
+| **D16a–D16d — Command domain slices** | Pecah `commands.rs` per window/lifecycle, apps/dock, media/audio/display, settings/system | `src-tauri/src/commands.rs` plus maksimal tiga modul target per subfase | Command Tauri menjadi adapter tipis; logika berada di core/Win32/bridge; `generate_handler!` dan bentuk return tetap kompatibel selama side-by-side. |
+| **D17 — Gate port backend** | Caller audit, taskbar/AppBar audit, penyelarasan docs | Workspace target dan docs terkait | Test lama sudah berada di crate target; `cargo check/clippy/test --workspace --locked` lulus; tidak ada referensi `tauri::` di `ethra-core`/`ethra-win32`; status D dapat ditutup. |
+
+### Aturan Pemecahan D15 dan D16
+
+- D15a–D15d dan D16a–D16d hanya judul kelompok; implementasi tetap dilakukan satu subfase kecil pada satu waktu dan checkpoint terpisah.
+- Sebelum tiap subfase, explorer memetakan simbol/callers dan menyusun daftar file aktual 1–4. Bila tidak muat, pecah lagi sebelum delegasi.
+- Perubahan lintas crate dilakukan berurutan: kontrak/tipenya dulu, implementasi domain berikutnya, adapter Tauri/host setelahnya.
+
+### Gate Fase D
+
+- Untuk setiap subfase Rust: `cargo check --workspace --locked`, `cargo clippy --workspace --all-targets --locked`, `cargo test --workspace --locked`, `src-tauri cargo check --locked` selama adapter Tauri masih dipakai, dan `git diff --check`.
+- QA independen mengaudit CodeGraph callers, kompatibilitas event/settings, watcher cleanup, serta seluruh jalur taskbar/AppBar.
+- Fase D hanya `DONE` setelah modul domain yang dijadwalkan di atas selesai dan gate Fase 1 roadmap (termasuk nol `tauri::` di `ethra-core`/`ethra-win32`) lulus.
+
+## 6. Checkpoint dan Dokumentasi
+
+1. Sebelum tiap subfase, periksa `git status --short` dan daftar file yang boleh berubah; jangan stage file #002 atau file unrelated.
+2. Setelah implementasi dan QA subfase `PASS`, Orchestrator memperbarui tabel/log Fase C atau D di work doc #003, lalu membuat commit konvensional terisolasi.
+3. `MODULE.md`, `docs/code-inventory.md`, dan roadmap diperbarui saat cakupan crate, file, event, atau domain berubah signifikan. `SETTINGS.md` berubah hanya bila key/kontrak settings berubah.
+4. Fase C dan D memiliki checkpoint sendiri; jangan finalisasi #003 atau mulai E–H sampai kedua gate lulus dan status file konsisten.
+
+## 7. Urutan Kerja
+
+1. Fase C4–C8, satu subfase per tahap.
+2. Fase D6a–D17, tiap domain dipisah maksimal empat file dan diverifikasi sebelum lanjut.
+3. QA akhir independen atas C dan D, kemudian sinkronkan work doc #003, module, inventory dan roadmap.
+4. Setelah approval hasil plan dan tiap exit criteria fase terpenuhi, Fase E–H berjalan sesuai plan #003.

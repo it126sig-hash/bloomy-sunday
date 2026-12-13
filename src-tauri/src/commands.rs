@@ -3498,14 +3498,7 @@ fn apply_window_positions(app: &AppHandle) {
 
 #[tauri::command]
 pub fn save_setting(app: AppHandle, key: String, value: serde_json::Value) -> Result<(), String> {
-    let path = app
-        .path()
-        .app_config_dir()
-        .map_err(|e| e.to_string())?
-        .join("settings.json");
-    if let Some(parent) = path.parent() {
-        std::fs::create_dir_all(parent).map_err(|e| e.to_string())?;
-    }
+    let path = crate::utils::settings_file_path(&app)?;
     let settings = crate::utils::save_setting_file(&path, key.clone(), value)?;
 
     // Broadcast so all windows sync — emit the key as-is (bloom-prefixed)
@@ -3595,10 +3588,7 @@ pub fn get_available_monitors(app: AppHandle) -> Vec<MonitorPayload> {
 
 #[tauri::command]
 pub fn load_settings(app: AppHandle) -> Result<HashMap<String, serde_json::Value>, String> {
-    let path = match app.path().app_config_dir() {
-        Ok(p) => p.join("settings.json"),
-        Err(_) => return Ok(HashMap::new()),
-    };
+    let path = crate::utils::settings_file_path(&app)?;
     crate::utils::read_settings_file(&path)
 }
 
@@ -3606,10 +3596,8 @@ pub fn load_settings(app: AppHandle) -> Result<HashMap<String, serde_json::Value
 /// apart from a missing file since both load as an empty map.
 #[tauri::command]
 pub fn settings_file_readable(app: AppHandle) -> bool {
-    app.path().app_config_dir().ok().is_some_and(|dir| {
-        let path = dir.join("settings.json");
-        path.exists() && crate::utils::read_settings_file(&path).is_ok()
-    })
+    crate::utils::settings_file_path(&app)
+        .is_ok_and(|path| path.exists() && crate::utils::read_settings_file(&path).is_ok())
 }
 
 #[tauri::command]
@@ -4196,17 +4184,19 @@ pub async fn export_settings_to_file(
     if window.label() != "settings" {
         return Err("Settings export is only available from the Settings window".into());
     }
-    let source = app
-        .path()
-        .app_config_dir()
-        .map_err(|e| e.to_string())?
-        .join("settings.json");
-    if !source.exists() {
-        return Err("No settings file found".into());
-    }
-    let content = std::fs::read_to_string(&source).map_err(|e| e.to_string())?;
-    // Validate it's valid JSON before offering it for export.
-    crate::utils::read_settings_file(&source)?;
+    let content = {
+        let source = crate::utils::settings_file_path(&app)?;
+        let _guard = SETTINGS_FILE_LOCK.lock().map_err(|e| e.to_string())?;
+        let _file_guard = ethra_core::settings::lock_settings_file(&source)
+            .map_err(|e| e.to_string())?;
+        if !source.exists() {
+            return Err("No settings file found".into());
+        }
+        let content = std::fs::read_to_string(&source).map_err(|e| e.to_string())?;
+        // Validate it's valid JSON before offering it for export.
+        crate::utils::read_settings_file(&source)?;
+        content
+    };
 
     let picked = tauri::async_runtime::spawn_blocking(move || {
         use tauri_plugin_dialog::DialogExt;
@@ -4291,18 +4281,14 @@ fn apply_imported_settings(app: &AppHandle, settings: &str) -> Result<(), String
         serde_json::from_str(settings.trim_start_matches('\u{feff}'))
             .map_err(|e| format!("Invalid JSON: {}", e))?;
 
-    let path = app
-        .path()
-        .app_config_dir()
-        .map_err(|e| e.to_string())?
-        .join("settings.json");
-    if let Some(parent) = path.parent() {
-        std::fs::create_dir_all(parent).map_err(|e| e.to_string())?;
-    }
+    let path = crate::utils::settings_file_path(app)?;
     let _guard = SETTINGS_FILE_LOCK.lock().map_err(|e| e.to_string())?;
+    let _file_guard = ethra_core::settings::lock_settings_file(&path)
+        .map_err(|e| e.to_string())?;
     let previous = crate::utils::read_settings_file(&path)?;
     crate::utils::write_settings_file(&path, &imported)?;
     crate::utils::replace_settings_cache(imported.clone());
+    drop(_file_guard);
     drop(_guard);
 
     // Broadcast changes for every imported key so all windows re-sync
@@ -4337,14 +4323,7 @@ fn apply_imported_settings(app: &AppHandle, settings: &str) -> Result<(), String
 
 #[tauri::command]
 pub fn reset_settings(app: AppHandle) -> Result<(), String> {
-    let path = app
-        .path()
-        .app_config_dir()
-        .map_err(|e| e.to_string())?
-        .join("settings.json");
-    if let Some(parent) = path.parent() {
-        std::fs::create_dir_all(parent).map_err(|e| e.to_string())?;
-    }
+    let path = crate::utils::settings_file_path(&app)?;
 
     // Keep non-Bloom keys (the file is user-editable) and the first-run/version
     // sentinels (lifecycle markers, not preferences — keeping them avoids
@@ -4352,6 +4331,8 @@ pub fn reset_settings(app: AppHandle) -> Result<(), String> {
     // defaults in both the backend and the frontends.
     let keep = ["bloom-first-run", "bloom-app-version"];
     let _guard = SETTINGS_FILE_LOCK.lock().map_err(|e| e.to_string())?;
+    let _file_guard = ethra_core::settings::lock_settings_file(&path)
+        .map_err(|e| e.to_string())?;
     let mut settings = crate::utils::read_settings_file(&path)?;
     let removed: Vec<String> = settings
         .keys()
@@ -4364,6 +4345,7 @@ pub fn reset_settings(app: AppHandle) -> Result<(), String> {
 
     crate::utils::write_settings_file(&path, &settings)?;
     crate::utils::replace_settings_cache(settings);
+    drop(_file_guard);
     drop(_guard);
 
     // Mirror the external-edit watcher so every open window drops the removed
@@ -4380,13 +4362,14 @@ pub fn reset_settings(app: AppHandle) -> Result<(), String> {
 }
 
 pub fn setup_settings_watcher(app: AppHandle) {
-    use tauri::Manager;
-
-    let config_dir = match app.path().app_config_dir() {
-        Ok(p) => p,
+    let settings_path = match crate::utils::settings_file_path(&app) {
+        Ok(path) => path,
         Err(_) => return,
     };
-    let settings_path = config_dir.join("settings.json");
+    let settings_dir = match settings_path.parent() {
+        Some(parent) => parent.to_path_buf(),
+        None => return,
+    };
 
     // Initialize SETTINGS_CACHE if not yet set (backup for race with init_settings_cache)
     let _ = crate::state::SETTINGS_CACHE.set(std::sync::Mutex::new(HashMap::new()));
@@ -4401,7 +4384,7 @@ pub fn setup_settings_watcher(app: AppHandle) {
         use windows::Win32::System::IO::OVERLAPPED;
 
         unsafe {
-            let dir_path: Vec<u16> = config_dir
+            let dir_path: Vec<u16> = settings_dir
                 .to_string_lossy()
                 .encode_utf16()
                 .chain(std::iter::once(0))
@@ -4460,6 +4443,11 @@ pub fn setup_settings_watcher(app: AppHandle) {
                 // delayed watcher read can roll the cache back after a save.
                 let changes = {
                     let Ok(_file_guard) = SETTINGS_FILE_LOCK.lock() else {
+                        continue;
+                    };
+                    let Ok(_path_guard) =
+                        ethra_core::settings::lock_settings_file(&settings_path)
+                    else {
                         continue;
                     };
                     crate::utils::read_settings_file(&settings_path)

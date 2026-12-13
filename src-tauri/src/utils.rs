@@ -1060,6 +1060,99 @@ pub fn read_settings_file(
     }
 }
 
+/// Resolve Bloom's canonical settings file at `%APPDATA%/bloom/settings.json`.
+/// On first use, merge settings from Tauri's former `app_config_dir` location.
+/// When both files contain a key, the canonical value wins; the legacy file is
+/// retained as a backup after the merge.
+pub fn settings_file_path(app: &tauri::AppHandle) -> Result<PathBuf, String> {
+    let app_data = std::env::var_os("APPDATA")
+        .ok_or_else(|| "APPDATA is not set; cannot resolve Bloom settings path".to_string())?;
+    let canonical = PathBuf::from(app_data).join("bloom").join("settings.json");
+    if let Some(parent) = canonical.parent() {
+        std::fs::create_dir_all(parent)
+            .map_err(|error| format!("Could not create settings directory: {error}"))?;
+    }
+    let legacy = app
+        .path()
+        .app_config_dir()
+        .map_err(|error| format!("Could not resolve legacy settings path: {error}"))?
+        .join("settings.json");
+    migrate_legacy_settings_file(&canonical, &legacy)?;
+    Ok(canonical)
+}
+
+fn migrate_legacy_settings_file(
+    canonical: &std::path::Path,
+    legacy: &std::path::Path,
+) -> Result<(), String> {
+    if settings_paths_match(canonical, legacy) || !legacy.exists() {
+        return Ok(());
+    }
+
+    // The migration lock is acquired before reading either file. All settings
+    // transactions use this same OS lock after their in-process mutex.
+    let _file_guard = ethra_core::settings::lock_settings_file(canonical)
+        .map_err(|error| format!("Could not lock settings for migration: {error}"))?;
+    let marker = legacy_migration_marker_path(canonical)?;
+    if marker.exists() {
+        return Ok(());
+    }
+
+    let canonical_exists = canonical.exists();
+    let mut merged = match read_settings_file(legacy) {
+        Ok(settings) => settings,
+        Err(_error) if canonical_exists && read_settings_file(canonical).is_ok() => {
+            // A valid canonical file is already usable; don't let a malformed
+            // backup prevent startup, and never alter the legacy source.
+            write_legacy_migration_marker(&marker)?;
+            return Ok(());
+        }
+        Err(error) => return Err(error),
+    };
+
+    if canonical_exists {
+        let canonical_settings = read_settings_file(canonical)?;
+        // Deterministic conflict rule: existing canonical values take priority.
+        for (key, value) in canonical_settings {
+            merged.insert(key, value);
+        }
+    }
+
+    let needs_write = !canonical_exists || merged != read_settings_file(canonical)?;
+    if needs_write {
+        write_settings_file(canonical, &merged)?;
+    }
+    write_legacy_migration_marker(&marker)?;
+    Ok(())
+}
+
+fn legacy_migration_marker_path(canonical: &std::path::Path) -> Result<PathBuf, String> {
+    let file_name = canonical
+        .file_name()
+        .ok_or_else(|| "Canonical settings path has no file name".to_string())?;
+    Ok(canonical.with_file_name(format!(
+        "{}.legacy-migration-complete",
+        file_name.to_string_lossy()
+    )))
+}
+
+fn write_legacy_migration_marker(marker: &std::path::Path) -> Result<(), String> {
+    atomic_write_file(marker, b"legacy settings migration completed")
+        .map_err(|error| format!("Could not record settings migration: {error}"))
+}
+
+fn settings_paths_match(left: &std::path::Path, right: &std::path::Path) -> bool {
+    #[cfg(windows)]
+    {
+        left.to_string_lossy()
+            .eq_ignore_ascii_case(&right.to_string_lossy())
+    }
+    #[cfg(not(windows))]
+    {
+        left == right
+    }
+}
+
 /// Write a complete file in the same directory and replace the old file only
 /// after the new contents are ready. A crash or write failure leaves the old file.
 pub fn atomic_write_file(path: &std::path::Path, content: &[u8]) -> Result<(), String> {
@@ -1102,6 +1195,7 @@ pub fn save_setting_file(
     let _guard = crate::state::SETTINGS_FILE_LOCK
         .lock()
         .map_err(|e| e.to_string())?;
+    let _file_guard = ethra_core::settings::lock_settings_file(path).map_err(|e| e.to_string())?;
     let mut settings = read_settings_file(path)?;
     settings.insert(key, value);
     write_settings_file(path, &settings)?;
@@ -1112,18 +1206,16 @@ pub fn save_setting_file(
 /// Load settings.json into the in-memory cache. Call once at startup.
 pub fn init_settings_cache(app: &tauri::AppHandle) {
     use crate::state::SETTINGS_CACHE;
-    use tauri::Manager;
     let cache =
         SETTINGS_CACHE.get_or_init(|| std::sync::Mutex::new(std::collections::HashMap::new()));
-    if let Some(path) = app
-        .path()
-        .app_config_dir()
-        .ok()
-        .map(|p| p.join("settings.json"))
-    {
-        if let Ok(settings) = read_settings_file(&path) {
-            if let Ok(mut cache) = cache.lock() {
-                *cache = settings;
+    if let Ok(path) = settings_file_path(app) {
+        if let Ok(_settings_guard) = crate::state::SETTINGS_FILE_LOCK.lock() {
+            if let Ok(_file_guard) = ethra_core::settings::lock_settings_file(&path) {
+                if let Ok(settings) = read_settings_file(&path) {
+                    if let Ok(mut cache) = cache.lock() {
+                        *cache = settings;
+                    }
+                }
             }
         }
     }
@@ -1476,8 +1568,7 @@ mod tests {
         std::fs::write(&path, "{invalid").unwrap();
         assert!(super::save_setting_file(&path, "bloom-another".into(), "true".into()).is_err());
         assert_eq!(std::fs::read_to_string(&path).unwrap(), "{invalid");
-        std::fs::remove_file(&path).unwrap();
-        std::fs::remove_dir(path.parent().unwrap()).unwrap();
+        std::fs::remove_dir_all(path.parent().unwrap()).unwrap();
     }
 
     #[test]
@@ -1501,8 +1592,83 @@ mod tests {
             worker.join().unwrap();
         }
         assert_eq!(super::read_settings_file(&path).unwrap().len(), 12);
-        std::fs::remove_file(&path).unwrap();
-        std::fs::remove_dir(path.parent().unwrap()).unwrap();
+        std::fs::remove_dir_all(path.parent().unwrap()).unwrap();
+    }
+
+    #[test]
+    fn legacy_settings_migrate_and_merge_without_changing_the_source() {
+        let _guard = TEST_SETTINGS_LOCK.lock().unwrap();
+        let canonical = test_settings_path();
+        let legacy = canonical.parent().unwrap().join("legacy").join("settings.json");
+        std::fs::create_dir_all(legacy.parent().unwrap()).unwrap();
+        let canonical_contents =
+            br#"{"bloom-conflict":{"source":"canonical"},"bloom-number":42}"#;
+        let legacy_contents =
+            br#"{"bloom-conflict":{"source":"legacy"},"bloom-array":[1,true],"legacy-key":"kept"}"#;
+        std::fs::write(&canonical, canonical_contents).unwrap();
+        std::fs::write(&legacy, legacy_contents).unwrap();
+
+        super::migrate_legacy_settings_file(&canonical, &legacy).unwrap();
+
+        let mut merged = super::read_settings_file(&canonical).unwrap();
+        assert_eq!(
+            merged["bloom-conflict"],
+            serde_json::json!({"source":"canonical"})
+        );
+        assert_eq!(merged["bloom-number"], serde_json::json!(42));
+        assert_eq!(merged["bloom-array"], serde_json::json!([1, true]));
+        assert_eq!(merged["legacy-key"], serde_json::json!("kept"));
+        assert_eq!(std::fs::read(&legacy).unwrap(), legacy_contents);
+
+        merged.remove("legacy-key");
+        super::write_settings_file(&canonical, &merged).unwrap();
+        super::migrate_legacy_settings_file(&canonical, &legacy).unwrap();
+        let after_user_delete = super::read_settings_file(&canonical).unwrap();
+        assert!(!after_user_delete.contains_key("legacy-key"));
+        assert_eq!(std::fs::read(&legacy).unwrap(), legacy_contents);
+        std::fs::remove_dir_all(canonical.parent().unwrap()).unwrap();
+    }
+
+    #[test]
+    fn malformed_legacy_file_does_not_block_a_valid_canonical_file() {
+        let _guard = TEST_SETTINGS_LOCK.lock().unwrap();
+        let canonical = test_settings_path();
+        let legacy = canonical.parent().unwrap().join("legacy").join("settings.json");
+        std::fs::create_dir_all(legacy.parent().unwrap()).unwrap();
+        let canonical_contents = br#"{"bloom-theme":"dark"}"#;
+        let legacy_contents = br#"{"bloom-theme":"light""#;
+        std::fs::write(&canonical, canonical_contents).unwrap();
+        std::fs::write(&legacy, legacy_contents).unwrap();
+
+        super::migrate_legacy_settings_file(&canonical, &legacy).unwrap();
+
+        assert_eq!(
+            super::read_settings_file(&canonical).unwrap()["bloom-theme"],
+            serde_json::json!("dark")
+        );
+        assert_eq!(std::fs::read(&legacy).unwrap(), legacy_contents);
+        assert!(super::legacy_migration_marker_path(&canonical)
+            .unwrap()
+            .exists());
+        std::fs::remove_dir_all(canonical.parent().unwrap()).unwrap();
+    }
+
+    #[test]
+    fn legacy_settings_migrate_when_canonical_file_is_missing() {
+        let _guard = TEST_SETTINGS_LOCK.lock().unwrap();
+        let canonical = test_settings_path();
+        let legacy = canonical.parent().unwrap().join("legacy").join("settings.json");
+        std::fs::create_dir_all(legacy.parent().unwrap()).unwrap();
+        let legacy_contents = br#"{"bloom-theme":"light","custom":{"keep":true}}"#;
+        std::fs::write(&legacy, legacy_contents).unwrap();
+
+        super::migrate_legacy_settings_file(&canonical, &legacy).unwrap();
+
+        let migrated = super::read_settings_file(&canonical).unwrap();
+        assert_eq!(migrated["bloom-theme"], serde_json::json!("light"));
+        assert_eq!(migrated["custom"], serde_json::json!({"keep":true}));
+        assert_eq!(std::fs::read(&legacy).unwrap(), legacy_contents);
+        std::fs::remove_dir_all(canonical.parent().unwrap()).unwrap();
     }
 
     #[test]
