@@ -11,7 +11,7 @@
 | Urutan | Tanggal | Modul / Area | Mode / Tier | Judul Pekerjaan | Status | Work Doc / Referensi | Commit |
 |---|---|---|---|---|---|---|---|
 | `#001` | `2026-12-12` | `docs` / `orchestrator` | `CHORE` / `LITE` | Inventaris kode migrasi Slint, autorun `/bloom-orchestrator`, aturan wajib baca inventaris, log pekerjaan & tanggal+urutan plan | `COMPLETED` | [code-inventory.md](./code-inventory.md) | `docs(orchestrator)` |
-| `#003` | `2026-12-12` | `slint-migration` | `REFACTOR` / `FULL` | Menuntaskan prasyarat Slint sebelum Notch | `IN_PROGRESS` | [work doc #003](./2026-12-12-003-slint-prerequisites.md) | `A1 1c543f7`, `A2 a8c5955`, `B1 a8b6bff/92bc6f9`, `B2a fa817ac`, `B2b 01b9224`, `B3 9c27f22`, `C1 24474d9`, `C2a 532db39`, `C2b1 586aa2a`, `C2b2a 678d0c9`, `C2b2b 57facf2` |
+| `#003` | `2026-12-12` | `slint-migration` | `REFACTOR` / `FULL` | Menuntaskan prasyarat Slint sebelum Notch | `IN_PROGRESS` | [work doc #003](./2026-12-12-003-slint-prerequisites.md) | `A1 1c543f7`, `A2 a8c5955`, `B1 a8b6bff/92bc6f9`, `B2a fa817ac`, `B2b 01b9224`, `B3 9c27f22`, `C1 24474d9`, `C2a 532db39`, `C2b1 586aa2a`, `C2b2a 678d0c9`, `C2b2b 57facf2`, `C2b2c 6465d1c` |
 
 ---
 
@@ -43,3 +43,4 @@
   10. Fase C2b1 menambahkan 13 event interaksi dengan nama kompatibel dan payload raw; `ShellEvent` tidak lagi serializable sebagai envelope. QA memeriksa emitter Tauri, bentuk JSON, dan workspace gate (16 tes) PASS. Event domain kompleks dan adapter runtime masih menunggu. **Checkpoint:** `586aa2a`.
   11. Fase C2b2a menambahkan payload typed untuk 5 event Alt+Tab dan 3 event Shelf. QA cocokkan bentuk JSON files/text, posisi Shelf, dan enum Alt+Tab dengan listener lama; gate workspace (18 tes) PASS. Event Bluetooth/notifications/updater dan adapter runtime belum ada. **Checkpoint:** `678d0c9`.
   12. Fase C2b2b menambahkan payload typed untuk enam event Bluetooth, notifikasi Windows dan updater. QA independen mencocokkan emitter Tauri dan listener TypeScript; `cargo check`, Clippy, test workspace (21 tes) dan diff-check PASS. `ShellEvent` kini memodelkan 37 event; `splash-done`, `weather-refresh`, `dock-win-number` dan adapter runtime masih tersisa. **Checkpoint:** `57facf2`.
+  13. Fase C2b2c menambahkan tiga event terakhir: splash (null), shortcut dock (index numerik), dan refresh cuaca (koordinat atau `true`). QA emitter/listener dan semua gate workspace PASS (23 tes); katalog sekarang mencakup 40 event, sedangkan adapter production ke Slint masih belum ada. **Checkpoint:** `6465d1c`.

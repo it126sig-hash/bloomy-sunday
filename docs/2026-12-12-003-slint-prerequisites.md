@@ -28,10 +28,11 @@
 | **C** | EventBus, WindowController, settings compatibility | `bloom-rust` | `IN_PROGRESS` | `-` | C1 settings raw-map store selesai; EventBus dan WindowController masih menunggu. |
 | **C1** | Settings store raw-map kompatibel | `bloom-rust` + `bloom-qa` | `DONE` | `24474d9` | Key `bloom-*` tak dikenal dipertahankan; nilai string; malformed JSON ditolak. Mutex saat ini melindungi writer dalam proses yang sama. |
 | **C2a** | ShellEvent inti, EventSink dan kontrak WindowController | `bloom-rust` + `bloom-qa` | `DONE` | `532db39` | 10 event inti dan DTO payload bertipe cocok dengan kontrak Tauri; tidak ada emitter yang dipindah. |
-| **C2b** | Lengkapi katalog event dan payload domain | `bloom-rust` | `IN_PROGRESS` | `-` | C2b1 + C2b2a + C2b2b memetakan 37 event; `splash-done`, `weather-refresh`, dan `dock-win-number` masih belum menjadi `ShellEvent`. |
+| **C2b** | Lengkapi katalog event dan payload domain | `bloom-rust` + `bloom-qa` | `DONE` | `-` | C2b1 + C2b2a + C2b2b + C2b2c memetakan 40 event dengan payload kompatibel. Adapter runtime dibahas di C3. |
 | **C2b1** | Event interaksi dan hover sederhana | `bloom-rust` + `bloom-qa` | `DONE` | `586aa2a` | 13 event ditambahkan; `payload()` mengeluarkan bentuk JSON mentah kompatibel, tanpa envelope enum. |
 | **C2b2a** | Event Alt+Tab dan Shelf | `bloom-rust` + `bloom-qa` | `DONE` | `678d0c9` | Alt+Tab dan Shelf raw payload cocok dengan listener/emitter lama; belum ada runtime bridge. |
 | **C2b2b** | Event Bluetooth, notifications dan updater | `bloom-rust` + `bloom-qa` | `DONE` | `57facf2` | Enam event kompleks memakai DTO typed; payload diverifikasi terhadap emitter Tauri dan listener TypeScript. Runtime bridge belum ada. |
+| **C2b2c** | Event splash, dock shortcut dan refresh cuaca | `bloom-rust` + `bloom-qa` | `DONE` | `6465d1c` | `splash-done` null, `dock-win-number` angka mentah, `weather-refresh` koordinat atau literal true; QA dan gate workspace lulus. |
 | **C3** | Adapter WindowController dan EventSink ke host Slint | `bloom-rust` | `TODO` | `-` | Implementasi runtime setelah kontrak core lengkap. |
 | **D** | Port domain backend core/Win32 | `bloom-rust` | `TODO` | `-` | Dipecah per domain, tiap subfase maksimal 4 file. |
 | **E** | Design system Slint untuk Settings | `bloom-frontend` | `TODO` | `-` | Theme dan komponen dasar. |
@@ -116,6 +117,13 @@
 - **Verifikasi:** QA independen cocokkan event name dan bentuk JSON terhadap emitter Tauri serta listener/type TypeScript; tidak ditemukan mismatch. `cargo check --workspace --locked`, `cargo clippy --workspace --all-targets --locked`, `cargo test --workspace --locked` (20 `ethra-core` + 1 `ethra-win32`, 21 lulus), dan `git diff --check` PASS.
 - **Batas diketahui:** Belum ada konstruksi produksi `ShellEvent` atau adapter yang meneruskan event ke Slint; validasi ini mencakup kontrak dan serialisasi saja. Tiga event lain (`splash-done`, `weather-refresh`, `dock-win-number`) masih belum dipetakan.
 - **Status:** `DONE`; checkpoint `57facf2`.
+
+### 2026-12-13 — Fase C2b2c — Event splash, dock shortcut dan refresh cuaca (`bloom-rust` + `bloom-qa`)
+- **File:** `crates/ethra-core/src/events.rs`.
+- **Implementasi:** Menambahkan `splash-done` sebagai event unit/null, `dock-win-number` dengan index slot numerik `u8`, dan `weather-refresh` dengan payload koordinat `{lat, lon}` atau boolean `true`.
+- **Verifikasi:** QA independen mencocokkan payload dengan emit/listen di Tauri dan TypeScript. `cargo check --workspace --locked`, `cargo clippy --workspace --all-targets --locked`, `cargo test --workspace --locked` (22 `ethra-core` + 1 `ethra-win32`, 23 lulus), dan `git diff --check` PASS.
+- **Batas diketahui:** Katalog kini mencakup 40 event, tetapi belum ada production adapter yang mem-forward `ShellEvent` ke Slint; QA menguji kontrak serialisasi, bukan runtime delivery.
+- **Status:** `DONE`; checkpoint kode `6465d1c`, dokumentasi `lihat commit berikutnya`.
 
 ## 4. Ringkasan File Final
 
