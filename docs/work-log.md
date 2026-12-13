@@ -11,7 +11,7 @@
 | Urutan | Tanggal | Modul / Area | Mode / Tier | Judul Pekerjaan | Status | Work Doc / Referensi | Commit |
 |---|---|---|---|---|---|---|---|
 | `#001` | `2026-12-12` | `docs` / `orchestrator` | `CHORE` / `LITE` | Inventaris kode migrasi Slint, autorun `/bloom-orchestrator`, aturan wajib baca inventaris, log pekerjaan & tanggal+urutan plan | `COMPLETED` | [code-inventory.md](./code-inventory.md) | `docs(orchestrator)` |
-| `#003` | `2026-12-12` | `slint-migration` | `REFACTOR` / `FULL` | Menuntaskan prasyarat Slint sebelum Notch | `IN_PROGRESS` | [work doc #003](./2026-12-12-003-slint-prerequisites.md) | `A1 1c543f7`, `A2 a8c5955`, `B1 a8b6bff/92bc6f9`, `B2a fa817ac`, `B2b 01b9224`, `B3 9c27f22`, `C1 24474d9`, `C2a 532db39`, `C2b1 586aa2a`, `C2b2a 678d0c9`, `C2b2b 57facf2`, `C2b2c 6465d1c`, `C3a 78296ae`, `C3b 3320249`, `C4 b053ab4`, `D1 b867ace`, `D2 4edd5a1`, `D3 519721d`, `D4 56cf52a`, `D5 0829b67` |
+| `#003` | `2026-12-12` | `slint-migration` | `REFACTOR` / `FULL` | Menuntaskan prasyarat Slint sebelum Notch | `IN_PROGRESS` | [work doc #003](./2026-12-12-003-slint-prerequisites.md) | `A1 1c543f7`, `A2 a8c5955`, `B1 a8b6bff/92bc6f9`, `B2a fa817ac`, `B2b 01b9224`, `B3 9c27f22`, `C1 24474d9`, `C2a 532db39`, `C2b1 586aa2a`, `C2b2a 678d0c9`, `C2b2b 57facf2`, `C2b2c 6465d1c`, `C3a 78296ae`, `C3b 3320249`, `C4 b053ab4`, `C5 PENDING`, `D1 b867ace`, `D2 4edd5a1`, `D3 519721d`, `D4 56cf52a`, `D5 0829b67` |
 
 ---
 
@@ -52,3 +52,4 @@
   19. Fase D4 menyatukan `WifiStatus` ke core, menjaga fields dan null `Option`, dengan caller Tauri via re-export. QA semua gate workspace (32 tes), Tauri check locked, dan diff-check PASS. **Checkpoint:** `56cf52a`.
   20. Fase D5 menjadikan `ethra_core::types::ScreenRect` tipe kanonis untuk geometri Tauri `IntRect`; re-export mempertahankan import lama, dan tes JSON/round-trip serta QA seluruh gate lulus (33 tes). **Checkpoint:** `0829b67`.
   21. Fase C4 menambahkan OS file lock bersama untuk raw-map core dan jalur Tauri; Tauri settings dipindah ke path kanonis dengan migrasi sekali jalan yang menyimpan file legacy. Uji subprocess mempertahankan disjoint-key updates; QA workspace 38 tes dan Tauri 55 tes PASS (1 ignored). **Checkpoint:** `b053ab4`.
+  22. Fase C5 mengganti logger PoC dengan router handler yang dapat didaftarkan; fallback event tak terdaftar tetap log. Tes backend Slint headless membuktikan callback berjalan di thread event loop, tes enqueue error dan kontrak 40 event lulus; QA workspace 42 tes, Tauri check locked, dan diff-check PASS. **Checkpoint:** menunggu commit.

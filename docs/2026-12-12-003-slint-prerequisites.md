@@ -25,7 +25,7 @@
 | **B2a2** | Native move area untuk window frameless | `bloom-rust` | `DONE` | `fa817ac` | `WindowMoveArea` tidak memindahkan window pada PoC; fallback caption drag Win32 berhasil dan tombol tetap interaktif. |
 | **B2b** | Tray icon + menu Muda dengan Slint event loop | `bloom-rust` | `DONE` | `01b9224` | QA statis lulus. Low Integrity diblokir UIPI; run medium-integrity berhasil mendaftarkan tray. User mengonfirmasi ikon tampil dan menu `Show Controls` serta `Quit PoC` berfungsi. |
 | **B3** | SharedPixelBuffer RGBA, font dan hasil renderer/backdrop | `bloom-rust` | `DONE` | `9c27f22` | Software renderer menampilkan sample RGBA per-pixel alpha dan font Syne; build/test lulus dan inspeksi visual PoC lulus. |
-| **C** | EventBus, WindowController, settings compatibility | `bloom-rust` | `IN_PROGRESS` | `-` | C1–C4 menyediakan store, katalog 40 event, adapter, serta path dan lock settings bersama; dispatcher dan producer produksi serta validasi lifecycle host masih menunggu. |
+| **C** | EventBus, WindowController, settings compatibility | `bloom-rust` | `IN_PROGRESS` | `-` | C1–C5 menyediakan store, katalog 40 event, adapter/router Slint, serta path dan lock settings bersama; producer produksi dan validasi lifecycle host masih menunggu. |
 | **C1** | Settings store raw-map kompatibel | `bloom-rust` + `bloom-qa` | `DONE` | `24474d9` | Key `bloom-*` tak dikenal dipertahankan; nilai string; malformed JSON ditolak. C4 melengkapi mutex proses dengan OS file lock lintas proses. |
 | **C2a** | ShellEvent inti, EventSink dan kontrak WindowController | `bloom-rust` + `bloom-qa` | `DONE` | `532db39` | 10 event inti dan DTO payload bertipe cocok dengan kontrak Tauri; tidak ada emitter yang dipindah. |
 | **C2b** | Lengkapi katalog event dan payload domain | `bloom-rust` + `bloom-qa` | `DONE` | `-` | C2b1 + C2b2a + C2b2b + C2b2c memetakan 40 event dengan payload kompatibel. Adapter runtime dibahas di C3. |
@@ -34,9 +34,10 @@
 | **C2b2b** | Event Bluetooth, notifications dan updater | `bloom-rust` + `bloom-qa` | `DONE` | `57facf2` | Enam event kompleks memakai DTO typed; payload diverifikasi terhadap emitter Tauri dan listener TypeScript. Runtime bridge belum ada. |
 | **C2b2c** | Event splash, dock shortcut dan refresh cuaca | `bloom-rust` + `bloom-qa` | `DONE` | `6465d1c` | `splash-done` null, `dock-win-number` angka mentah, `weather-refresh` koordinat atau literal true; QA dan gate workspace lulus. |
 | **C3** | Adapter WindowController dan EventSink ke host Slint | `bloom-rust` + `bloom-qa` | `DONE` | `3320249` | C3a dan C3b menyediakan adapter event loop dan native HWND untuk dua window PoC. Producer/feature callbacks belum dihubungkan; koordinasi lifetime HWND tetap tanggung jawab pemanggil. |
-| **C3a** | Adapter EventSink ke event loop Slint | `bloom-rust` + `bloom-qa` | `DONE` | `78296ae` | Meneruskan nama dan payload raw ke callback di event loop; PoC callback saat ini hanya logger. |
+| **C3a** | Adapter EventSink ke event loop Slint | `bloom-rust` + `bloom-qa` | `DONE` | `78296ae` | Meneruskan nama dan payload raw ke callback di event loop; C5 menambahkan router handler host. |
 | **C3b** | Adapter WindowController ke native HWND | `bloom-rust` + `bloom-qa` | `DONE` | `3320249` | Registry HWND thread-safe dan operasi geometry, visibility, click-through, DPI; kontrol native dijalankan pada thread pemanggil. |
 | **C4** | Lock settings lintas proses dan penyatuan path | `bloom-rust` + `bloom-qa` | `DONE` | `b053ab4` | Tauri dan Slint memakai `%APPDATA%/bloom/settings.json`; jalur lama dimigrasikan sekali dengan legacy source tetap utuh dan update berkoordinasi melalui sibling file lock. |
+| **C5** | Dispatcher EventSink host Slint | `bloom-rust` + `bloom-qa` | `DONE` | `PENDING` | Router mendaftarkan handler berdasarkan nama event; payload raw diteruskan di event loop Slint, dengan fallback log untuk event yang belum didaftarkan. Tes headless membuktikan thread delivery dan tes error memeriksa propagasi enqueue. |
 | **D** | Port domain backend core/Win32 | `bloom-rust` + `bloom-qa` | `IN_PROGRESS` | `-` | D1–D5 memindahkan DTO media/audio/Wi-Fi/rect dan logger; state, updater, serta domain services lainnya masih menunggu subfase berikutnya. |
 | **D1** | Pindahkan DTO MediaSessionItem ke ethra-core | `bloom-rust` + `bloom-qa` | `DONE` | `b867ace` | Satu DTO kanonis di core dengan re-export ke event dan Tauri; shape JSON dipertahankan. |
 | **D2** | Pindahkan logger diagnostik ke ethra-core | `bloom-rust` + `bloom-qa` | `DONE` | `4edd5a1` | Wrapper Tauri menjaga API, lokasi log, panic hook, dan versi startup. |
@@ -182,6 +183,12 @@
 - **Implementasi:** Menambahkan RAII OS file lock pada file sibling persisten; raw-map core dan Tauri save/import/reset/export/watcher memakai lock yang sama dan path kanonis `%APPDATA%/bloom/settings.json`. Migrasi dari `app_config_dir` lama berlangsung sekali, mempertahankan file sumber, menggabungkan key yang hilang, dan memberi prioritas pada nilai kanonis.
 - **Verifikasi:** QA independen PASS; workspace check/Clippy/test (38 lulus), Tauri check/test (55 lulus, 1 ignored), dan `git diff --check` PASS. Malformed legacy diabaikan jika canonical valid; bila canonical rusak, migrasi menolak perubahan dan file lama tetap utuh.
 - **Status:** `DONE`; checkpoint `b053ab4`.
+
+### 2026-12-13 — Fase C5 — Dispatcher EventSink host Slint (`bloom-rust` + `bloom-qa`)
+- **File:** `Cargo.lock`, `crates/ethra-app/Cargo.toml`, `crates/ethra-app/src/event_sink.rs`, `crates/ethra-app/src/main.rs`.
+- **Implementasi:** Mengganti callback logger PoC dengan router host yang mendaftarkan handler berdasarkan nama event, menolak nama kosong/duplikat, dan memberi perilaku eksplisit untuk event belum terdaftar. Nama serta payload `ShellEvent` tetap raw dan tidak berubah.
+- **Verifikasi:** QA independen PASS; workspace check/Clippy/test (42 tes), Tauri check locked, dan `git diff --check` PASS. Tes backend Slint headless mengirim event dari worker dan memastikan handler berjalan pada thread event loop; tes terpisah menguji propagasi error enqueue.
+- **Status:** `DONE`; checkpoint akan diisi setelah commit.
 
 ## 4. Ringkasan File Final
 

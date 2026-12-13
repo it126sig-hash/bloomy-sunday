@@ -1,6 +1,6 @@
 slint::include_modules!();
 
-mod event_sink;
+pub mod event_sink;
 
 use ethra_win32::window::{
     apply_overlay_styles, begin_window_drag, hwnd_from_handle, set_click_through,
@@ -8,6 +8,7 @@ use ethra_win32::window::{
 use ethra_core::window::WindowId;
 use ethra_win32::window_controller::Win32WindowController;
 use ethra_core::types::RgbaImageData;
+use event_sink::{SlintEventRouter, SlintEventSink, UnregisteredEventBehavior};
 use slint::winit_030::WinitWindowAccessor;
 use slint::{ComponentHandle, Image, PhysicalPosition, Rgba8Pixel, SharedPixelBuffer};
 use std::error::Error;
@@ -171,8 +172,10 @@ fn main() -> Result<(), Box<dyn Error>> {
     let controls = EthraPocControlWindow::new()?;
     let overlay = EthraPocOverlayWindow::new()?;
 
-    let _event_sink = event_sink::SlintEventSink::new(|name, payload| {
-        eprintln!("Slint event bridge received {name}: {payload}");
+    let event_router = SlintEventRouter::new(UnregisteredEventBehavior::Log);
+    let dispatch_router = event_router.clone();
+    let _event_sink = SlintEventSink::new(move |name, payload| {
+        dispatch_router.dispatch(name, payload);
     });
 
     controls.set_click_through(true);
