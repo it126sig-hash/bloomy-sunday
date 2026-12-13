@@ -23,8 +23,10 @@ Melanjutkan penyelesaian backend migrasi Slint secara modular sambil menjaga kon
 | D12d | Layanan native OLE drag-in dengan EventSink | `DONE` | `cbb1c4d` | Workspace 98 tes/check/Clippy; Tauri 43 lulus/1 ignored/check/test; live HWND smoke masih pending. |
 | D12d2 | Perlakukan HWND mati sebagai OLE target yang sudah dicabut OS | `DONE` | `c3f0a77` | Live revoke gagal tetap retryable; `IsWindow`/`Revoke` race non-atomic; live HWND smoke masih pending. |
 | D12e | Adapter Tauri dan lifecycle OLE drag-in | `DONE` | `4436207` | EventSink + owner main-STA; setup awal/tertunda dan stop sebelum teardown. Live OLE/WebView2 smoke pending; callback stop yang timeout 3 detik tidak dibatalkan, Exit fallback mencoba ulang. |
-| D12f | Audit drag-out; native `DoDragDrop` ditunda | `DONE (audit)` | `audit` | `startDrag` contract dipetakan; pertahankan `tauri-plugin-drag` sampai Shelf UI Slint terintegrasi dan smoke Windows lulus. Gate D12 tetap menunggu live OLE/WebView2 smoke. |
-| D13–D17 | Dock extras, tray, services, command slices dan gate backend | `TODO` | `-` | Dikerjakan setelah Shelf. |
+| D12f | Audit drag-out; native `DoDragDrop` ditunda | `DONE (audit)` | `audit` | `startDrag` contract dipetakan; pertahankan `tauri-plugin-drag` sampai Shelf UI Slint terintegrasi dan smoke Windows lulus. Gate software D12 selesai; live OLE/WebView2 smoke tetap pending terpisah. |
+| D12 | Gate software Shelf | `DONE (software)` | `docs #53` | Semua D12a–D12f software gates/QA PASS; live OLE/WebView2 smoke masih menjadi pemeriksaan manual terpisah. |
+| D13a | DTO dan helper pure DockExtra di core | `TODO` | `-` | Scope tiga file di [implementation plan #003](../implementation_plan-003-cd-completion.md); operasi Win32 tetap pada fase D13 berikutnya. |
+| D13–D17 | Dock extras, tray, services, command slices dan gate backend | `TODO` | `-` | Dilanjutkan setelah D13a. |
 
 ## 3. Log Progres & Debugging
 
@@ -67,6 +69,10 @@ Melanjutkan penyelesaian backend migrasi Slint secara modular sambil menjaga kon
 - **File:** Audit read-only `src/App.tsx`, `src-tauri/src/main.rs`, `src-tauri/Cargo.toml`, `package.json`, `bun.lock`.
 - **Temuan/keputusan:** `startDrag` hanya mengirim file; native `DoDragDrop` ditunda sampai UI Shelf Slint terintegrasi dan smoke Windows lulus. `tauri-plugin-drag` dipertahankan.
 - **Verifikasi:** QA PASS atas caller/kontrak: pointer kiri capture dengan threshold 6 px, path file terpilih atau satu path, thumbnail/fallback icon, completion menutup notch kecuali self-drop, listener menekan self-enter dan mendeduplikasi path. Plugin tetap diimport/diinisialisasi dan tercatat di manifest/lock. Live OLE/WebView2 smoke tetap pending; checkpoint `audit` (tanpa perubahan kode).
+
+### 2026-12-13 — D12 — Gate software Shelf ditutup (`bloom-qa` + `bloom-docs`)
+- **Cakupan:** D12a–D12f software gates selesai; D12f hanya audit. Tidak ada perubahan kode pada sinkronisasi gate ini.
+- **Verifikasi:** QA PASS semua subfase; live OLE/WebView2 smoke tetap terpisah dan pending sesuai gate manual. D13a ditambahkan sebagai subfase TODO tiga file untuk DTO/helper pure DockExtra, sebelum operasi Win32 D13.
 
 ## 4. File Final
 
