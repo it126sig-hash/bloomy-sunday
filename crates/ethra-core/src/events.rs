@@ -115,6 +115,19 @@ pub struct AutoUpdateStatusPayload {
     pub progress: Option<u32>,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Serialize)]
+pub struct WeatherCoordinatesPayload {
+    pub lat: f64,
+    pub lon: f64,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Serialize)]
+#[serde(untagged)]
+pub enum WeatherRefreshPayload {
+    Coordinates(WeatherCoordinatesPayload),
+    Force(bool),
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct ShelfPosition {
     pub x: i32,
@@ -191,6 +204,9 @@ pub enum ShellEvent {
     WindowsNotificationRemoved(u32),
     UpdateAvailable(UpdateAvailablePayload),
     AutoUpdateStatus(AutoUpdateStatusPayload),
+    SplashDone,
+    DockWinNumber(u8),
+    WeatherRefresh(WeatherRefreshPayload),
 }
 
 impl ShellEvent {
@@ -234,6 +250,9 @@ impl ShellEvent {
             Self::WindowsNotificationRemoved(_) => "windows-notification-removed",
             Self::UpdateAvailable(_) => "update-available",
             Self::AutoUpdateStatus(_) => "auto-update-status",
+            Self::SplashDone => "splash-done",
+            Self::DockWinNumber(_) => "dock-win-number",
+            Self::WeatherRefresh(_) => "weather-refresh",
         }
     }
 
@@ -277,6 +296,9 @@ impl ShellEvent {
             Self::WindowsNotificationRemoved(payload) => serde_json::to_value(payload),
             Self::UpdateAvailable(payload) => serde_json::to_value(payload),
             Self::AutoUpdateStatus(payload) => serde_json::to_value(payload),
+            Self::SplashDone => Ok(serde_json::Value::Null),
+            Self::DockWinNumber(payload) => serde_json::to_value(payload),
+            Self::WeatherRefresh(payload) => serde_json::to_value(payload),
         };
 
         payload.expect("ShellEvent payload types are JSON serializable")
@@ -682,5 +704,35 @@ mod tests {
             }
             assert_eq!(event.payload(), expected);
         }
+    }
+
+    #[test]
+    fn splash_and_dock_shortcut_events_preserve_raw_payloads() {
+        let splash = ShellEvent::SplashDone;
+        assert_eq!(splash.event_name(), "splash-done");
+        assert_eq!(splash.payload(), serde_json::Value::Null);
+
+        let dock_number = ShellEvent::DockWinNumber(7);
+        assert_eq!(dock_number.event_name(), "dock-win-number");
+        assert_eq!(dock_number.payload(), serde_json::json!(7));
+    }
+
+    #[test]
+    fn weather_refresh_supports_coordinate_and_force_payloads() {
+        let coordinates = ShellEvent::WeatherRefresh(WeatherRefreshPayload::Coordinates(
+            WeatherCoordinatesPayload {
+                lat: 28.6139,
+                lon: 77.209,
+            },
+        ));
+        assert_eq!(coordinates.event_name(), "weather-refresh");
+        assert_eq!(
+            coordinates.payload(),
+            serde_json::json!({ "lat": 28.6139, "lon": 77.209 })
+        );
+
+        let force = ShellEvent::WeatherRefresh(WeatherRefreshPayload::Force(true));
+        assert_eq!(force.event_name(), "weather-refresh");
+        assert_eq!(force.payload(), serde_json::json!(true));
     }
 }
