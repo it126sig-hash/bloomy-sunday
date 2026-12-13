@@ -22,7 +22,7 @@ use windows::Win32::System::Ole::{
 };
 use windows::Win32::System::SystemServices::MODIFIERKEYS_FLAGS;
 use windows::Win32::UI::Shell::{DragQueryFileW, HDROP};
-use windows::Win32::UI::WindowsAndMessaging::EnumChildWindows;
+use windows::Win32::UI::WindowsAndMessaging::{EnumChildWindows, IsWindow};
 
 /// Maximum accepted CF_UNICODETEXT content (~128K UTF-16 code units).
 const MAX_TEXT_UNITS: usize = 1 << 17;
@@ -31,6 +31,10 @@ struct RegisteredTarget {
     hwnd: HWND,
     #[allow(dead_code)]
     target: IDropTarget,
+}
+
+fn should_retain_registration(hwnd_is_window: bool, revoke_succeeded: bool) -> bool {
+    hwnd_is_window && !revoke_succeeded
 }
 
 /// Owns OLE registrations for one STA thread. Keep this value on the thread
@@ -61,12 +65,21 @@ impl ShelfDropTargetRegistration {
         let mut failures = Vec::new();
         let mut retained = Vec::new();
         for registered in self.targets.drain(..) {
-            match unsafe { RevokeDragDrop(registered.hwnd) } {
-                Ok(()) => drop(registered),
-                Err(error) => {
+            // DestroyWindow/OLE revokes a drop target automatically. A stale
+            // WebView2 child is already gone, so keep no COM reference for it.
+            let hwnd_is_window = unsafe { IsWindow(Some(registered.hwnd)).as_bool() };
+            if !hwnd_is_window {
+                drop(registered);
+                continue;
+            }
+            let revoke = unsafe { RevokeDragDrop(registered.hwnd) };
+            if should_retain_registration(hwnd_is_window, revoke.is_ok()) {
+                if let Err(error) = revoke {
                     failures.push(format!("revoke {:?}: {error}", registered.hwnd));
                     retained.push(registered);
                 }
+            } else {
+                drop(registered);
             }
         }
         self.targets = retained;
@@ -445,5 +458,12 @@ mod tests {
     #[test]
     fn empty_path_list_is_not_an_accepted_payload() {
         assert_eq!(paths_content(Vec::new()), None);
+    }
+
+    #[test]
+    fn destroyed_hwnds_are_considered_revoked_but_live_failures_are_retained() {
+        assert!(!should_retain_registration(false, false));
+        assert!(!should_retain_registration(true, true));
+        assert!(should_retain_registration(true, false));
     }
 }
