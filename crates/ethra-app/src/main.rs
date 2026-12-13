@@ -12,6 +12,7 @@ use event_sink::{SlintEventRouter, SlintEventSink, UnregisteredEventBehavior};
 use slint::winit_030::WinitWindowAccessor;
 use slint::{ComponentHandle, Image, PhysicalPosition, Rgba8Pixel, SharedPixelBuffer};
 use std::error::Error;
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 use tray_icon::menu::{Menu, MenuEvent, MenuItem, PredefinedMenuItem};
 use tray_icon::{Icon, TrayIcon, TrayIconBuilder};
@@ -163,13 +164,13 @@ fn create_tray_icon() -> Result<TrayIcon, Box<dyn Error>> {
     Ok(tray_icon)
 }
 
-struct WindowRegistrationGuard<'a> {
-    controller: &'a Win32WindowController,
+struct WindowRegistrationGuard {
+    controller: Arc<Win32WindowController>,
     registered: Vec<WindowId>,
 }
 
-impl<'a> WindowRegistrationGuard<'a> {
-    fn new(controller: &'a Win32WindowController) -> Self {
+impl WindowRegistrationGuard {
+    fn new(controller: Arc<Win32WindowController>) -> Self {
         Self {
             controller,
             registered: Vec::new(),
@@ -182,7 +183,15 @@ impl<'a> WindowRegistrationGuard<'a> {
         Ok(())
     }
 
+    fn contains(&self, id: &WindowId) -> bool {
+        self.registered.contains(id)
+    }
+
     fn finish(&mut self) -> Result<(), std::io::Error> {
+        if self.registered.is_empty() {
+            return Ok(());
+        }
+        let registered_count = self.registered.len();
         let mut errors = Vec::new();
         let mut failed = Vec::new();
         while let Some(id) = self.registered.pop() {
@@ -193,6 +202,7 @@ impl<'a> WindowRegistrationGuard<'a> {
         }
         self.registered.extend(failed.into_iter().rev());
         if errors.is_empty() {
+            eprintln!("Window controller cleaned up {registered_count} registration(s)");
             Ok(())
         } else {
             Err(std::io::Error::other(errors.join("; ")))
@@ -200,7 +210,7 @@ impl<'a> WindowRegistrationGuard<'a> {
     }
 }
 
-impl Drop for WindowRegistrationGuard<'_> {
+impl Drop for WindowRegistrationGuard {
     fn drop(&mut self) {
         if let Err(error) = self.finish() {
             use std::io::Write;
@@ -209,6 +219,96 @@ impl Drop for WindowRegistrationGuard<'_> {
                 "Window registration cleanup failed: {error}"
             );
         }
+    }
+}
+
+enum RegistrationStatus {
+    Pending,
+    Ready,
+    Failed(String),
+}
+
+struct WindowRegistrationStartup {
+    guard: WindowRegistrationGuard,
+    status: RegistrationStatus,
+}
+
+fn attempt_window_registration(
+    startup: Arc<Mutex<WindowRegistrationStartup>>,
+    controls: slint::Weak<EthraPocControlWindow>,
+    overlay: slint::Weak<EthraPocOverlayWindow>,
+    is_last_attempt: bool,
+) {
+    let Ok(mut startup) = startup.lock() else {
+        let _ = slint::quit_event_loop();
+        return;
+    };
+    if !matches!(startup.status, RegistrationStatus::Pending) {
+        return;
+    }
+
+    let controls_id = WindowId::from("controls");
+    if !startup.guard.contains(&controls_id) {
+        if let Some(window) = controls.upgrade() {
+            if let Some(hwnd) = hwnd_from_handle(&window.window().window_handle()) {
+                if let Err(error) = startup.guard.register(controls_id.clone(), hwnd.0 as isize) {
+                    startup.status = RegistrationStatus::Failed(format!(
+                        "could not register controls HWND: {error}"
+                    ));
+                    let _ = slint::quit_event_loop();
+                    return;
+                }
+            }
+        }
+    }
+
+    let overlay_id = WindowId::from("overlay");
+    if !startup.guard.contains(&overlay_id) {
+        if let Some(window) = overlay.upgrade() {
+            if let Some(hwnd) = hwnd_from_handle(&window.window().window_handle()) {
+                if let Err(error) = startup.guard.register(overlay_id.clone(), hwnd.0 as isize) {
+                    startup.status = RegistrationStatus::Failed(format!(
+                        "could not register overlay HWND: {error}"
+                    ));
+                    let _ = slint::quit_event_loop();
+                    return;
+                }
+            }
+        }
+    }
+
+    if startup.guard.contains(&controls_id) && startup.guard.contains(&overlay_id) {
+        startup.status = RegistrationStatus::Ready;
+        eprintln!("Window controller registered controls and overlay HWNDs");
+    } else if is_last_attempt {
+        let missing = if !startup.guard.contains(&controls_id) {
+            "controls"
+        } else {
+            "overlay"
+        };
+        startup.status = RegistrationStatus::Failed(format!(
+            "could not obtain {missing} HWND after bounded retries"
+        ));
+        let _ = slint::quit_event_loop();
+    }
+}
+
+fn schedule_window_registration_attempts(
+    startup: Arc<Mutex<WindowRegistrationStartup>>,
+    controls: slint::Weak<EthraPocControlWindow>,
+    overlay: slint::Weak<EthraPocOverlayWindow>,
+) {
+    for (attempt, delay_ms) in [50_u64, 300, 1000].into_iter().enumerate() {
+        let startup = Arc::clone(&startup);
+        let controls = controls.clone();
+        let overlay = overlay.clone();
+        std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_millis(delay_ms));
+            let is_last_attempt = attempt == 2;
+            let _ = slint::invoke_from_event_loop(move || {
+                attempt_window_registration(startup, controls, overlay, is_last_attempt);
+            });
+        });
     }
 }
 
@@ -282,25 +382,67 @@ fn main() -> Result<(), Box<dyn Error>> {
 
     controls.show()?;
     overlay.show()?;
-    let window_controller = Win32WindowController::new();
-    let controls_hwnd = hwnd_from_handle(&controls.window().window_handle())
-        .ok_or("could not obtain controls HWND")?;
-    let overlay_hwnd = hwnd_from_handle(&overlay.window().window_handle())
-        .ok_or("could not obtain overlay HWND")?;
-    let mut registered_windows = WindowRegistrationGuard::new(&window_controller);
-    registered_windows.register(WindowId::from("controls"), controls_hwnd.0 as isize)?;
-    registered_windows.register(WindowId::from("overlay"), overlay_hwnd.0 as isize)?;
+    let registration_startup = Arc::new(Mutex::new(WindowRegistrationStartup {
+        guard: WindowRegistrationGuard::new(Arc::new(Win32WindowController::new())),
+        status: RegistrationStatus::Pending,
+    }));
+    schedule_window_registration_attempts(
+        Arc::clone(&registration_startup),
+        controls.as_weak(),
+        overlay.as_weak(),
+    );
     schedule_mica_setup(controls.as_weak());
     schedule_native_setup(overlay.as_weak());
-
     let event_loop_result = slint::run_event_loop();
-    let cleanup_result = registered_windows.finish();
-    match (event_loop_result, cleanup_result) {
-        (Ok(()), Ok(())) => Ok(()),
-        (Err(event_error), Ok(())) => Err(Box::new(event_error)),
-        (Ok(()), Err(cleanup_error)) => Err(Box::new(cleanup_error)),
-        (Err(event_error), Err(cleanup_error)) => Err(Box::new(std::io::Error::other(
-            format!("{event_error}; window registration cleanup also failed: {cleanup_error}"),
-        ))),
+    let lock_poisoned = registration_startup.is_poisoned();
+    let mut startup = registration_startup
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    let mut startup_error = match &startup.status {
+        RegistrationStatus::Pending if startup.guard.registered.is_empty() => None,
+        RegistrationStatus::Pending => Some(
+            "event loop stopped before both window registrations completed".to_string(),
+        ),
+        RegistrationStatus::Ready => None,
+        RegistrationStatus::Failed(error) => Some(error.clone()),
+    };
+    if lock_poisoned {
+        let poisoned_error = "window registration startup state was poisoned".to_string();
+        startup_error = Some(match startup_error {
+            Some(error) => format!("{poisoned_error}; {error}"),
+            None => poisoned_error,
+        });
+    }
+    let cleanup_result = startup.guard.finish();
+    drop(startup);
+
+    match (event_loop_result, startup_error, cleanup_result) {
+        (Ok(()), None, Ok(())) => Ok(()),
+        (Err(event_error), None, Ok(())) => Err(Box::new(event_error)),
+        (Ok(()), Some(startup_error), Ok(())) => {
+            Err(Box::new(std::io::Error::other(startup_error)))
+        }
+        (Ok(()), None, Err(cleanup_error)) => Err(Box::new(cleanup_error)),
+        (event_result, startup_error, cleanup_result) => {
+            let mut message = match event_result {
+                Err(event_error) => format!("{event_error}"),
+                Ok(()) => String::new(),
+            };
+            if let Some(startup_error) = startup_error {
+                if !message.is_empty() {
+                    message.push_str("; ");
+                }
+                message.push_str(&format!("window registration failed: {startup_error}"));
+            }
+            if let Err(cleanup_error) = cleanup_result {
+                if !message.is_empty() {
+                    message.push_str("; ");
+                }
+                message.push_str(&format!(
+                    "window registration cleanup also failed: {cleanup_error}"
+                ));
+            }
+            Err(Box::new(std::io::Error::other(message)))
+        }
     }
 }

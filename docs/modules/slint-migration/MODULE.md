@@ -30,3 +30,4 @@ Migrasikan Bloom dari Tauri + React ke host Slint secara bertahap, sambil menjag
 - 2026-12-13: C6a mengarahkan producer keyboard/edge Alt+Tab ke `EventSink`; konversi typed menjaga lima nama/payload dan Overlay mempertahankan satu dispatcher UI.
 - 2026-12-13: C6b mengarahkan mouse edge ke sink yang sama dan mengelola kedua hook melalui handle thread ber-owner; Overlay mengirim `WM_QUIT`, melepas hook pada worker, lalu join setelah event loop.
 - 2026-12-13: C7 menambahkan guard registrasi HWND host yang rollback dan unregister terbalik pada semua hasil event loop; tes dua HWND memverifikasi geometri, visibility, dan click-through secara terpisah.
+- 2026-12-13: C7 menunda registrasi HWND sampai event loop Winit aktif setelah smoke menemukan handle belum siap langsung setelah `show()`; retry terbatas dan cleanup dua HWND diverifikasi pada smoke. C8 menutup Fase C setelah gate workspace/Tauri PASS.

@@ -25,7 +25,7 @@
 | **B2a2** | Native move area untuk window frameless | `bloom-rust` | `DONE` | `fa817ac` | `WindowMoveArea` tidak memindahkan window pada PoC; fallback caption drag Win32 berhasil dan tombol tetap interaktif. |
 | **B2b** | Tray icon + menu Muda dengan Slint event loop | `bloom-rust` | `DONE` | `01b9224` | QA statis lulus. Low Integrity diblokir UIPI; run medium-integrity berhasil mendaftarkan tray. User mengonfirmasi ikon tampil dan menu `Show Controls` serta `Quit PoC` berfungsi. |
 | **B3** | SharedPixelBuffer RGBA, font dan hasil renderer/backdrop | `bloom-rust` | `DONE` | `9c27f22` | Software renderer menampilkan sample RGBA per-pixel alpha dan font Syne; build/test lulus dan inspeksi visual PoC lulus. |
-| **C** | EventBus, WindowController, settings compatibility | `bloom-rust` | `IN_PROGRESS` | `-` | C1–C7 menyediakan store, katalog 40 event, router, path/lock settings, producer Alt+Tab/mouse, dan lifecycle WindowController host. C8 masih perlu audit akhir dan sinkronisasi status. |
+| **C** | EventBus, WindowController, settings compatibility | `bloom-rust` | `DONE` | `C8` | C4–C7 lulus QA akhir: path/lock settings, 40 kontrak event, routing producer Alt+Tab/mouse, cleanup hook dan registrasi HWND. Tes native dua HWND dan smoke host Winit membuktikan registrasi serta cleanup normal. |
 | **C1** | Settings store raw-map kompatibel | `bloom-rust` + `bloom-qa` | `DONE` | `24474d9` | Key `bloom-*` tak dikenal dipertahankan; nilai string; malformed JSON ditolak. C4 melengkapi mutex proses dengan OS file lock lintas proses. |
 | **C2a** | ShellEvent inti, EventSink dan kontrak WindowController | `bloom-rust` + `bloom-qa` | `DONE` | `532db39` | 10 event inti dan DTO payload bertipe cocok dengan kontrak Tauri; tidak ada emitter yang dipindah. |
 | **C2b** | Lengkapi katalog event dan payload domain | `bloom-rust` + `bloom-qa` | `DONE` | `-` | C2b1 + C2b2a + C2b2b + C2b2c memetakan 40 event dengan payload kompatibel. Adapter runtime dibahas di C3. |
@@ -40,7 +40,8 @@
 | **C5** | Dispatcher EventSink host Slint | `bloom-rust` + `bloom-qa` | `DONE` | `ff1cff7` | Router mendaftarkan handler berdasarkan nama event; payload raw diteruskan di event loop Slint, dengan fallback log untuk event yang belum didaftarkan. Tes headless membuktikan thread delivery dan tes error memeriksa propagasi enqueue. |
 | **C6a** | Producer Alt+Tab melalui EventSink | `bloom-rust` + `bloom-qa` | `DONE` | `d9d53be` | Keyboard dan edge Alt+Tab mengirim `ShellEvent` melalui satu sink; overlay menerima hanya lima varian Alt+Tab dan mempertahankan handler UI bertipe tanpa dispatch ganda. |
 | **C6b** | Producer mouse/edge dan shutdown hook | `bloom-rust` + `bloom-qa` | `DONE` | `8ef18ab` | Mouse hook memakai EventSink yang sama; thread membuat message queue sebelum siap, menerima `WM_QUIT`, melepas HHOOK pada thread pemilik, lalu di-join setelah `ui.run()` berhasil atau gagal. Kegagalan stop dilaporkan; OS membersihkan hook jika proses berakhir. |
-| **C7** | Lifecycle host WindowController | `bloom-rust` + `bloom-qa` | `DONE` | `0392936` | Host mendaftarkan kedua HWND sesudah valid, lalu RAII guard membatalkan registrasi terbalik pada setup failure, error loop, dan exit normal. Tes dua HWND menguji operasi native secara independen. |
+| **C7** | Lifecycle host WindowController | `bloom-rust` + `bloom-qa` | `DONE` | `0392936`, `PENDING` | Host menunggu event loop Winit aktif lalu mencoba registrasi HWND pada 50/300/1000 ms; RAII guard membatalkan registrasi terbalik pada setup failure, error loop, dan exit normal. Tes dua HWND menguji operasi native secara independen. |
+| **C8** | QA akhir dan penutupan Fase C | `bloom-qa` + `bloom-docs` | `DONE` | `PENDING` | QA workspace/Tauri dan smoke Winit PASS; kedua HWND terdaftar dan guard melaporkan cleanup dua registrasi setelah event loop ditutup. C tetap memakai adapter panggilan HWND pada thread pemanggil sesuai batas C3b. |
 | **D** | Port domain backend core/Win32 | `bloom-rust` + `bloom-qa` | `IN_PROGRESS` | `-` | D1–D5 memindahkan DTO media/audio/Wi-Fi/rect dan logger; state, updater, serta domain services lainnya masih menunggu subfase berikutnya. |
 | **D1** | Pindahkan DTO MediaSessionItem ke ethra-core | `bloom-rust` + `bloom-qa` | `DONE` | `b867ace` | Satu DTO kanonis di core dengan re-export ke event dan Tauri; shape JSON dipertahankan. |
 | **D2** | Pindahkan logger diagnostik ke ethra-core | `bloom-rust` + `bloom-qa` | `DONE` | `4edd5a1` | Wrapper Tauri menjaga API, lokasi log, panic hook, dan versi startup. |
@@ -208,11 +209,19 @@
 
 ### 2026-12-13 — Fase C7 — Lifecycle host WindowController (`bloom-rust` + `bloom-qa`)
 - **File:** `crates/ethra-app/src/main.rs`, `crates/ethra-win32/src/window_controller.rs`.
-- **Implementasi:** Menambahkan RAII registration guard yang mencatat hanya HWND berhasil, melepas registrasi dalam urutan terbalik, dan mencoba ulang cleanup saat Drop. Cleanup eksplisit dijalankan setelah event loop baik sukses maupun error; error loop tetap menjadi error utama. Tes native memakai dua HWND tersembunyi.
-- **Verifikasi:** QA independen PASS; workspace check/Clippy/test (44 tes) dan `git diff --check` PASS. Tes menguji geometri, visibility, click-through, duplikasi, dan unregister pada dua window secara independen.
-- **Batas diketahui:** Tes tidak menyimulasikan kegagalan register/unregister atau cleanup event loop; belum ada smoke test interaktif host Slint. Operasi HWND tetap dijalankan di thread pemanggil dan terikat konteks DPI thread.
-- **Status:** `DONE`; checkpoint `0392936`.
+- **Implementasi:** Menambahkan RAII registration guard yang mencatat hanya HWND berhasil, melepas registrasi dalam urutan terbalik, dan mencoba ulang cleanup saat Drop. Smoke awal menemukan HWND belum tersedia sebelum event loop Winit dimulai; host kini mencoba registrasi pada callback event loop aktif dengan retry terbatas 50/300/1000 ms. Cleanup eksplisit dijalankan setelah event loop baik sukses maupun error; error loop tetap menjadi error utama.
+- **Verifikasi:** Tes native dua HWND lulus untuk geometri, visibility, click-through, duplikasi dan unregister. Smoke Winit menampilkan Controls, memastikan kedua HWND terdaftar serta overlay click-through aktif, lalu controlled event-loop quit mencatat cleanup dua registrasi dan proses keluar 0. QA akhir workspace/Tauri PASS.
+- **Batas diketahui:** Fault injection untuk register/unregister/cleanup failure dan klik menu tray Quit tidak diuji. Operasi HWND tetap dijalankan di thread pemanggil dan terikat konteks DPI thread.
+- **Status:** `DONE`; checkpoint `0392936` + remediation `PENDING`.
+
+### 2026-12-13 — Fase C8 — QA akhir dan penutupan Fase C (`bloom-qa` + `bloom-docs`)
+- **Cakupan:** Audit C4–C7, seluruh kontrak 40 event, settings bersama, producer, hook shutdown dan registrasi dua HWND.
+- **Verifikasi:** Independent QA PASS; `cargo check --workspace --locked`, `cargo clippy --workspace --all-targets --locked`, `cargo test --workspace --locked` (44 tes), `src-tauri cargo check --locked`, `src-tauri cargo test --locked` (55 passed, 1 ignored), dan `git diff --check` PASS. Smoke host Winit membuktikan registrasi/cleanup HWND setelah event loop aktif.
+- **Batas diketahui:** Malformed canonical settings file mencegah migrasi sambil menjaga kedua file; jika stop-message hook gagal berulang, thread dapat hidup sampai proses exit. Operasi HWND tetap caller-thread/DPI-context-bound.
+- **Status:** `DONE`; checkpoint docs `PENDING`.
 
 ## 4. Ringkasan File Final
 
-- Work in progress; diisi ulang setelah setiap fase dan difinalisasi setelah QA PASS.
+- **Fase C:** `DONE`. EventSink, producer Alt+Tab/mouse, settings lock/path, hook shutdown, dan lifecycle WindowController siap sebagai fondasi migrasi fitur.
+- **Fase D:** tetap `IN_PROGRESS`; D1–D5 sudah selesai, D6a–D17 masih perlu dikerjakan sebelum plan #003 dapat difinalisasi.
+- **Risiko tersisa:** perbaikan settings bila file kanonis malformed masih manual; `PostThreadMessageW` yang gagal berulang dapat menghalangi unhook sebelum process exit; operasi HWND harus dilakukan pada thread/context DPI yang sesuai.
