@@ -1,6 +1,6 @@
 use serde::Serialize;
 
-use crate::alttab::AltTabOpenPayload;
+use crate::alttab::{AltTabEvent, AltTabOpenPayload};
 pub use crate::types::MediaSessionItem;
 
 /// Typed snapshot emitted when the active media session changes.
@@ -196,6 +196,33 @@ pub enum ShellEvent {
     SplashDone,
     DockWinNumber(u8),
     WeatherRefresh(WeatherRefreshPayload),
+}
+
+impl From<AltTabEvent> for ShellEvent {
+    fn from(event: AltTabEvent) -> Self {
+        match event {
+            AltTabEvent::Open(payload) => Self::AltTabOpen(payload),
+            AltTabEvent::Cycle(direction) => Self::AltTabCycle(direction),
+            AltTabEvent::Confirm => Self::AltTabConfirm,
+            AltTabEvent::Close => Self::AltTabClose,
+            AltTabEvent::EdgeHover(hovered) => Self::AltTabEdgeHover(hovered),
+        }
+    }
+}
+
+impl TryFrom<ShellEvent> for AltTabEvent {
+    type Error = &'static str;
+
+    fn try_from(event: ShellEvent) -> Result<Self, Self::Error> {
+        match event {
+            ShellEvent::AltTabOpen(payload) => Ok(Self::Open(payload)),
+            ShellEvent::AltTabCycle(direction) => Ok(Self::Cycle(direction)),
+            ShellEvent::AltTabConfirm => Ok(Self::Confirm),
+            ShellEvent::AltTabClose => Ok(Self::Close),
+            ShellEvent::AltTabEdgeHover(hovered) => Ok(Self::EdgeHover(hovered)),
+            _ => Err("ShellEvent is not an Alt+Tab event"),
+        }
+    }
 }
 
 impl ShellEvent {
@@ -530,6 +557,48 @@ mod tests {
             assert_eq!(event.event_name(), expected_name);
             assert_eq!(event.payload(), serde_json::Value::Null);
         }
+    }
+
+    #[test]
+    fn alt_tab_event_conversions_preserve_all_typed_variants_and_wire_shapes() {
+        let legacy_events = [
+            AltTabEvent::Open(AltTabOpenPayload {
+                direction: -1,
+                mode: AltTabMode::SameApp,
+                active_hwnd: 42,
+                pinned: true,
+                source: AltTabSource::Edge,
+            }),
+            AltTabEvent::Cycle(1),
+            AltTabEvent::Confirm,
+            AltTabEvent::Close,
+            AltTabEvent::EdgeHover(false),
+        ];
+        let expected = [
+            (
+                "alt-tab-open",
+                serde_json::json!({
+                    "direction": -1,
+                    "mode": "same_app",
+                    "active_hwnd": 42,
+                    "pinned": true,
+                    "source": "edge"
+                }),
+            ),
+            ("alt-tab-cycle", serde_json::json!(1)),
+            ("alt-tab-confirm", serde_json::Value::Null),
+            ("alt-tab-close", serde_json::Value::Null),
+            ("alttab-edge-hover", serde_json::json!(false)),
+        ];
+
+        for (legacy, (expected_name, expected_payload)) in legacy_events.into_iter().zip(expected) {
+            let canonical = ShellEvent::from(legacy.clone());
+            assert_eq!(canonical.event_name(), expected_name);
+            assert_eq!(canonical.payload(), expected_payload);
+            assert_eq!(AltTabEvent::try_from(canonical).unwrap(), legacy);
+        }
+
+        assert!(AltTabEvent::try_from(ShellEvent::SplashDone).is_err());
     }
 
     #[test]

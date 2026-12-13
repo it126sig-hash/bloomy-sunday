@@ -1,4 +1,5 @@
 use ethra_core::alttab::{AltTabEvent, AltTabMode, AltTabOpenPayload, AltTabSource, AltTabWindowInfo};
+use ethra_core::events::{EventSink, ShellEvent};
 use std::collections::HashMap;
 use std::ffi::OsStr;
 use std::os::windows::ffi::OsStrExt;
@@ -35,7 +36,7 @@ static ALT_TAB_ACTIVE: AtomicBool = AtomicBool::new(false);
 static ALT_TAB_PINNED: AtomicBool = AtomicBool::new(false);
 static ALT_KEY_DOWN: AtomicBool = AtomicBool::new(false);
 
-static HOOK_CALLBACK: OnceLock<Arc<dyn Fn(AltTabEvent) + Send + Sync>> = OnceLock::new();
+static HOOK_EVENT_SINK: OnceLock<Arc<dyn EventSink>> = OnceLock::new();
 
 pub fn set_alttab_active(active: bool, pinned: bool) {
     ALT_TAB_ACTIVE.store(active, Ordering::SeqCst);
@@ -329,8 +330,15 @@ fn send_start_menu_mask() {
 }
 
 fn emit_event(event: AltTabEvent) {
-    if let Some(cb) = HOOK_CALLBACK.get() {
-        cb(event);
+    if let Some(sink) = HOOK_EVENT_SINK.get() {
+        if let Err(error) = sink.emit(ShellEvent::from(event)) {
+            use std::io::Write;
+            let _ = writeln!(
+                std::io::stderr().lock(),
+                "Alt+Tab hook event delivery failed: {}",
+                error.message
+            );
+        }
     }
 }
 
@@ -436,8 +444,8 @@ unsafe extern "system" fn keyboard_hook_proc(
 }
 
 /// Start the dedicated OS thread running `WH_KEYBOARD_LL` for Alt+Tab interception.
-pub fn start_keyboard_hook(on_event: Arc<dyn Fn(AltTabEvent) + Send + Sync>) {
-    let _ = HOOK_CALLBACK.set(on_event);
+pub fn start_keyboard_hook(event_sink: Arc<dyn EventSink>) {
+    let _ = HOOK_EVENT_SINK.set(event_sink);
     std::thread::Builder::new()
         .name("ethra-alttab-kb-hook".to_string())
         .spawn(|| unsafe {

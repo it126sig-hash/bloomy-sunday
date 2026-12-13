@@ -5,6 +5,7 @@ use ethra_core::alttab::{
     compute_initial_index, filter_windows, wrap_index, AltTabEvent, AltTabMode, AltTabOpenPayload,
     AltTabSource, AltTabWindowInfo,
 };
+use ethra_core::events::{EventSink, EventSinkError, ShellEvent};
 use ethra_core::settings::EthraSettings;
 use ethra_win32::alttab::{
     close_window, get_alttab_windows, launch_new_instance, set_alttab_active,
@@ -19,6 +20,19 @@ use std::cell::RefCell;
 use std::rc::Rc;
 use std::sync::Arc;
 use std::time::Duration;
+
+type AltTabUiDispatcher = Arc<dyn Fn(AltTabEvent) -> Result<(), String> + Send + Sync>;
+
+struct AltTabUiEventSink {
+    dispatcher: AltTabUiDispatcher,
+}
+
+impl EventSink for AltTabUiEventSink {
+    fn emit(&self, event: ShellEvent) -> Result<(), EventSinkError> {
+        let event = AltTabEvent::try_from(event).map_err(EventSinkError::new)?;
+        (self.dispatcher)(event).map_err(EventSinkError::new)
+    }
+}
 
 #[derive(Default)]
 struct AltTabUiState {
@@ -261,14 +275,24 @@ pub fn init_alttab_bridge(ui: &OverlayWindow, initial_settings: &EthraSettings) 
 
     // Start WH_KEYBOARD_LL and WH_MOUSE_LL hooks
     let dispatcher = make_ui_dispatcher(ui.as_weak());
-    start_keyboard_hook(Arc::clone(&dispatcher));
-    start_mouse_hook(dispatcher);
+    let event_sink: Arc<dyn EventSink> = Arc::new(AltTabUiEventSink { dispatcher });
+    start_keyboard_hook(Arc::clone(&event_sink));
+    start_mouse_hook(Arc::new(move |event| {
+        if let Err(error) = event_sink.emit(ShellEvent::from(event)) {
+            use std::io::Write;
+            let _ = writeln!(
+                std::io::stderr().lock(),
+                "Alt+Tab mouse hook event delivery failed: {}",
+                error.message
+            );
+        }
+    }));
 }
 
-fn make_ui_dispatcher(weak: Weak<OverlayWindow>) -> Arc<dyn Fn(AltTabEvent) + Send + Sync> {
+fn make_ui_dispatcher(weak: Weak<OverlayWindow>) -> AltTabUiDispatcher {
     Arc::new(move |event| {
         let w = weak.clone();
-        let _ = slint::invoke_from_event_loop(move || {
+        slint::invoke_from_event_loop(move || {
             let Some(ui) = w.upgrade() else {
                 return;
             };
@@ -277,7 +301,8 @@ fn make_ui_dispatcher(weak: Weak<OverlayWindow>) -> Arc<dyn Fn(AltTabEvent) + Se
                     handle_alttab_event(&ui, state_ref, event);
                 }
             });
-        });
+        })
+        .map_err(|error| error.to_string())
     })
 }
 
