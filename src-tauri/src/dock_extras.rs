@@ -1,4 +1,3 @@
-use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::sync::{Mutex, OnceLock};
 use tauri::AppHandle;
@@ -13,12 +12,11 @@ use windows::Win32::UI::Shell::{
 use windows::Win32::UI::WindowsAndMessaging::{DestroyIcon, SW_SHOWNORMAL};
 
 use crate::utils::{get_setting_str, icon_to_base64};
-
-const DRIVE_REMOVABLE: u32 = 2;
-const DRIVE_FIXED: u32 = 3;
-const DRIVE_REMOTE: u32 = 4;
-const DRIVE_CDROM: u32 = 5;
-const DRIVE_RAMDISK: u32 = 6;
+#[allow(unused_imports)]
+pub use ethra_core::dock_extras::{
+    drive_display_name, parse_custom_folders, parse_enabled_folders, CustomFolder, DockExtra,
+    DRIVE_CDROM, DRIVE_FIXED, DRIVE_RAMDISK, DRIVE_REMOTE, DRIVE_REMOVABLE,
+};
 
 /// id, display name, known-folder GUID. Order defines the dock and settings order.
 const KNOWN_FOLDERS: &[(&str, &str, GUID)] = &[
@@ -29,22 +27,6 @@ const KNOWN_FOLDERS: &[(&str, &str, GUID)] = &[
     ("music", "Music", FOLDERID_Music),
     ("videos", "Videos", FOLDERID_Videos),
 ];
-
-#[derive(Clone, Serialize)]
-pub struct DockExtra {
-    pub id: String,
-    pub kind: String,
-    pub name: String,
-    pub path: String,
-    pub icon: Option<String>,
-    pub removable: bool,
-}
-
-#[derive(Deserialize, Clone, Debug, PartialEq)]
-pub struct CustomFolder {
-    pub name: String,
-    pub path: String,
-}
 
 static DOCK_EXTRA_ICONS: OnceLock<Mutex<HashMap<String, String>>> = OnceLock::new();
 
@@ -157,39 +139,6 @@ unsafe fn drive_label(root: &str) -> Option<String> {
     Some(String::from_utf16_lossy(&buffer[..end]).trim().to_string())
 }
 
-const DRIVE_DEFAULT_NAMES: &[(u32, &str)] = &[
-    (DRIVE_REMOVABLE, "Removable Disk"),
-    (DRIVE_FIXED, "Local Disk"),
-    (DRIVE_REMOTE, "Network Drive"),
-    (DRIVE_CDROM, "DVD Drive"),
-    (DRIVE_RAMDISK, "RAM Disk"),
-];
-
-fn drive_display_name(
-    label: Option<&str>,
-    remote: Option<&str>,
-    drive_type: u32,
-    letter: char,
-) -> String {
-    let base = label
-        .filter(|l| !l.is_empty())
-        .map(|l| l.to_string())
-        .or_else(|| {
-            remote
-                .and_then(|unc| unc.trim_end_matches('\\').rsplit('\\').next())
-                .filter(|share| !share.is_empty())
-                .map(|share| share.to_string())
-        })
-        .or_else(|| {
-            DRIVE_DEFAULT_NAMES
-                .iter()
-                .find(|(t, _)| *t == drive_type)
-                .map(|(_, name)| name.to_string())
-        })
-        .unwrap_or_else(|| "Drive".to_string());
-    format!("{} ({}:)", base, letter)
-}
-
 fn list_drives() -> Vec<DockExtra> {
     let mask = unsafe { GetLogicalDrives() };
     let mut drives = Vec::new();
@@ -270,10 +219,6 @@ fn list_known_folders(enabled: &[String]) -> Vec<DockExtra> {
         .collect()
 }
 
-fn parse_custom_folders(raw: &str) -> Vec<CustomFolder> {
-    serde_json::from_str::<Vec<CustomFolder>>(raw).unwrap_or_default()
-}
-
 fn list_custom_folders(raw: &str) -> Vec<DockExtra> {
     parse_custom_folders(raw)
         .into_iter()
@@ -290,13 +235,6 @@ fn list_custom_folders(raw: &str) -> Vec<DockExtra> {
             path: folder.path,
             removable: false,
         })
-        .collect()
-}
-
-fn parse_enabled_folders(raw: &str) -> Vec<String> {
-    raw.split(',')
-        .map(|id| id.trim().to_lowercase())
-        .filter(|id| !id.is_empty())
         .collect()
 }
 
@@ -425,7 +363,6 @@ pub async fn open_dock_extra(kind: String, path: String) -> Result<(), String> {
     .await
     .map_err(|e| e.to_string())?
 }
-
 /// Ejects a drive the same way Explorer's context menu does: the "Eject" verb
 /// on the drive's `FolderItem` (CSIDL 17 = This PC). `ShellExecuteW` has no
 /// usable "eject" verb for drives, and Shell.Application is an in-proc
@@ -469,65 +406,4 @@ pub async fn eject_dock_extra(path: String) -> Result<(), String> {
     })
     .await
     .map_err(|e| e.to_string())?
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn sizes_drive_name_from_label_or_fallback() {
-        assert_eq!(
-            drive_display_name(Some("Windows"), None, DRIVE_FIXED, 'C'),
-            "Windows (C:)"
-        );
-        assert_eq!(
-            drive_display_name(Some(""), None, DRIVE_REMOVABLE, 'E'),
-            "Removable Disk (E:)"
-        );
-        assert_eq!(
-            drive_display_name(None, None, DRIVE_CDROM, 'D'),
-            "DVD Drive (D:)"
-        );
-    }
-
-    #[test]
-    fn names_remote_drive_after_its_share() {
-        assert_eq!(
-            drive_display_name(None, Some("\\\\server\\projects"), DRIVE_REMOTE, 'Z'),
-            "projects (Z:)"
-        );
-        assert_eq!(
-            drive_display_name(
-                Some("Games"),
-                Some("\\\\server\\projects"),
-                DRIVE_REMOTE,
-                'Z'
-            ),
-            "Games (Z:)"
-        );
-    }
-
-    #[test]
-    fn parses_enabled_folders_loosely() {
-        assert_eq!(
-            parse_enabled_folders("Downloads, documents ,pictures"),
-            vec!["downloads", "documents", "pictures"]
-        );
-        assert!(parse_enabled_folders("").is_empty());
-    }
-
-    #[test]
-    fn parses_custom_folders_and_rejects_junk() {
-        let folders = parse_custom_folders(r#"[{"name":"Projects","path":"D:\\Projects"}]"#);
-        assert_eq!(
-            folders,
-            vec![CustomFolder {
-                name: "Projects".into(),
-                path: "D:\\Projects".into()
-            }]
-        );
-        assert!(parse_custom_folders("not json").is_empty());
-        assert!(parse_custom_folders("[{\"name\":\"x\"}]").is_empty());
-    }
 }
