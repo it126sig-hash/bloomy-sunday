@@ -20,7 +20,7 @@
 | Fase | Lingkup | Agen | Status | Checkpoint Commit | Catatan |
 |---|---|---|---|---|---|
 | **A** | Rebaseline status #003 dan audit gap Settings/Overlay/host | Orchestrator + `bloom-explorer` | `IN_PROGRESS` | `-` | D12–D17 tercatat lulus di work log terbaru, tetapi tracker #003 tertinggal. |
-| **B** | Theme dan komponen Settings Slint | `bloom-frontend` | `TODO` | `-` | Pecah ke subfase 1–4 file. |
+| **B** | Theme dan komponen Settings Slint | `bloom-frontend` | `IN_PROGRESS` | `-` | B1 menambah token dan komponen judul section/toggle; lanjutkan komponen reusable lain. |
 | **C** | Enam tab Settings dan bridge host | `bloom-frontend` + `bloom-rust` | `TODO` | `-` | Jaga parity 87 key dan side-by-side Tauri. |
 | **D** | Overlay Slint, bridge, hooks dan native lifecycle | `bloom-frontend` + `bloom-rust` | `TODO` | `-` | Pecah OSD, mixer, Alt+Tab, lifecycle. |
 | **E** | QA independen software dan audit kontrak/callers | `bloom-qa` | `TODO` | `-` | PASS wajib sebelum docs final. |
@@ -32,6 +32,11 @@
 - **File:** `docs/code-inventory.md`, `docs/work-log.md`, plan/work doc #003, roadmap migrasi, host dan bridge Slint.
 - **Temuan/Debug:** Work log terbaru mencatat D17 software gate PASS; work doc #003 masih menyatakan D12–D17 pending. E/F/G/H masih TODO. Inventory menyebut Settings Slint belum ada dan Overlay masih punya gap paritas/integrasi.
 - **Verifikasi:** CodeGraph mengekspos jalur Settings React dan bridge Alt+Tab; eksplorasi gap aktual berlanjut. `git diff --check` PASS; belum ada perubahan kode produksi. **Checkpoint:** `4dd5707`.
+
+### 2026-12-14 — Fase B1 — Token dan kontrol dasar Settings (`bloom-frontend`)
+- **File:** `ui/theme/tokens.slint`, `ui/components/settings_controls.slint`, `ui/windows/poc.slint`.
+- **Implementasi:** Menambah token warna Settings serta komponen section title dan toggle row reusable; komponen diimpor agar ikut dikompilasi.
+- **Verifikasi:** `cargo check --locked --workspace` dan `git diff --check` PASS. **Checkpoint:** menunggu commit Orchestrator.
 
 ## 4. Ringkasan File Final
 
