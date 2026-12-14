@@ -34,9 +34,17 @@ Melanjutkan penyelesaian backend migrasi Slint secara modular sambil menjaga kon
 | D14c1 | TrayHost, exposure Explorer dan activation UIA | `DONE` | `ba47235` | Win32 memiliki host interface, exposure guard dan activation UIA; adapter Tauri tetap menyediakan state/naming. QA PASS; workspace 111 tes, Tauri 38 lulus/1 ignored; Clippy Tauri menyisakan 11 warning lama di file lain. Smoke medium-integrity pending. |
 | D14c2 | Context-menu placement/wait/focus fallback | `DONE` | `3c6f4e1` | Native context-menu interaction pindah ke Win32; implementasi duplikat Tauri dihapus, wrapper command dan host adapter dipertahankan. QA PASS; workspace/Tauri check, Clippy, tests dan diff-check lulus; Win32 50 tes. |
 | D14 | Gate software tray + smoke Windows | `DONE (software; smoke pending)` | `3c6f4e1` | D14a–D14c2 software gates lulus. Smoke medium-integrity masih wajib: Explorer tray, grouping/order, promoted/overflow, activation/menu dan cleanup. |
-| D15–D17 | Services, command slices dan gate backend | `TODO` | `-` | Setelah D14 selesai. |
+| D15a | Per-app audio session service dan adapter command | `TODO` | `-` | Samakan service Win32 dengan perilaku Tauri saat ini: scan semua active render endpoints, pertahankan sorting/dedupe dan mutasi volume/mute lintas device; command Tauri tetap kompatibel. |
+| D15b | Audit worker audio/brightness dan kontrak event | `TODO` | `-` | Pindahkan hanya worker yang dapat memakai kontrak host-neutral; pertahankan lifecycle stop dan payload event. Pecah lagi menjadi 1–4 file per tahap sesudah audit callers. |
+| D16 | Capture thumbnail WIC ke Win32 | `TODO` | `-` | Port `capture_hwnd_to_base64` dari adapter Tauri dengan format data URI dan tiga caller tetap kompatibel; validasi HWND, ukuran, alpha dan encoding. |
+| D17 | Gate software backend Fase D | `TODO` | `-` | Audit sisa command/services terhadap inventory, kontrak IPC/event, dan cleanup AppBar/taskbar; jalankan workspace/Tauri gates. Runtime smoke tetap dicatat sebagai gate manual terpisah. |
 
 ## 3. Log Progres & Debugging
+
+### 2026-12-14 — Rencana lanjutan Fase D (#003)
+- **Tanggal / urutan plan:** `2026-12-14`, `#003`.
+- **Langkah berurutan:** 1) D15a samakan layanan per-app audio di Win32 dengan Tauri (semua active render endpoint), lalu delegasikan tiga command tanpa mengubah signature/payload; 2) D15b audit worker audio/brightness dan pindahkan hanya jalur yang punya lifecycle serta EventSink host-neutral; 3) D16 port capture WIC ke Win32 dan pertahankan kontrak tiga caller; 4) D17 audit/gate seluruh backend software, sementara smoke Windows D13/D14 dan domain hardware tetap pending sampai diverifikasi manual.
+- **Batas:** setiap subfase tetap 1–4 file, QA independen PASS sebelum docs/checkpoint. Perbedaan cakupan endpoint audio adalah parity requirement eksplisit.
 
 ### 2026-12-13 — D12a — DTO ShelfPreview (`bloom-rust` + `bloom-qa`)
 - **File:** `crates/ethra-core/src/shelf.rs`, `crates/ethra-core/src/lib.rs`, `src-tauri/src/shelf_preview.rs`.
