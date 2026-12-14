@@ -61,7 +61,12 @@
 ### 2026-12-14 — Fase C3 — Settings store dan model runtime (`bloom-rust`)
 - **File:** `crates/ethra-app/src/settings.rs`, `crates/ethra-app/src/main.rs`.
 - **Implementasi:** `--settings` membuka enam-tab Slint; catalog mengambil default/deskripsi dari `SETTINGS.md` (71 setting aktif), save/reset memakai lock dokumen kanonis, mempertahankan non-Bloom/nested keys, dan polling memuat ulang edit eksternal.
-- **Verifikasi:** workspace check/Clippy, `cargo test --locked -p ethra-app` (7 lulus), serta diff-check PASS. Import/export masih perlu dihubungkan pada C4; format seluruh workspace memiliki drift lama. **Checkpoint:** menunggu commit Orchestrator.
+- **Verifikasi:** workspace check/Clippy, `cargo test --locked -p ethra-app` (7 lulus), serta diff-check PASS. Import/export masih perlu dihubungkan pada C4; format seluruh workspace memiliki drift lama. **Checkpoint:** `e336f9c`.
+
+### 2026-12-14 — Fase C4a — Dependency dialog file native (`bloom-rust`)
+- **File:** `Cargo.toml`, `crates/ethra-app/Cargo.toml`, `Cargo.lock`.
+- **Implementasi:** Menambahkan `rfd` 0.16.0 dengan fitur default nonaktif agar app Slint memakai dialog native tanpa menarik portal Linux.
+- **Verifikasi:** `cargo check --workspace`, `cargo check --locked --workspace`, dan `git diff --check` PASS. **Checkpoint:** menunggu commit Orchestrator.
 
 ## 4. Ringkasan File Final
 
