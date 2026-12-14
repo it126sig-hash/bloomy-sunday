@@ -76,7 +76,7 @@
 ### 2026-12-14 — Fase C5a — Autostart/About UI (`bloom-frontend`)
 - **File:** `ui/windows/settings.slint`.
 - **Implementasi:** Menambahkan toggle autostart dengan callback terpisah; tab About kini memuat entri Settings kategori `about` dan action `check-updates` dari host.
-- **Verifikasi:** `cargo check --locked --workspace` dan `git diff --check` PASS. Host behavior diselesaikan pada C5b. **Checkpoint:** menunggu commit Orchestrator.
+- **Verifikasi:** `cargo check --locked --workspace` dan `git diff --check` PASS. Tombol diberi label “View Releases” karena host membuka halaman rilis, bukan menjalankan updater. **Checkpoint:** `a1a1d5b` + perbaikan label menyusul.
 
 ## 4. Ringkasan File Final
 
