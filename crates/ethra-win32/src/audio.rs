@@ -3,23 +3,21 @@ use std::collections::HashSet;
 use std::path::Path;
 use std::sync::Arc;
 use std::time::Duration;
-use windows::core::{Interface, PCSTR, PWSTR};
 use windows::Win32::Foundation::{CloseHandle, S_OK};
 use windows::Win32::Media::Audio::Endpoints::IAudioEndpointVolume;
 use windows::Win32::Media::Audio::{
-    eMultimedia, eRender, AudioSessionStateActive, AudioSessionStateExpired, IAudioSessionControl2,
-    IAudioSessionEnumerator, IAudioSessionManager2, IMMDeviceEnumerator, ISimpleAudioVolume,
-    MMDeviceEnumerator,
+    AudioSessionStateActive, AudioSessionStateExpired, DEVICE_STATE_ACTIVE, IAudioSessionControl2,
+    IAudioSessionManager2, IMMDeviceEnumerator, ISimpleAudioVolume, MMDeviceEnumerator,
+    eMultimedia, eRender,
 };
 use windows::Win32::System::Com::{
-    CoCreateInstance, CoInitializeEx, CoUninitialize, CLSCTX_ALL, COINIT_MULTITHREADED,
+    CLSCTX_ALL, COINIT_MULTITHREADED, CoCreateInstance, CoInitializeEx, CoUninitialize,
 };
 use windows::Win32::System::Threading::{
-    OpenProcess, QueryFullProcessImageNameW, PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION,
+    OpenProcess, PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION, QueryFullProcessImageNameW,
 };
-use windows::Win32::UI::WindowsAndMessaging::{
-    FindWindowA, IsWindowVisible, ShowWindow, SW_HIDE,
-};
+use windows::Win32::UI::WindowsAndMessaging::{FindWindowA, IsWindowVisible, SW_HIDE, ShowWindow};
+use windows::core::{Interface, PCSTR, PWSTR};
 
 /// Hide the native Windows volume/brightness OSD flyout (`NativeHWNDHost`).
 pub fn hide_native_osd() {
@@ -36,8 +34,12 @@ pub fn hide_native_osd() {
 unsafe fn get_endpoint_volume() -> Option<IAudioEndpointVolume> {
     let enumerator: IMMDeviceEnumerator =
         CoCreateInstance(&MMDeviceEnumerator, None, CLSCTX_ALL).ok()?;
-    let device = enumerator.GetDefaultAudioEndpoint(eRender, eMultimedia).ok()?;
-    device.Activate::<IAudioEndpointVolume>(CLSCTX_ALL, None).ok()
+    let device = enumerator
+        .GetDefaultAudioEndpoint(eRender, eMultimedia)
+        .ok()?;
+    device
+        .Activate::<IAudioEndpointVolume>(CLSCTX_ALL, None)
+        .ok()
 }
 
 /// Read current master volume `(0.0..=1.0, is_muted)`.
@@ -94,40 +96,74 @@ unsafe fn process_image_path(pid: u32) -> Option<String> {
     }
 }
 
-unsafe fn for_each_audio_session<F: FnMut(&IAudioSessionControl2)>(mut f: F) {
-    let Ok(enumerator): Result<IMMDeviceEnumerator, _> =
-        CoCreateInstance(&MMDeviceEnumerator, None, CLSCTX_ALL)
-    else {
-        return;
-    };
-    let Ok(device) = enumerator.GetDefaultAudioEndpoint(eRender, eMultimedia) else {
-        return;
-    };
-    let Ok(manager) = device.Activate::<IAudioSessionManager2>(CLSCTX_ALL, None) else {
-        return;
-    };
-    let Ok(session_enum): Result<IAudioSessionEnumerator, _> = manager.GetSessionEnumerator() else {
-        return;
-    };
-    let count = session_enum.GetCount().unwrap_or(0);
-    for i in 0..count {
-        if let Ok(ctl) = session_enum.GetSession(i) {
-            if let Ok(ctl2) = ctl.cast::<IAudioSessionControl2>() {
-                f(&ctl2);
+/// Calls `f` for every live audio session on every active render endpoint.
+/// Initializes COM on the calling thread and balances it before returning.
+unsafe fn for_each_active_render_session<F: FnMut(&IAudioSessionControl2)>(
+    mut f: F,
+) -> Result<(), String> {
+    use windows::Win32::System::Com::{CLSCTX_ALL, CoCreateInstance};
+
+    let com_initialized = CoInitializeEx(None, COINIT_MULTITHREADED).is_ok();
+    let result = (|| -> Result<(), String> {
+        let enumerator: IMMDeviceEnumerator =
+            CoCreateInstance(&MMDeviceEnumerator, None, CLSCTX_ALL).map_err(|e| e.to_string())?;
+        let devices = enumerator
+            .EnumAudioEndpoints(eRender, DEVICE_STATE_ACTIVE)
+            .map_err(|e| e.to_string())?;
+        let device_count = devices.GetCount().map_err(|e| e.to_string())?;
+        for index in 0..device_count {
+            let Ok(device) = devices.Item(index) else {
+                continue;
+            };
+            let Ok(manager) = device.Activate::<IAudioSessionManager2>(CLSCTX_ALL, None) else {
+                continue;
+            };
+            let Ok(sessions) = manager.GetSessionEnumerator() else {
+                continue;
+            };
+            let Ok(count) = sessions.GetCount() else {
+                continue;
+            };
+            for index in 0..count {
+                let Ok(session) = sessions.GetSession(index) else {
+                    continue;
+                };
+                let Ok(session) = session.cast::<IAudioSessionControl2>() else {
+                    continue;
+                };
+                f(&session);
             }
         }
+        Ok(())
+    })();
+    if com_initialized {
+        CoUninitialize();
     }
+    result
 }
 
-/// Enumerate per-app WASAPI audio sessions on the default render device.
+/// Enumerate per-app WASAPI sessions on all active render endpoints.
 pub fn get_audio_sessions() -> Vec<AudioSessionInfo> {
-    unsafe {
-        let com = CoInitializeEx(None, COINIT_MULTITHREADED).is_ok();
-        let own_pid = std::process::id();
-        let mut seen: HashSet<u32> = HashSet::new();
-        let mut found: Vec<(AudioSessionInfo, bool)> = Vec::new();
+    get_audio_sessions_with_name_resolver(|path| {
+        Path::new(path)
+            .file_stem()
+            .and_then(|stem| stem.to_str())
+            .map(ToString::to_string)
+    })
+    .unwrap_or_default()
+}
 
-        for_each_audio_session(|control| {
+/// Enumerate sessions across every active render endpoint, preserving the
+/// Windows mixer ordering and allowing the host to supply its friendly-name policy.
+pub fn get_audio_sessions_with_name_resolver(
+    mut name_resolver: impl FnMut(&str) -> Option<String>,
+) -> Result<Vec<AudioSessionInfo>, String> {
+    let own_pid = std::process::id();
+    let mut seen: HashSet<u32> = HashSet::new();
+    let mut found: Vec<(AudioSessionInfo, bool)> = Vec::new();
+
+    unsafe {
+        for_each_active_render_session(|control| {
             if control.IsSystemSoundsSession() == S_OK {
                 return;
             }
@@ -146,73 +182,72 @@ pub fn get_audio_sessions() -> Vec<AudioSessionInfo> {
                 return;
             };
             let process_path = process_image_path(pid);
-            let name = process_path
-                .as_deref()
-                .and_then(|p| Path::new(p).file_stem().and_then(|s| s.to_str()))
-                .map(ToString::to_string)
-                .unwrap_or_else(|| format!("Process {pid}"));
-
+            let name = match process_path.as_deref() {
+                Some(path) => name_resolver(path).unwrap_or_else(|| format!("Process {pid}")),
+                None => format!("Process {pid}"),
+            };
             found.push((
                 AudioSessionInfo {
                     pid,
                     name,
                     process_path,
                     volume: volume_ctl.GetMasterVolume().unwrap_or(1.0),
-                    is_muted: volume_ctl.GetMute().map(|m| m.as_bool()).unwrap_or(false),
+                    is_muted: volume_ctl
+                        .GetMute()
+                        .map(|muted| muted.as_bool())
+                        .unwrap_or(false),
                 },
                 state == AudioSessionStateActive,
             ));
-        });
-
-        if com {
-            CoUninitialize();
-        }
-
-        found.sort_by(|a, b| {
-            b.1.cmp(&a.1)
-                .then_with(|| a.0.name.to_lowercase().cmp(&b.0.name.to_lowercase()))
-        });
-        found.into_iter().map(|(info, _)| info).collect()
+        })?;
     }
+
+    found.sort_by(|a, b| {
+        b.1.cmp(&a.1)
+            .then_with(|| a.0.name.to_lowercase().cmp(&b.0.name.to_lowercase()))
+    });
+    Ok(found.into_iter().map(|(info, _)| info).collect())
 }
 
 /// Set per-app session volume (`0.0..=1.0`).
 pub fn set_app_volume(pid: u32, volume: f32) {
-    let vol = volume.clamp(0.0, 1.0);
+    let _ = set_app_volume_on_active_render_endpoints(pid, volume);
+}
+
+/// Set per-app volume on every active render endpoint and preserve enumeration errors.
+pub fn set_app_volume_on_active_render_endpoints(pid: u32, volume: f32) -> Result<(), String> {
+    let volume = volume.clamp(0.0, 1.0);
     unsafe {
-        let com = CoInitializeEx(None, COINIT_MULTITHREADED).is_ok();
-        for_each_audio_session(|control| {
+        for_each_active_render_session(|control| {
             if control.GetProcessId().ok() != Some(pid) {
                 return;
             }
             if let Ok(volume_ctl) = control.cast::<ISimpleAudioVolume>() {
-                let _ = volume_ctl.SetMasterVolume(vol, std::ptr::null());
-                if vol > 0.0 {
+                let _ = volume_ctl.SetMasterVolume(volume, std::ptr::null());
+                if volume > 0.0 {
                     let _ = volume_ctl.SetMute(false, std::ptr::null());
                 }
             }
-        });
-        if com {
-            CoUninitialize();
-        }
+        })
     }
 }
 
 /// Set per-app session mute state.
 pub fn set_app_mute(pid: u32, muted: bool) {
+    let _ = set_app_mute_on_active_render_endpoints(pid, muted);
+}
+
+/// Set per-app mute state on every active render endpoint and preserve enumeration errors.
+pub fn set_app_mute_on_active_render_endpoints(pid: u32, muted: bool) -> Result<(), String> {
     unsafe {
-        let com = CoInitializeEx(None, COINIT_MULTITHREADED).is_ok();
-        for_each_audio_session(|control| {
+        for_each_active_render_session(|control| {
             if control.GetProcessId().ok() != Some(pid) {
                 return;
             }
             if let Ok(volume_ctl) = control.cast::<ISimpleAudioVolume>() {
                 let _ = volume_ctl.SetMute(muted, std::ptr::null());
             }
-        });
-        if com {
-            CoUninitialize();
-        }
+        })
     }
 }
 

@@ -1,6 +1,5 @@
 use std::sync::atomic::Ordering;
 use tauri::{AppHandle, Emitter, Manager, Window};
-use windows::core::Interface;
 use windows::Win32::Foundation::{HWND, LPARAM};
 use windows::Win32::UI::WindowsAndMessaging::EnumWindows;
 
@@ -3175,120 +3174,14 @@ unsafe fn friendly_process_name_uncached(path: &str) -> String {
         .unwrap_or_else(|| "Unknown app".to_string())
 }
 
-/// Calls `f` for every live audio session on every active render endpoint.
-/// Initializes COM on the calling thread and balances it before returning.
-unsafe fn for_each_audio_session<F: FnMut(&windows::Win32::Media::Audio::IAudioSessionControl2)>(
-    mut f: F,
-) -> Result<(), String> {
-    use windows::Win32::Media::Audio::{
-        eRender, IAudioSessionControl2, IAudioSessionManager2, IMMDeviceEnumerator,
-        DEVICE_STATE_ACTIVE,
-    };
-    use windows::Win32::System::Com::{
-        CoCreateInstance, CoInitializeEx, CoUninitialize, CLSCTX_ALL, COINIT_MULTITHREADED,
-    };
-
-    let com_initialized = CoInitializeEx(None, COINIT_MULTITHREADED).is_ok();
-    let result = (|| -> Result<(), String> {
-        let enumerator: IMMDeviceEnumerator = CoCreateInstance(
-            &windows::Win32::Media::Audio::MMDeviceEnumerator,
-            None,
-            CLSCTX_ALL,
-        )
-        .map_err(|e| e.to_string())?;
-        // Windows' volume mixer lists sessions per output device, and per-app
-        // output routing (Windows 11) can put an app on a non-default device,
-        // so scan every active render endpoint instead of only the default one.
-        let devices = enumerator
-            .EnumAudioEndpoints(eRender, DEVICE_STATE_ACTIVE)
-            .map_err(|e| e.to_string())?;
-        let device_count = devices.GetCount().map_err(|e| e.to_string())?;
-        for i in 0..device_count {
-            let Ok(device) = devices.Item(i) else {
-                continue;
-            };
-            let Ok(manager) = device.Activate::<IAudioSessionManager2>(CLSCTX_ALL, None) else {
-                continue;
-            };
-            let Ok(sessions) = manager.GetSessionEnumerator() else {
-                continue;
-            };
-            let Ok(count) = sessions.GetCount() else {
-                continue;
-            };
-            for j in 0..count {
-                let Ok(control) = sessions.GetSession(j) else {
-                    continue;
-                };
-                let Ok(control) = control.cast::<IAudioSessionControl2>() else {
-                    continue;
-                };
-                f(&control);
-            }
-        }
-        Ok(())
-    })();
-    if com_initialized {
-        CoUninitialize();
-    }
-    result
-}
-
-/// Active windows with an audio session on the default output device,
+/// Active windows with an audio session on any active render endpoint,
 /// de-duplicated by process and sorted with currently-playing apps first.
 #[tauri::command]
 pub async fn get_audio_sessions() -> Result<Vec<AudioSessionInfo>, String> {
-    tauri::async_runtime::spawn_blocking(|| unsafe {
-        use std::collections::HashSet;
-        use windows::Win32::Media::Audio::{
-            AudioSessionStateActive, AudioSessionStateExpired, ISimpleAudioVolume,
-        };
-
-        let own_pid = std::process::id();
-        let mut seen: HashSet<u32> = HashSet::new();
-        let mut found: Vec<(AudioSessionInfo, bool)> = Vec::new();
-
-        for_each_audio_session(|control| {
-            // Only S_OK marks the system-sounds session; S_FALSE is an ordinary app.
-            if control.IsSystemSoundsSession() == windows::Win32::Foundation::S_OK {
-                return;
-            }
-            let Ok(pid) = control.GetProcessId() else {
-                return;
-            };
-            if pid == 0 || pid == own_pid || !seen.insert(pid) {
-                return;
-            }
-            let state = control.GetState().unwrap_or_default();
-            if state == AudioSessionStateExpired {
-                seen.remove(&pid);
-                return;
-            }
-            let Ok(volume_ctl) = control.cast::<ISimpleAudioVolume>() else {
-                return;
-            };
-            let process_path = process_image_path(pid);
-            let name = match process_path.as_deref() {
-                Some(path) => friendly_process_name(path),
-                None => format!("Process {pid}"),
-            };
-            found.push((
-                AudioSessionInfo {
-                    pid,
-                    name,
-                    process_path,
-                    volume: volume_ctl.GetMasterVolume().unwrap_or(1.0),
-                    is_muted: volume_ctl.GetMute().map(|m| m.as_bool()).unwrap_or(false),
-                },
-                state == AudioSessionStateActive,
-            ));
-        })?;
-
-        found.sort_by(|a, b| {
-            b.1.cmp(&a.1)
-                .then_with(|| a.0.name.to_lowercase().cmp(&b.0.name.to_lowercase()))
-        });
-        Ok(found.into_iter().map(|(info, _)| info).collect())
+    tauri::async_runtime::spawn_blocking(|| {
+        ethra_win32::audio::get_audio_sessions_with_name_resolver(|path| unsafe {
+            Some(friendly_process_name(path))
+        })
     })
     .await
     .map_err(|e| e.to_string())?
@@ -3296,21 +3189,8 @@ pub async fn get_audio_sessions() -> Result<Vec<AudioSessionInfo>, String> {
 
 #[tauri::command]
 pub async fn set_app_volume(pid: u32, volume: f32) -> Result<(), String> {
-    let volume = volume.clamp(0.0, 1.0);
-    tauri::async_runtime::spawn_blocking(move || unsafe {
-        use windows::Win32::Media::Audio::ISimpleAudioVolume;
-
-        for_each_audio_session(|control| {
-            if control.GetProcessId().ok() != Some(pid) {
-                return;
-            }
-            if let Ok(volume_ctl) = control.cast::<ISimpleAudioVolume>() {
-                let _ = volume_ctl.SetMasterVolume(volume, std::ptr::null());
-                if volume > 0.0 {
-                    let _ = volume_ctl.SetMute(false, std::ptr::null());
-                }
-            }
-        })
+    tauri::async_runtime::spawn_blocking(move || {
+        ethra_win32::audio::set_app_volume_on_active_render_endpoints(pid, volume)
     })
     .await
     .map_err(|e| e.to_string())?
@@ -3318,17 +3198,8 @@ pub async fn set_app_volume(pid: u32, volume: f32) -> Result<(), String> {
 
 #[tauri::command]
 pub async fn set_app_mute(pid: u32, muted: bool) -> Result<(), String> {
-    tauri::async_runtime::spawn_blocking(move || unsafe {
-        use windows::Win32::Media::Audio::ISimpleAudioVolume;
-
-        for_each_audio_session(|control| {
-            if control.GetProcessId().ok() != Some(pid) {
-                return;
-            }
-            if let Ok(volume_ctl) = control.cast::<ISimpleAudioVolume>() {
-                let _ = volume_ctl.SetMute(muted, std::ptr::null());
-            }
-        })
+    tauri::async_runtime::spawn_blocking(move || {
+        ethra_win32::audio::set_app_mute_on_active_render_endpoints(pid, muted)
     })
     .await
     .map_err(|e| e.to_string())?
