@@ -3267,6 +3267,7 @@ pub fn restore_taskbar_and_exit(handle: &AppHandle) {
         );
     }
     crate::diagnostics::record("shutdown", "restoring taskbar and releasing AppBars");
+    crate::kill_slint_overlay_sidecar();
     SHUTTING_DOWN.store(true, Ordering::Relaxed);
     release_appbars(handle);
     set_taskbar_visibility(true, true);
@@ -3312,6 +3313,7 @@ pub async fn restart_bloom(handle: AppHandle) {
         );
     }
     crate::diagnostics::record("restart", "restoring taskbar and releasing AppBars");
+    crate::kill_slint_overlay_sidecar();
     SHUTTING_DOWN.store(true, Ordering::Relaxed);
     release_appbars(&handle);
     if let Some(w) = handle.get_webview_window("settings") {

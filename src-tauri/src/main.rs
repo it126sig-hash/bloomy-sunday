@@ -31,6 +31,7 @@ static CONSOLE_APP_HANDLE: std::sync::OnceLock<tauri::AppHandle> = std::sync::On
 unsafe extern "system" fn ctrl_handler(ctrl_type: u32) -> BOOL {
     if ctrl_type == CTRL_C_EVENT || ctrl_type == CTRL_BREAK_EVENT || ctrl_type == CTRL_CLOSE_EVENT {
         SHUTTING_DOWN.store(true, Ordering::Relaxed);
+        kill_slint_overlay_sidecar();
         if let Err(error) = bluetooth::stop_bluetooth_service() {
             diagnostics::record(
                 "shutdown",
@@ -103,12 +104,51 @@ fn spawn_slint_overlay_sidecar(app: &tauri::AppHandle) {
     }
 }
 
-fn kill_slint_overlay_sidecar() {
-    if let Ok(mut guard) = SLINT_OVERLAY_CHILD.lock() {
-        if let Some(mut child) = guard.take() {
-            let _ = child.kill();
-            let _ = child.wait();
+pub(crate) fn kill_slint_overlay_sidecar() {
+    let child = match SLINT_OVERLAY_CHILD.lock() {
+        Ok(mut guard) => guard.take(),
+        Err(poisoned) => {
+            diagnostics::record(
+                "shutdown",
+                "Slint overlay child lock was poisoned; recovering it for cleanup",
+            );
+            poisoned.into_inner().take()
         }
+    };
+
+    let Some(mut child) = child else {
+        return;
+    };
+
+    match child.try_wait() {
+        Ok(Some(_)) => {}
+        Ok(None) => {
+            if let Err(error) = child.kill() {
+                diagnostics::record(
+                    "shutdown",
+                    &format!("Slint overlay child termination failed: {error}"),
+                );
+            }
+        }
+        Err(error) => {
+            diagnostics::record(
+                "shutdown",
+                &format!("Slint overlay child status check failed: {error}"),
+            );
+            if let Err(error) = child.kill() {
+                diagnostics::record(
+                    "shutdown",
+                    &format!("Slint overlay child termination failed: {error}"),
+                );
+            }
+        }
+    }
+
+    if let Err(error) = child.wait() {
+        diagnostics::record(
+            "shutdown",
+            &format!("Waiting for Slint overlay child failed: {error}"),
+        );
     }
 }
 
@@ -574,6 +614,7 @@ fn main() {
                             set_taskbar_visibility(true, true);
                             NATIVE_TASKBAR_HIDDEN.store(false, Ordering::Relaxed);
                             set_native_osd_suppressed(false);
+                            kill_slint_overlay_sidecar();
 
                             ah.exit(0);
                         }

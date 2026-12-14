@@ -21,8 +21,8 @@
 |---|---|---|---|---|---|
 | **A** | Rebaseline status #003 dan audit gap Settings/Overlay/host | Orchestrator + `bloom-explorer` | `DONE` | `6e8a56c` | D12–D17 software gate direkonsiliasi; smoke Windows tetap terpisah sebagai pending. |
 | **B** | Theme dan komponen Settings Slint | `bloom-frontend` | `DONE` | `bdf4ac3` | B1–B3 menambah token, kontrol dasar reusable, dan shell enam tab; lanjut ke model dinamis. |
-| **C** | Enam tab Settings dan bridge host | `bloom-frontend` + `bloom-rust` | `IN_PROGRESS` | `0cf0e18` | Store, save/reset, reload eksternal, impor/ekspor sudah ada; autostart, update action, tray, dan Mica masih ditutup berikutnya. |
-| **D** | Overlay Slint, bridge, hooks dan native lifecycle | `bloom-frontend` + `bloom-rust` | `TODO` | `-` | Pecah OSD, mixer, Alt+Tab, lifecycle. |
+| **C** | Enam tab Settings dan bridge host | `bloom-frontend` + `bloom-rust` | `IN_PROGRESS` | `a71f72a` | Store, import/export, autostart, tray/Mica, theme dasar sudah ada. QA menemukan mode custom/adaptive dan warna/opacity theme belum penuh; ditutup pada C7. |
+| **D** | Overlay Slint, bridge, hooks dan native lifecycle | `bloom-frontend` + `bloom-rust` | `IN_PROGRESS` | `37f6b87` | Panel dan bridge fitur sudah ada; QA menemukan sidecar belum dihentikan eksplisit dari jalur quit/restart umum. Tutup pada D4 dan audit ulang. |
 | **E** | QA independen software dan audit kontrak/callers | `bloom-qa` | `TODO` | `-` | PASS wajib sebelum docs final. |
 | **F** | Docs, tracker #003, inventory dan work log final | `bloom-docs` | `TODO` | `-` | Jangan tutup bila exit criteria atau manual gate belum lulus. |
 
@@ -91,7 +91,17 @@
 ### 2026-12-14 — Fase C6 — Lifecycle tray, Mica, OLE dan theme Settings (`bloom-rust`)
 - **File:** `crates/ethra-app/src/main.rs`, `crates/ethra-app/src/settings.rs`, `ui/windows/app.slint`.
 - **Implementasi:** Settings ditutup ke tray dan bisa dibuka lagi lewat menu; Quit keluar dari host. Mica dipasang pada HWND Settings setelah show; native dialog memakai guard STA/OLE. Theme Slint membaca mode gelap/terang, accent hex, dan scale 0.8–1.3 saat load, save, reset, import, serta reload eksternal.
-- **Verifikasi:** `cargo check --locked --workspace`, `cargo clippy --locked --workspace --all-targets`, workspace tests (122 lulus), dan diff-check PASS. **Checkpoint:** menunggu commit Orchestrator.
+- **Verifikasi:** `cargo check --locked --workspace`, `cargo clippy --locked --workspace --all-targets`, workspace tests (122 lulus), dan diff-check PASS. **Checkpoint:** `a71f72a`.
+
+### 2026-12-14 — Fase E1 — QA independen awal (`bloom-qa`)
+- **Hasil:** software workspace PASS (122 tes, check, clippy, diff-check); Tauri compatibility PASS (37 tes + 1 ignored, check/clippy; 7 warning Clippy lama).
+- **Temuan/Debug:** Overlay memiliki OSD/mixer/RGBA/search/pinned/context menu/peek/click-through/hook cleanup. QA memblokir closeout karena `kill_slint_overlay_sidecar` belum dipanggil langsung dari quit/restart umum. Theme Slint juga belum menerapkan custom/adaptive, text color, opacity dan saturasi/brightness secara penuh. Manual Settings/Overlay belum dapat dipastikan; capture memperlihatkan aplikasi lain dan input pengguna terdeteksi, jadi tidak ada aksi lanjut pada desktop.
+- **Tindak lanjut:** C7 melengkapi tema; D4 menutup lifecycle sidecar; setelah itu QA diulang. Status **FAIL/BLOCKED** untuk exit criteria #003 sampai dua gap software ditutup.
+
+### 2026-12-14 — Fase D4 — Shutdown sidecar pada semua jalur keluar (`bloom-rust`)
+- **File:** `src-tauri/src/main.rs`, `src-tauri/src/commands.rs`.
+- **Implementasi:** Sidecar overlay dihentikan dan ditunggu pada tray Quit/Restart, command Quit/Restart, console-control, serta `RunEvent::Exit`; helper idempoten, memulihkan poisoned lock, dan mencatat kegagalan cleanup.
+- **Verifikasi:** Tauri `cargo check --locked`, Clippy `--locked --all-targets` (7 warning lama), `cargo test --locked` (37 lulus, 1 diabaikan), dan `git diff --check` PASS. **Checkpoint:** menunggu commit Orchestrator.
 
 ## 4. Ringkasan File Final
 
