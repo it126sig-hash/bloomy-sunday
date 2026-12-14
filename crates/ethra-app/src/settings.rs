@@ -15,6 +15,7 @@ use std::time::Duration;
 const SETTINGS_REFERENCE: &str = include_str!("../../../SETTINGS.md");
 const LIFECYCLE_KEYS: [&str; 2] = ["bloom-first-run", "bloom-app-version"];
 const MAX_SETTINGS_IMPORT_BYTES: u64 = 1024 * 1024;
+const RELEASES_URL: &str = "https://github.com/it126sig-hash/bloomy-sunday/releases/latest";
 
 #[derive(Clone, Debug, PartialEq)]
 struct SettingDescriptor {
@@ -139,6 +140,10 @@ fn parse_setting_catalog(markdown: &str) -> Vec<SettingDescriptor> {
 }
 
 fn category_for(heading: &str, key: &str) -> String {
+    if key == "bloom-auto-update" {
+        return "about".to_string();
+    }
+
     match heading.to_ascii_lowercase().as_str() {
         "dock" => "dock",
         "notch" | "weather" | "shelf" | "music & status (legacy / deprecated)" => "notch",
@@ -515,6 +520,40 @@ pub fn run() -> Result<(), Box<dyn Error>> {
     let window = SettingsWindow::new()?;
     refresh_entries(&window, &path, &descriptors)?;
 
+    match ethra_win32::autostart::is_enabled() {
+        Ok(enabled) => window.set_autostart_enabled(enabled),
+        Err(error) => {
+            window.set_autostart_enabled(false);
+            set_status(&window, format!("Could not read startup setting: {error}"));
+        }
+    }
+
+    let window_weak = window.as_weak();
+    window.on_autostart_changed(move |enabled| {
+        if let Some(window) = window_weak.upgrade() {
+            match ethra_win32::autostart::set_enabled(enabled) {
+                Ok(()) => {
+                    window.set_autostart_enabled(enabled);
+                    set_status(
+                        &window,
+                        if enabled {
+                            "Bloom will start when you sign in."
+                        } else {
+                            "Bloom will no longer start when you sign in."
+                        },
+                    );
+                }
+                Err(error) => {
+                    window.set_autostart_enabled(!enabled);
+                    set_status(
+                        &window,
+                        format!("Could not change startup setting: {error}"),
+                    );
+                }
+            }
+        }
+    });
+
     let window_weak = window.as_weak();
     let path_for_text = path.clone();
     let descriptors_for_text = descriptors.clone();
@@ -562,6 +601,19 @@ pub fn run() -> Result<(), Box<dyn Error>> {
         "export" => {
             if let Some(window) = window_weak.upgrade() {
                 export_settings(&window, &path_for_action);
+            }
+        }
+        "check-updates" => {
+            if let Some(window) = window_weak.upgrade() {
+                let opened = ethra_win32::alttab::launch_new_instance(RELEASES_URL);
+                set_status(
+                    &window,
+                    if opened {
+                        "Opened Bloom releases in your browser."
+                    } else {
+                        "Could not open the Bloom releases page."
+                    },
+                );
             }
         }
         "quit" => {
@@ -633,6 +685,11 @@ mod tests {
                 .iter()
                 .any(|setting| setting.key == "bloom-theme-mode")
         );
+    }
+
+    #[test]
+    fn auto_update_setting_is_categorized_under_about() {
+        assert_eq!(super::category_for("System", "bloom-auto-update"), "about");
     }
 
     #[test]

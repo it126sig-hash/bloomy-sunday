@@ -81,7 +81,7 @@
 ### 2026-12-14 — Fase C5b — Autostart native (`bloom-rust`)
 - **File:** `crates/ethra-win32/src/autostart.rs`, `crates/ethra-win32/src/lib.rs`.
 - **Implementasi:** HKCU Run memakai RAII key handle; hanya menerima `bloom.exe` terpasang/hasil release, menolak `ethra-app.exe` dan target debug. Enable juga menandai `StartupApproved` secara best-effort; disable menghapus Run value.
-- **Verifikasi:** workspace check/Clippy/test PASS pada rerun (workspace 121 tes: ethra-app 11, core 58, win32 52), serta diff-check PASS. Satu kegagalan diagnostics pada run paralel pertama tidak terulang. **Checkpoint:** menunggu commit Orchestrator.
+- **Verifikasi:** workspace check/Clippy/test PASS pada rerun (workspace 121 tes: ethra-app 11, core 58, win32 52), serta diff-check PASS. Satu kegagalan diagnostics pada run paralel pertama tidak terulang. **Checkpoint:** `8f2bab3`.
 
 ### 2026-12-14 — Fase C5c — Autostart/About host (`bloom-rust`)
 - **File:** `crates/ethra-app/src/settings.rs`.
