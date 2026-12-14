@@ -34,7 +34,7 @@ Melanjutkan penyelesaian backend migrasi Slint secara modular sambil menjaga kon
 | D14c1 | TrayHost, exposure Explorer dan activation UIA | `DONE` | `ba47235` | Win32 memiliki host interface, exposure guard dan activation UIA; adapter Tauri tetap menyediakan state/naming. QA PASS; workspace 111 tes, Tauri 38 lulus/1 ignored; Clippy Tauri menyisakan 11 warning lama di file lain. Smoke medium-integrity pending. |
 | D14c2 | Context-menu placement/wait/focus fallback | `DONE` | `3c6f4e1` | Native context-menu interaction pindah ke Win32; implementasi duplikat Tauri dihapus, wrapper command dan host adapter dipertahankan. QA PASS; workspace/Tauri check, Clippy, tests dan diff-check lulus; Win32 50 tes. |
 | D14 | Gate software tray + smoke Windows | `DONE (software; smoke pending)` | `3c6f4e1` | D14a–D14c2 software gates lulus. Smoke medium-integrity masih wajib: Explorer tray, grouping/order, promoted/overflow, activation/menu dan cleanup. |
-| D15a | Per-app audio session service dan adapter command | `TODO` | `-` | Samakan service Win32 dengan perilaku Tauri saat ini: scan semua active render endpoints, pertahankan sorting/dedupe dan mutasi volume/mute lintas device; command Tauri tetap kompatibel. |
+| D15a | Per-app audio session service dan adapter command | `DONE` | `c78d2cd` | Shared Win32 service mengenumerasi semua active render endpoints dan menangani volume/mute; Slint memakai API legacy yang sama dan wrapper Tauri tetap kompatibel. QA PASS; workspace/Tauri check, Clippy dan tests lulus. Assertion diagnostics lama gagal sekali secara transient, lalu test terarah dan full rerun lulus. Smoke audio multi-device masih pending. |
 | D15b | Audit worker audio/brightness dan kontrak event | `TODO` | `-` | Pindahkan hanya worker yang dapat memakai kontrak host-neutral; pertahankan lifecycle stop dan payload event. Pecah lagi menjadi 1–4 file per tahap sesudah audit callers. |
 | D16 | Capture thumbnail WIC ke Win32 | `TODO` | `-` | Port `capture_hwnd_to_base64` dari adapter Tauri dengan format data URI dan tiga caller tetap kompatibel; validasi HWND, ukuran, alpha dan encoding. |
 | D17 | Gate software backend Fase D | `TODO` | `-` | Audit sisa command/services terhadap inventory, kontrak IPC/event, dan cleanup AppBar/taskbar; jalankan workspace/Tauri gates. Runtime smoke tetap dicatat sebagai gate manual terpisah. |
@@ -138,6 +138,11 @@ Melanjutkan penyelesaian backend migrasi Slint secara modular sambil menjaga kon
 - **File:** `crates/ethra-win32/src/tray.rs`, `src-tauri/src/tray.rs`.
 - **Implementasi:** Penempatan context menu, penantian menu tutup dan fallback fokus sekarang berada di `ethra-win32::tray`; duplikasi interaction native di adapter Tauri dihapus. Adapter `TrayHost` dan wrapper command tetap mempertahankan state dan kontrak IPC lama.
 - **Verifikasi:** QA PASS; workspace/Tauri check, Clippy dan tests lulus, crate Win32 memiliki 50 tes, serta `git diff --check` lulus. Gate software D14 selesai. Smoke Windows medium-integrity untuk Explorer tray, grouping/order, promoted/overflow, activation/menu dan cleanup masih pending. **Commit:** `3c6f4e1`.
+
+### 2026-12-14 — D15a — Shared per-app audio service (`bloom-rust` + `bloom-qa`)
+- **File:** `crates/ethra-win32/src/audio.rs`, `src-tauri/src/commands.rs`.
+- **Implementasi:** Per-app audio session enumeration serta volume/mute kini memakai satu implementasi Win32 yang memindai seluruh active render endpoints. API legacy Slint disatukan dengan layanan tersebut; wrapper Tauri dibuat tipis sambil menjaga signature IPC, nama aplikasi dan perilaku error.
+- **Verifikasi:** QA PASS; workspace/Tauri check, Clippy dan tests lulus. Satu assertion diagnostics existing gagal secara transient, lalu test terarah dan full rerun lulus. Smoke manual multi-device audio masih pending. **Commit:** `c78d2cd`.
 
 ## 4. File Final
 
