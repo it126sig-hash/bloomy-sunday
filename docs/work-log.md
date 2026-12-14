@@ -15,6 +15,7 @@
 | `#004` | `2026-12-14` | `overlay` / `slint-migration` | `UI_POLISH` / `FULL` | Perbaikan visual overlay dan target animasi 60 fps | `PARTIAL` — render Slint 62–65 fps dan QA software PASS; screenshot visual dan DWM pending | [plan #004](./2026-12-14-004-overlay-polish-plan.md), [work doc #004](./2026-12-14-004-overlay-polish.md) | `f21a574`, `89675b5`, `a72be3a`, `4c8289d` |
 | `#005` | `2026-12-14` | `slint-migration` / `settings` / `overlay` | `REFACTOR` / `FULL` | Menuntaskan prasyarat Slint #003 sebelum Notch | `PENDING_MANUAL` — software dan docs selesai; smoke Windows masih wajib | [plan #005](../implementation_plan-005-close-slint-prerequisites.md), [work doc #005](./2026-12-14-005-slint-prerequisites-close.md) | `C6 a71f72a`, `C7 c77c6ea`, `D4 9876b97`, `docs F1 17e62ff`, F2 `7d1f8f8`, F3 checkpoint Orchestrator |
 | `#006` | `2026-12-14` | `slint-migration` / `settings` | `BUGFIX` / `LITE` | Perbaiki clipping repeater Settings dan smoke enam tab Windows | `COMPLETED` — Settings smoke PASS; percobaan ulang Overlay/host tidak menghasilkan HWND; sisa smoke native tetap di #003 | [work doc #003](./2026-12-12-003-slint-prerequisites.md) | `b4eb3a3` |
+| `#007` | `2026-12-14` | `slint-migration` / `ethra-app` / `ethra-overlay` | `SMOKE` / `LITE` | Jalankan host Slint mandiri tanpa Tauri | `COMPLETED` — Bloom Settings tampil; Overlay perf smoke exit 0, tetapi HWND tidak tertangkap; #003 tetap `PENDING_MANUAL` | [work doc #003](./2026-12-12-003-slint-prerequisites.md) | docs checkpoint |
 
 ---
 
@@ -128,3 +129,9 @@
   3. QA independen PASS: workspace `cargo check --locked`, workspace `cargo test --locked` (15 app, 58 core, 52 Win32), dan `git diff --check`.
   4. Overlay `--perf-smoke` tidak menghasilkan HWND yang dapat dicapture; host `bun run tauri dev` berhenti setelah log `Bluetooth service is stopped` dan child melaporkan exit code 255. Overlay visual/lifecycle, taskbar/AppBar/Ctrl-C/Close, tray medium-integrity, Dock Extras, audio multi-device, brightness internal/eksternal, thumbnail, Wi-Fi/Bluetooth fisik, Shelf/OLE/WebView2/live HWND tetap tercatat pending di work doc #003.
   5. Percobaan ulang 2026-12-14: launcher via Explorer tidak memulai proses; launch langsung `ethra-overlay.exe --perf-smoke` dengan fixture menghasilkan stdout/stderr kosong dan `cua.listWindows()` tidak menemukan HWND. Launch langsung `src-tauri/target/debug/bloom.exe` dengan window style hidden maupun normal keluar `0`, tetapi tidak menghasilkan HWND/proses yang bertahan. Log Bluetooth dari percobaan Tauri dev belum terbukti sebagai akar kegagalan. Smoke yang perlu runtime desktop/perangkat tetap pending; #003 tidak ditutup. **Checkpoint:** `b4eb3a3`.
+
+### `#007` — `[2026-12-14]` Jalankan host Slint mandiri tanpa Tauri
+- **Rencana:** 1) periksa CLI host Slint, 2) jalankan Settings standalone dan Overlay perf smoke, 3) dokumentasikan hasil serta batas visual.
+- `cargo run --locked -p ethra-app -- --settings` membuka jendela `Bloom Settings` melalui `ethra-app.exe`, tanpa Tauri.
+- `cargo run --locked -p ethra-overlay -- --perf-smoke` berjalan lalu keluar dengan exit code `0`; UI Automation tidak menemukan HWND Overlay, sehingga visual/interaksi Overlay masih pending.
+- Tauri dev hybrid dengan `ETHRA_SLINT_OVERLAY=1` tetap gagal sebelum smoke karena `Failed to start Bluetooth watchers: Bluetooth service is stopped` (script exit `255`). Tidak ada perubahan settings pengguna. #003 tetap `PENDING_MANUAL`.

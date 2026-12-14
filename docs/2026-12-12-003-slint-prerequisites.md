@@ -5,7 +5,7 @@
 - **Base Commit:** `9611f44`
 - **Modul / Surface Terkait:** `slint-migration`
 - **Mode Tugas:** `REFACTOR`
-- **Status Keseluruhan:** `PENDING_MANUAL` — smoke Settings Slint terisolasi lulus pada #006; smoke Overlay, taskbar/AppBar, tray, dan domain Win32 masih pending.
+- **Status Keseluruhan:** `PENDING_MANUAL` — Settings Slint mandiri berjalan pada #007; Overlay `--perf-smoke` keluar dengan exit code `0`, tetapi HWND tidak dapat dicapture. Smoke Overlay visual/interaksi, taskbar/AppBar, tray, dan domain Win32 masih pending.
 
 ## 1. Tujuan & Keputusan yang Disetujui User
 
@@ -80,6 +80,13 @@
 - **Percobaan ulang 2026-12-14:** `ethra-overlay.exe --perf-smoke` dijalankan langsung dengan APPDATA fixture; CUA `listWindows()` tetap tidak menemukan HWND dan stdout/stderr kosong. `src-tauri/target/debug/bloom.exe` dijalankan langsung dua kali (window style hidden dan normal); kedua proses keluar dengan exit code 0, tetapi tidak ada jendela Bloom di CUA dan proses tidak tersisa. Percobaan `bun run tauri dev` sebelumnya berhenti dengan child exit code 255 dan log `Failed to start Bluetooth watchers: Bluetooth service is stopped`; ini tercatat bersamaan dengan shutdown, belum terbukti sebagai penyebab host berhenti. Overlay visual, host dan lifecycle tidak dinyatakan PASS.
 - **QA:** QA independen PASS — `cargo check --locked --workspace`, `cargo test --locked --workspace` (15 `ethra-app`, 58 `ethra-core`, 52 `ethra-win32`), serta `git diff --check`.
 - **Masih PENDING:** Overlay visual/interaksi dan shutdown; taskbar/AppBar termasuk Ctrl-C/Close; tray medium-integrity; Dock Extras; audio multi-device; brightness WMI dan DXVA2/DDC/CI; thumbnail; Wi-Fi/Bluetooth perangkat; Shelf/OLE/WebView2/live HWND. Percobaan ulang tidak membuka HWND, sehingga tidak mengubah status smoke. Work doc #003 dan #005 tetap `PENDING_MANUAL`; #002 belum siap dimulai. **Checkpoint:** `b4eb3a3`.
+
+### 2026-12-14 — Plan #007 LITE — Menjalankan host Slint tanpa Tauri
+
+- **Rencana:** 1) periksa CLI host Slint standalone, 2) jalankan Settings Slint dan Overlay perf smoke tanpa Tauri, 3) catat hasil runtime dan batas visual.
+- **Settings PASS:** `cargo run --locked -p ethra-app -- --settings` membuka proses `ethra-app.exe` dan jendela `Bloom Settings`; enam tab Settings tampil tanpa host Tauri.
+- **Overlay parsial:** `cargo run --locked -p ethra-overlay -- --perf-smoke` memulai `ethra-overlay.exe` lalu keluar dengan exit code `0`. `sky.list_apps()` dan `sky.list_windows()` tidak menemukan HWND Overlay, sehingga visual/interaksi belum dapat dinyatakan PASS.
+- **Batas:** `bun run tauri dev` dengan `ETHRA_SLINT_OVERLAY=1` masih berhenti dengan `Failed to start Bluetooth watchers: Bluetooth service is stopped` dan script exit code `255`. Sidecar hybrid, lifecycle, taskbar/AppBar, tray, dan domain native tetap pending; #003 belum selesai. File settings pengguna tidak diubah.
 
 ## 3. Log Progres & Debugging
 
