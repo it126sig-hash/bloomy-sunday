@@ -5,7 +5,7 @@
 - **Base Commit:** `9611f44`
 - **Modul / Surface Terkait:** `slint-migration`
 - **Mode Tugas:** `REFACTOR`
-- **Status Keseluruhan:** `PENDING_MANUAL` — software gate lulus; smoke Windows wajib masih belum dijalankan.
+- **Status Keseluruhan:** `PENDING_MANUAL` — smoke Settings Slint terisolasi lulus pada #006; smoke Overlay, taskbar/AppBar, tray, dan domain Win32 masih pending.
 
 ## 1. Tujuan & Keputusan yang Disetujui User
 
@@ -69,7 +69,17 @@
 | **E** | Design system Slint untuk Settings | `bloom-frontend` | `DONE` | `bdf4ac3`, `c77c6ea` | Token dan kontrol reusable selesai; theme mendukung light/dark/custom/adaptive serta accent, text, opacity, saturation/brightness, performance dan scale. |
 | **F** | Migrasi Settings window dan bridge | `bloom-rust` + `bloom-frontend` | `DONE` | `c77c6ea` | Enam tab; catalog membaca 71 setting editable dari `SETTINGS.md`; store, reload eksternal, import/export/reset, autostart dan About host terhubung. Tauri tetap host produksi. |
 | **G** | Lengkapi Overlay dan integrasi native | `bloom-rust` + `bloom-frontend` | `DONE` (software) | `9876b97` | Sidecar tetap diluncurkan Tauri; fitur Overlay dan bridge tersedia. Shutdown menghentikan/menunggu sidecar pada Quit/Restart, console-control, window close dan Exit fallback. Smoke visual/runtime tetap pending. |
-| **H** | QA independen dan finalisasi docs | `bloom-qa` + `bloom-docs` | `PENDING_MANUAL` | `c77c6ea`, `9876b97` | QA software PASS: workspace 125 tes, Tauri 37 lulus/1 ignored, check/Clippy/diff-check lulus. Manual smoke Windows belum ada bukti; jangan tutup #003 atau mulai #002 sampai checklist manual selesai. |
+| **H** | QA independen dan finalisasi docs | `bloom-qa` + `bloom-docs` | `PENDING_MANUAL` | `c77c6ea`, `9876b97` | QA software PASS. Settings Slint lulus smoke terisolasi #006. Overlay, taskbar/AppBar, tray, serta domain Win32 masih pending; jangan mulai #002 sampai tersisa checklist manual selesai. |
+
+### 2026-12-14 — Plan #006 LITE — Remediasi layout dan smoke Settings Windows
+
+- **Rencana:** 1) telusuri kategori model dan repeater Slint, 2) perbaiki clipping/spacer dan verifikasi enam tab pada Windows dengan APPDATA fixture, 3) rekam checklist yang lulus dan sisa smoke native.
+- **Akar masalah:** Repeater membuat semua baris tetap berada dalam `VerticalLayout`; `visible: false` tidak menghapus ruang baris maupun spacing. `ScrollView.content-height` juga dipatok sama dengan viewport, sehingga konten panjang tidak dapat digulir.
+- **Perbaikan:** `SettingsEntryRow` sekarang memiliki state `active`, tinggi nol untuk kategori lain, dan repeater dibungkus layout tanpa spacing; jarak hanya ditambahkan pada baris aktif. Tinggi konten ScrollView dibiarkan mengikuti isi.
+- **Smoke PASS:** build terbaru `ethra-app.exe` dengan APPDATA fixture terisolasi menampilkan General, Appearance, Notch, Dock, Overlays, About; scroll Appearance sampai bagian bawah; About menampilkan Auto update dan View Releases; edit Theme color menunjukkan “Setting saved.” dan `settings.json` fixture berisi string `"bloom-theme-color":"#102030"`. Nilai settings pengguna tidak disentuh.
+- **Percobaan ulang 2026-12-14:** `ethra-overlay.exe --perf-smoke` dijalankan langsung dengan APPDATA fixture; CUA `listWindows()` tetap tidak menemukan HWND dan stdout/stderr kosong. `src-tauri/target/debug/bloom.exe` juga dijalankan langsung dengan fixture; proses keluar dengan exit code 0, tetapi tidak ada jendela Bloom yang tertangkap. Percobaan `bun run tauri dev` sebelumnya berhenti dengan child exit code 255 dan log `Failed to start Bluetooth watchers: Bluetooth service is stopped`; ini tercatat sebagai pesan saat shutdown, belum terbukti sebagai penyebab host berhenti. Overlay visual, host dan lifecycle tidak dinyatakan PASS.
+- **QA:** QA independen PASS — `cargo check --locked --workspace`, `cargo test --locked --workspace` (15 `ethra-app`, 58 `ethra-core`, 52 `ethra-win32`), serta `git diff --check`.
+- **Masih PENDING:** Overlay visual/interaksi dan shutdown; taskbar/AppBar termasuk Ctrl-C/Close; tray medium-integrity; Dock Extras; audio multi-device; brightness WMI dan DXVA2/DDC/CI; thumbnail; Wi-Fi/Bluetooth perangkat; Shelf/OLE/WebView2/live HWND. Percobaan ulang tidak membuka HWND, sehingga tidak mengubah status smoke. Work doc #003 dan #005 tetap `PENDING_MANUAL`; #002 belum siap dimulai. **Checkpoint:** `808d8d6`.
 
 ## 3. Log Progres & Debugging
 
@@ -356,5 +366,5 @@
 - **Fase D:** software gate `DONE` pada D17; penutupan lifecycle sidecar ditambahkan pada #005 D4 (`9876b97`). Manual Windows smoke lintas domain tetap pending dan tidak dihitung sebagai hasil software gate.
 - **Fase E–F:** `DONE` pada #005; Settings Slint enam tab dan host bridge menggunakan data `SETTINGS.md` tanpa mengubah key, tipe nilai atau path kanonis. Tema memiliki parity mode light/dark/custom/adaptive.
 - **Fase G:** `DONE` untuk software; Overlay Slint tetap sidecar di host Tauri, dengan lifecycle shutdown sidecar terhubung pada semua jalur yang diaudit.
-- **Fase H:** QA software independen `PASS`; keseluruhan #003 berstatus `PENDING_MANUAL` sampai checklist smoke Windows pada Fase B/D dan Settings/Overlay dijalankan serta dicatat. #002 belum siap dimulai.
+- **Fase H:** QA software independen `PASS`; smoke Settings Slint terisolasi selesai pada #006. #003 tetap `PENDING_MANUAL` sampai smoke Overlay, taskbar/AppBar, tray, dan domain Win32 yang tercantum di #006 selesai. #002 belum siap dimulai.
 - **Risiko tersisa:** perbaikan settings bila file kanonis malformed masih manual; `PostThreadMessageW` yang gagal berulang dapat menghalangi unhook sebelum process exit; operasi HWND harus dilakukan pada thread/context DPI yang sesuai.

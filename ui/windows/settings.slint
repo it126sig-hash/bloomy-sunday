@@ -20,10 +20,12 @@ export struct SettingsEntry {
 
 component SettingsEntryRow inherits Rectangle {
     in property <SettingsEntry> entry;
+    in property <bool> active;
     callback setting-changed(string, string);
     callback setting-number-changed(string, float);
 
-    height: entry.kind == "toggle" ? 64px : entry.kind == "number" ? 92px : 82px;
+    visible: active;
+    height: active ? (entry.kind == "toggle" ? 68px : entry.kind == "number" ? 96px : 86px) : 0px;
     background: transparent;
 
     if entry.kind == "toggle": SettingsToggleRow {
@@ -198,7 +200,6 @@ export component SettingsWindow inherits Window {
 
                     if root.active-tab == 5: ScrollView {
                         content-width: parent.width;
-                        content-height: parent.height;
 
                         VerticalLayout {
                             width: parent.width;
@@ -219,14 +220,17 @@ export component SettingsWindow inherits Window {
                                 wrap: word-wrap;
                             }
 
-                            for entry[i] in root.entries: SettingsEntryRow {
-                                visible: entry.category == "about";
-                                entry: entry;
-                                setting-changed(key, value) => {
-                                    root.setting-changed(key, value);
-                                }
-                                setting-number-changed(key, value) => {
-                                    root.setting-number-changed(key, value);
+                            VerticalLayout {
+                                spacing: 0px;
+                                for entry[i] in root.entries: SettingsEntryRow {
+                                    active: entry.category == "about";
+                                    entry: entry;
+                                    setting-changed(key, value) => {
+                                        root.setting-changed(key, value);
+                                    }
+                                    setting-number-changed(key, value) => {
+                                        root.setting-number-changed(key, value);
+                                    }
                                 }
                             }
 
@@ -249,7 +253,6 @@ export component SettingsWindow inherits Window {
 
                     if root.active-tab != 5: ScrollView {
                         content-width: parent.width;
-                        content-height: parent.height;
 
                         VerticalLayout {
                             width: parent.width;
@@ -264,14 +267,17 @@ export component SettingsWindow inherits Window {
                                 }
                             }
 
-                            for entry[i] in root.entries: SettingsEntryRow {
-                                visible: entry.category == root.tab-keys[root.active-tab];
-                                entry: entry;
-                                setting-changed(key, value) => {
-                                    root.setting-changed(key, value);
-                                }
-                                setting-number-changed(key, value) => {
-                                    root.setting-number-changed(key, value);
+                            VerticalLayout {
+                                spacing: 0px;
+                                for entry[i] in root.entries: SettingsEntryRow {
+                                    active: entry.category == root.tab-keys[root.active-tab];
+                                    entry: entry;
+                                    setting-changed(key, value) => {
+                                        root.setting-changed(key, value);
+                                    }
+                                    setting-number-changed(key, value) => {
+                                        root.setting-number-changed(key, value);
+                                    }
                                 }
                             }
 
