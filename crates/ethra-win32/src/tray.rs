@@ -1,18 +1,16 @@
 use ethra_core::tray::TrayApp;
 use std::collections::HashMap;
-use windows::core::{BOOL, GUID, PCWSTR, PWSTR};
-use windows::Win32::Foundation::{CloseHandle, HWND, LPARAM};
-use windows::Win32::System::Com::CoTaskMemFree;
+use windows::Win32::Foundation::{CloseHandle, HWND, LPARAM, POINT, RECT};
+use windows::Win32::System::Com::*;
 use windows::Win32::System::Registry::*;
 use windows::Win32::System::Threading::{
-    OpenProcess, QueryFullProcessImageNameW, PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION,
+    OpenProcess, PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION, QueryFullProcessImageNameW,
 };
-use windows::Win32::UI::Shell::{
-    SHGetKnownFolderPath, Shell_NotifyIconGetRect, KF_FLAG_DEFAULT, NOTIFYICONIDENTIFIER,
-};
-use windows::Win32::UI::WindowsAndMessaging::{
-    EnumWindows, FindWindowExW, GetWindowThreadProcessId, HWND_MESSAGE,
-};
+use windows::Win32::UI::Accessibility::*;
+use windows::Win32::UI::HiDpi::GetDpiForWindow;
+use windows::Win32::UI::Shell::*;
+use windows::Win32::UI::WindowsAndMessaging::*;
+use windows::core::{BOOL, GUID, Interface, PCWSTR, PWSTR, w};
 
 struct Key(HKEY);
 
@@ -99,6 +97,8 @@ unsafe fn resolve_path(path: &str) -> Option<String> {
 struct IconCandidate {
     key: String,
     path: String,
+    identifier: NOTIFYICONIDENTIFIER,
+    promoted: bool,
 }
 
 unsafe extern "system" fn collect_window(hwnd: HWND, param: LPARAM) -> BOOL {
@@ -214,6 +214,11 @@ fn live_icons(windows: &[(isize, String)], include_own: bool) -> Vec<IconCandida
             result.push(IconCandidate {
                 key: key_name,
                 path,
+                identifier,
+                promoted: value(key.0, "IsPromoted", REG_DWORD)
+                    .and_then(|v| <[u8; 4]>::try_from(v).ok())
+                    .map(u32::from_le_bytes)
+                    == Some(1),
             });
         }
         result
@@ -264,6 +269,516 @@ pub fn enumerate_with_name_resolver(name_resolver: impl FnMut(&str) -> String) -
     }
 }
 
+/// Host-owned process and taskbar state needed while temporarily exposing tray UI.
+pub trait TrayHost {
+    fn is_shutting_down(&self) -> bool;
+    fn taskbar_is_hidden(&self) -> bool;
+    fn original_tray_rect(&self) -> Option<RECT>;
+    fn try_begin_interaction(&self) -> bool;
+    fn set_interaction_active(&self, active: bool);
+    fn restore_taskbar(&self);
+    fn process_image_path(&self, pid: u32) -> Option<String>;
+    fn friendly_process_name(&self, path: &str) -> String;
+}
+
+struct ComApartment;
+
+impl ComApartment {
+    unsafe fn new() -> Result<Self, String> {
+        CoInitializeEx(None, COINIT_MULTITHREADED)
+            .ok()
+            .map_err(|error| error.to_string())?;
+        Ok(Self)
+    }
+}
+
+impl Drop for ComApartment {
+    fn drop(&mut self) {
+        unsafe { CoUninitialize() }
+    }
+}
+
+/// Restores temporary Explorer changes even when UI Automation fails.
+struct TrayExposure<'a> {
+    host: &'a dyn TrayHost,
+    taskbar: HWND,
+    rect: RECT,
+    style: i32,
+    was_hidden: bool,
+    overflow: Option<HWND>,
+}
+
+impl<'a> TrayExposure<'a> {
+    unsafe fn new(host: &'a dyn TrayHost) -> Result<Self, String> {
+        if host.is_shutting_down() {
+            return Err("Bloom is shutting down.".into());
+        }
+        let hwnd = FindWindowW(w!("Shell_TrayWnd"), PCWSTR::null())
+            .map_err(|_| "Windows taskbar is unavailable.")?;
+        let mut rect = RECT::default();
+        GetWindowRect(hwnd, &mut rect).map_err(|error| error.to_string())?;
+        if !host.try_begin_interaction() {
+            return Err("Another tray menu is already opening.".into());
+        }
+        let guard = Self {
+            host,
+            taskbar: hwnd,
+            rect,
+            style: GetWindowLongW(hwnd, GWL_EXSTYLE),
+            was_hidden: host.taskbar_is_hidden(),
+            overflow: None,
+        };
+        if guard.was_hidden {
+            SetWindowLongW(
+                hwnd,
+                GWL_EXSTYLE,
+                guard.style | WS_EX_LAYERED.0 as i32 | WS_EX_TRANSPARENT.0 as i32,
+            );
+            SetLayeredWindowAttributes(hwnd, windows::Win32::Foundation::COLORREF(0), 1, LWA_ALPHA)
+                .map_err(|error| error.to_string())?;
+            if let Some(rect) = host.original_tray_rect() {
+                SetWindowPos(
+                    hwnd,
+                    None,
+                    rect.left,
+                    rect.top,
+                    0,
+                    0,
+                    SWP_NOSIZE | SWP_NOACTIVATE | SWP_NOZORDER,
+                )
+                .map_err(|error| error.to_string())?;
+            }
+            let _ = ShowWindow(hwnd, SW_SHOWNOACTIVATE);
+        }
+        Ok(guard)
+    }
+
+    unsafe fn expose_overflow(&mut self, automation: &IUIAutomation) -> Result<(), String> {
+        let find_overflow = || {
+            FindWindowW(w!("TopLevelWindowForOverflowXamlIsland"), PCWSTR::null())
+                .or_else(|_| FindWindowW(w!("NotifyIconOverflowWindow"), PCWSTR::null()))
+        };
+        let has_icons = |hwnd| -> bool {
+            let bridge = FindWindowExW(
+                Some(hwnd),
+                None,
+                w!("Windows.UI.Composition.DesktopWindowContentBridge"),
+                PCWSTR::null(),
+            )
+            .or_else(|_| FindWindowExW(Some(hwnd), None, w!("ToolbarWindow32"), PCWSTR::null()))
+            .unwrap_or(hwnd);
+            let Ok(root) = automation.ElementFromHandle(bridge) else {
+                return false;
+            };
+            let Ok(condition) = automation.CreateTrueCondition() else {
+                return false;
+            };
+            let Ok(elements) = root.FindAll(TreeScope_Descendants, &condition) else {
+                return false;
+            };
+            (0..elements.Length().unwrap_or(0)).any(|index| {
+                elements.GetElement(index).is_ok_and(|element| {
+                    element
+                        .CurrentAutomationId()
+                        .is_ok_and(|id| id == "NotifyItemIcon")
+                })
+            })
+        };
+        if let Ok(hwnd) = find_overflow() {
+            if !IsWindowVisible(hwnd).as_bool() {
+                self.overflow = Some(hwnd);
+                let _ = ShowWindow(hwnd, SW_SHOWNOACTIVATE);
+            }
+            for _ in 0..6 {
+                if has_icons(hwnd) {
+                    return Ok(());
+                }
+                std::thread::sleep(std::time::Duration::from_millis(25));
+            }
+        }
+        let bridge = FindWindowExW(
+            Some(self.taskbar),
+            None,
+            w!("Windows.UI.Composition.DesktopWindowContentBridge"),
+            PCWSTR::null(),
+        )
+        .unwrap_or(self.taskbar);
+        let root = automation
+            .ElementFromHandle(bridge)
+            .map_err(|e| e.to_string())?;
+        let condition = automation
+            .CreateTrueCondition()
+            .map_err(|e| e.to_string())?;
+        let elements = root
+            .FindAll(TreeScope_Descendants, &condition)
+            .map_err(|e| e.to_string())?;
+        for index in 0..elements.Length().unwrap_or(0) {
+            let Ok(element) = elements.GetElement(index) else {
+                continue;
+            };
+            if element
+                .CurrentAutomationId()
+                .is_ok_and(|id| id == "SystemTrayIcon")
+                && (element.CurrentName().is_ok_and(|name| {
+                    let lower = name.to_string().to_lowercase();
+                    lower.starts_with("show hidden")
+                        || lower.contains("hidden")
+                        || lower.contains("tersembunyi")
+                        || lower.contains("ausgeblendet")
+                        || lower.contains("masqu")
+                        || lower.contains("oculto")
+                        || lower.contains("chevron")
+                }) || element.CurrentControlType().ok() == Some(UIA_ButtonControlTypeId))
+            {
+                let pattern = element
+                    .GetCurrentPatternAs::<IUIAutomationInvokePattern>(UIA_InvokePatternId)
+                    .map_err(|e| e.to_string())?;
+                if element.CurrentName().is_ok_and(|name| {
+                    let lower = name.to_string().to_lowercase();
+                    lower.ends_with("hide") || lower.contains("sembunyikan")
+                }) {
+                    pattern.Invoke().map_err(|e| e.to_string())?;
+                }
+                pattern.Invoke().map_err(|e| e.to_string())?;
+                for _ in 0..20 {
+                    if let Ok(hwnd) = find_overflow() {
+                        self.overflow = Some(hwnd);
+                        if IsWindowVisible(hwnd).as_bool() && has_icons(hwnd) {
+                            return Ok(());
+                        }
+                    }
+                    std::thread::sleep(std::time::Duration::from_millis(30));
+                }
+                break;
+            }
+        }
+        Err(
+            "Windows could not expose this app's tray icon. Open the system tray and try again."
+                .into(),
+        )
+    }
+}
+
+impl Drop for TrayExposure<'_> {
+    fn drop(&mut self) {
+        unsafe {
+            if let Some(hwnd) = self.overflow {
+                let ex = GetWindowLongW(hwnd, GWL_EXSTYLE);
+                let _ = SetWindowLongW(
+                    hwnd,
+                    GWL_EXSTYLE,
+                    ex | WS_EX_LAYERED.0 as i32 | WS_EX_TRANSPARENT.0 as i32,
+                );
+                let _ = SetWindowPos(
+                    hwnd,
+                    None,
+                    -10000,
+                    -10000,
+                    0,
+                    0,
+                    SWP_NOSIZE | SWP_NOACTIVATE | SWP_NOZORDER,
+                );
+                let _ = ShowWindow(hwnd, SW_HIDE);
+            }
+            if self.was_hidden && !self.host.is_shutting_down() && self.host.taskbar_is_hidden() {
+                let _ = ShowWindow(self.taskbar, SW_HIDE);
+                SetWindowLongW(self.taskbar, GWL_EXSTYLE, self.style);
+                let _ = SetWindowPos(
+                    self.taskbar,
+                    None,
+                    self.rect.left,
+                    self.rect.top,
+                    0,
+                    0,
+                    SWP_NOSIZE | SWP_NOACTIVATE | SWP_NOZORDER,
+                );
+            }
+            if self.was_hidden && (self.host.is_shutting_down() || !self.host.taskbar_is_hidden()) {
+                self.host.restore_taskbar();
+            }
+            self.host.set_interaction_active(false);
+        }
+    }
+}
+
+unsafe fn tray_order() -> Result<HashMap<String, usize>, String> {
+    let root = open_key(HKEY_CURRENT_USER, "Control Panel\\NotifyIconSettings")
+        .ok_or("Windows tray settings are unavailable.")?;
+    let bytes =
+        value(root.0, "UIOrderList", REG_BINARY).ok_or("Windows tray order is unavailable.")?;
+    let (entries, remainder) = bytes.as_chunks::<8>();
+    if !remainder.is_empty() {
+        return Err("Windows tray order is invalid.".into());
+    }
+    Ok(entries
+        .iter()
+        .enumerate()
+        .map(|(index, bytes)| (u64::from_le_bytes(*bytes).to_string(), index))
+        .collect())
+}
+
+fn normalized_label(label: &str) -> String {
+    label
+        .chars()
+        .filter(|character| character.is_alphanumeric())
+        .flat_map(char::to_lowercase)
+        .collect()
+}
+
+fn matches_icon_label(label: &str, target: &IconCandidate, host: &dyn TrayHost) -> bool {
+    let name = normalized_label(label);
+    let friendly = normalized_label(&host.friendly_process_name(&target.path));
+    let stem = std::path::Path::new(&target.path)
+        .file_stem()
+        .and_then(|stem| stem.to_str())
+        .map(normalized_label)
+        .unwrap_or_default();
+    (!friendly.is_empty() && name.contains(&friendly)) || (!stem.is_empty() && name.contains(&stem))
+}
+
+unsafe fn find_overflow_icon(
+    automation: &IUIAutomation,
+    icons: &[IconCandidate],
+    target: &IconCandidate,
+    host: &dyn TrayHost,
+) -> Result<IUIAutomationElement3, String> {
+    let hwnd = FindWindowW(w!("TopLevelWindowForOverflowXamlIsland"), PCWSTR::null())
+        .or_else(|_| FindWindowW(w!("NotifyIconOverflowWindow"), PCWSTR::null()))
+        .map_err(|_| "Windows tray overflow is unavailable.")?;
+    let bridge = FindWindowExW(
+        Some(hwnd),
+        None,
+        w!("Windows.UI.Composition.DesktopWindowContentBridge"),
+        PCWSTR::null(),
+    )
+    .or_else(|_| FindWindowExW(Some(hwnd), None, w!("ToolbarWindow32"), PCWSTR::null()))
+    .unwrap_or(hwnd);
+    let root = automation
+        .ElementFromHandle(bridge)
+        .map_err(|error| error.to_string())?;
+    let condition = automation
+        .CreateTrueCondition()
+        .map_err(|error| error.to_string())?;
+    let elements = root
+        .FindAll(TreeScope_Descendants, &condition)
+        .map_err(|error| error.to_string())?;
+    let mut buttons = Vec::new();
+    for index in 0..elements.Length().unwrap_or(0) {
+        let Ok(element) = elements.GetElement(index) else {
+            continue;
+        };
+        if element
+            .CurrentAutomationId()
+            .is_ok_and(|id| id == "NotifyItemIcon")
+            && element.CurrentControlType().ok() == Some(UIA_ButtonControlTypeId)
+        {
+            buttons.push(element);
+        }
+    }
+    let labelled: Vec<_> = buttons
+        .iter()
+        .filter(|button| {
+            let label = button.CurrentName().unwrap_or_default().to_string();
+            matches_icon_label(&label, target, host)
+                && !icons
+                    .iter()
+                    .any(|icon| icon.key != target.key && matches_icon_label(&label, icon, host))
+        })
+        .collect();
+    if let [button] = labelled[..] {
+        return button.cast().map_err(|error| error.to_string());
+    }
+    if let Ok(order) = tray_order() {
+        let mut hidden: Vec<_> = icons.iter().filter(|icon| !icon.promoted).collect();
+        hidden.sort_by_key(|icon| order.get(&icon.key).copied().unwrap_or(usize::MAX));
+        if let Some(position) = hidden.iter().position(|icon| icon.key == target.key) {
+            if position < buttons.len() {
+                return buttons
+                    .remove(position)
+                    .cast()
+                    .map_err(|error| error.to_string());
+            }
+        }
+    }
+    Err("Windows could not identify this app's tray icon.".into())
+}
+
+unsafe fn find_promoted_icon(
+    automation: &IUIAutomation,
+    target: &IconCandidate,
+    host: &dyn TrayHost,
+) -> Result<IUIAutomationElement3, String> {
+    let icon = Shell_NotifyIconGetRect(&target.identifier)
+        .map_err(|_| "This tray icon is no longer running.")?;
+    let taskbar = FindWindowW(w!("Shell_TrayWnd"), PCWSTR::null())
+        .map_err(|_| "Windows taskbar is unavailable.")?;
+    let bridge = FindWindowExW(
+        Some(taskbar),
+        None,
+        w!("Windows.UI.Composition.DesktopWindowContentBridge"),
+        PCWSTR::null(),
+    )
+    .unwrap_or(taskbar);
+    let root = automation
+        .ElementFromHandle(bridge)
+        .map_err(|error| error.to_string())?;
+    let condition = automation
+        .CreateTrueCondition()
+        .map_err(|error| error.to_string())?;
+    let elements = root
+        .FindAll(TreeScope_Descendants, &condition)
+        .map_err(|error| error.to_string())?;
+    let dpi = GetDpiForWindow(taskbar).max(96) as f64;
+    let center_x = (icon.left + icon.right) as f64 / 2.0;
+    let center_y = (icon.top + icon.bottom) as f64 / 2.0;
+    let mut matches = Vec::new();
+    for index in 0..elements.Length().unwrap_or(0) {
+        let Ok(element) = elements.GetElement(index) else {
+            continue;
+        };
+        if !element
+            .CurrentAutomationId()
+            .is_ok_and(|id| id == "SystemTrayIcon")
+        {
+            continue;
+        }
+        let Ok(bounds) = element.CurrentBoundingRectangle() else {
+            continue;
+        };
+        if bounds.right - bounds.left > 128 || bounds.bottom - bounds.top > 128 {
+            continue;
+        }
+        let hit = |x: f64, y: f64| {
+            x >= bounds.left as f64
+                && x < bounds.right as f64
+                && y >= bounds.top as f64
+                && y < bounds.bottom as f64
+        };
+        if hit(center_x, center_y) || hit(center_x * 96.0 / dpi, center_y * 96.0 / dpi) {
+            matches.push(element);
+        }
+    }
+    if matches.len() == 1 {
+        return matches.remove(0).cast().map_err(|error| error.to_string());
+    }
+    let labelled: Vec<_> = (0..elements.Length().unwrap_or(0))
+        .filter_map(|index| elements.GetElement(index).ok())
+        .filter(|element| {
+            element
+                .CurrentAutomationId()
+                .is_ok_and(|id| id == "SystemTrayIcon")
+                && element
+                    .CurrentName()
+                    .is_ok_and(|name| matches_icon_label(&name.to_string(), target, host))
+        })
+        .collect();
+    if labelled.len() == 1 {
+        return labelled
+            .into_iter()
+            .next()
+            .unwrap()
+            .cast()
+            .map_err(|error| error.to_string());
+    }
+    Err("Windows could not identify this app's tray icon.".into())
+}
+
+/// Activate a live notification icon through its UI Automation element.
+pub fn activate_tray_icon(key: &str, host: &dyn TrayHost) -> Result<(), String> {
+    unsafe {
+        let _com = ComApartment::new()?;
+        let windows = process_windows();
+        let icons = live_icons(&windows, true);
+        let icon = icons
+            .iter()
+            .find(|icon| icon.key == key)
+            .ok_or("This tray icon is no longer running.")?;
+        let automation: IUIAutomation =
+            CoCreateInstance(&CUIAutomation8, None, CLSCTX_INPROC_SERVER)
+                .map_err(|error| error.to_string())?;
+        if let Ok(options) = automation.cast::<IUIAutomation2>() {
+            let _ = options.SetConnectionTimeout(1000);
+            let _ = options.SetTransactionTimeout(2000);
+        }
+        let mut exposure = TrayExposure::new(host)?;
+        let element = if icon.promoted {
+            find_promoted_icon(&automation, icon, host).or_else(|_| {
+                exposure.expose_overflow(&automation)?;
+                find_overflow_icon(&automation, &icons, icon, host)
+            })?
+        } else {
+            exposure
+                .expose_overflow(&automation)
+                .and_then(|_| find_overflow_icon(&automation, &icons, icon, host))
+                .or_else(|_| find_promoted_icon(&automation, icon, host))?
+        };
+        Shell_NotifyIconGetRect(&icon.identifier)
+            .map_err(|_| "This tray icon is no longer running.")?;
+        let element: IUIAutomationElement = element.cast().map_err(|error| error.to_string())?;
+        let mut activated = false;
+        let _ = AllowSetForegroundWindow(ASFW_ANY);
+        if let Ok(pattern) =
+            element.GetCurrentPatternAs::<IUIAutomationInvokePattern>(UIA_InvokePatternId)
+        {
+            if pattern.Invoke().is_ok() {
+                activated = true;
+            }
+        }
+        if !activated {
+            if let Ok(legacy) = element
+                .GetCurrentPatternAs::<IUIAutomationLegacyIAccessiblePattern>(
+                    UIA_LegacyIAccessiblePatternId,
+                )
+            {
+                if legacy.DoDefaultAction().is_ok() {
+                    activated = true;
+                }
+            }
+        }
+        if !activated {
+            if let Ok(rect) = element.CurrentBoundingRectangle() {
+                let cx = (rect.left + rect.right) / 2;
+                let cy = (rect.top + rect.bottom) / 2;
+                let mut original_cursor = POINT::default();
+                let _ = GetCursorPos(&mut original_cursor);
+                let taskbar_style = GetWindowLongW(exposure.taskbar, GWL_EXSTYLE);
+                let _ = SetWindowLongW(
+                    exposure.taskbar,
+                    GWL_EXSTYLE,
+                    taskbar_style & !(WS_EX_TRANSPARENT.0 as i32),
+                );
+                if let Some(overflow) = exposure.overflow {
+                    let style = GetWindowLongW(overflow, GWL_EXSTYLE);
+                    let _ = SetWindowLongW(
+                        overflow,
+                        GWL_EXSTYLE,
+                        style & !(WS_EX_TRANSPARENT.0 as i32),
+                    );
+                }
+                let _ = SetCursorPos(cx, cy);
+                use windows::Win32::UI::Input::KeyboardAndMouse::{
+                    MOUSEEVENTF_LEFTDOWN, MOUSEEVENTF_LEFTUP, mouse_event,
+                };
+                mouse_event(MOUSEEVENTF_LEFTDOWN, 0, 0, 0, 0);
+                std::thread::sleep(std::time::Duration::from_millis(15));
+                mouse_event(MOUSEEVENTF_LEFTUP, 0, 0, 0, 0);
+                std::thread::sleep(std::time::Duration::from_millis(30));
+                mouse_event(MOUSEEVENTF_LEFTDOWN, 0, 0, 0, 0);
+                std::thread::sleep(std::time::Duration::from_millis(15));
+                mouse_event(MOUSEEVENTF_LEFTUP, 0, 0, 0, 0);
+                let _ = SetCursorPos(original_cursor.x, original_cursor.y);
+                let _ = SetWindowLongW(exposure.taskbar, GWL_EXSTYLE, taskbar_style);
+                activated = true;
+            }
+        }
+        if activated {
+            Ok(())
+        } else {
+            Err("Windows could not activate this tray icon.".into())
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -280,18 +795,26 @@ mod tests {
             IconCandidate {
                 key: "z-id".into(),
                 path: "C:\\Apps\\z.exe".into(),
+                identifier: NOTIFYICONIDENTIFIER::default(),
+                promoted: false,
             },
             IconCandidate {
                 key: "a-id1".into(),
                 path: "C:\\Apps\\A.exe".into(),
+                identifier: NOTIFYICONIDENTIFIER::default(),
+                promoted: false,
             },
             IconCandidate {
                 key: "a-id2".into(),
                 path: "c:\\apps\\a.exe".into(),
+                identifier: NOTIFYICONIDENTIFIER::default(),
+                promoted: false,
             },
             IconCandidate {
                 key: "explorer-id".into(),
                 path: "C:\\Windows\\EXPLORER.EXE".into(),
+                identifier: NOTIFYICONIDENTIFIER::default(),
+                promoted: false,
             },
         ];
         let mut resolved = Vec::new();

@@ -1,13 +1,13 @@
 //! Read-only discovery of live notification icons. Registry entries are only
 //! candidates: Shell_NotifyIconGetRect must confirm each icon before it is used.
 use std::collections::HashMap;
-use windows::core::{w, Interface, BOOL, GUID, PCWSTR};
 use windows::Win32::UI::HiDpi::GetDpiForWindow;
 use windows::Win32::{
     Foundation::{HWND, LPARAM, POINT, RECT},
     System::{Com::*, Registry::*},
     UI::{Accessibility::*, Shell::*, WindowsAndMessaging::*},
 };
+use windows::core::{BOOL, GUID, Interface, PCWSTR, w};
 
 pub use ethra_core::tray::TrayApp;
 
@@ -371,13 +371,10 @@ impl TrayExposure {
                 let pattern = element
                     .GetCurrentPatternAs::<IUIAutomationInvokePattern>(UIA_InvokePatternId)
                     .map_err(|e| e.to_string())?;
-                if element
-                    .CurrentName()
-                    .is_ok_and(|name| {
-                        let lower = name.to_string().to_lowercase();
-                        lower.ends_with("hide") || lower.contains("sembunyikan")
-                    })
-                {
+                if element.CurrentName().is_ok_and(|name| {
+                    let lower = name.to_string().to_lowercase();
+                    lower.ends_with("hide") || lower.contains("sembunyikan")
+                }) {
                     // Explorer remembers an open chevron even after Bloom hides
                     // its host; close that stale state before reopening it.
                     pattern.Invoke().map_err(|e| e.to_string())?;
@@ -626,12 +623,20 @@ unsafe fn find_promoted_icon(
     let labelled: Vec<_> = (0..elements.Length().unwrap_or(0))
         .filter_map(|i| elements.GetElement(i).ok())
         .filter(|el| {
-            el.CurrentAutomationId().is_ok_and(|id| id == "SystemTrayIcon")
-                && el.CurrentName().is_ok_and(|name| matches_icon_label(&name.to_string(), target))
+            el.CurrentAutomationId()
+                .is_ok_and(|id| id == "SystemTrayIcon")
+                && el
+                    .CurrentName()
+                    .is_ok_and(|name| matches_icon_label(&name.to_string(), target))
         })
         .collect();
     if labelled.len() == 1 {
-        return labelled.into_iter().next().unwrap().cast().map_err(|e| e.to_string());
+        return labelled
+            .into_iter()
+            .next()
+            .unwrap()
+            .cast()
+            .map_err(|e| e.to_string());
     }
 
     Err("Windows could not identify this app's tray icon.".into())
@@ -659,7 +664,7 @@ unsafe fn visible_windows() -> Vec<HWND> {
 /// window to take the process from.
 unsafe fn move_new_menu_to(app_path: &str, before: &[HWND], anchor: POINT) -> Option<HWND> {
     use windows::Win32::Graphics::Gdi::{
-        GetMonitorInfoW, MonitorFromPoint, MONITORINFO, MONITOR_DEFAULTTONEAREST,
+        GetMonitorInfoW, MONITOR_DEFAULTTONEAREST, MONITORINFO, MonitorFromPoint,
     };
     let deadline = std::time::Instant::now() + std::time::Duration::from_millis(1500);
     while std::time::Instant::now() < deadline {
@@ -736,7 +741,49 @@ unsafe fn wait_for_menu_close(menu: HWND) {
     }
 }
 
+struct TauriTrayHost;
+
+impl ethra_win32::tray::TrayHost for TauriTrayHost {
+    fn is_shutting_down(&self) -> bool {
+        crate::state::SHUTTING_DOWN.load(std::sync::atomic::Ordering::Relaxed)
+    }
+
+    fn taskbar_is_hidden(&self) -> bool {
+        crate::state::NATIVE_TASKBAR_HIDDEN.load(std::sync::atomic::Ordering::Relaxed)
+    }
+
+    fn original_tray_rect(&self) -> Option<RECT> {
+        crate::utils::ORIGINAL_TRAY_RECT
+            .lock()
+            .ok()
+            .and_then(|rect| *rect)
+    }
+
+    fn try_begin_interaction(&self) -> bool {
+        !crate::state::TRAY_INTERACTION_ACTIVE.swap(true, std::sync::atomic::Ordering::SeqCst)
+    }
+
+    fn set_interaction_active(&self, active: bool) {
+        crate::state::TRAY_INTERACTION_ACTIVE.store(active, std::sync::atomic::Ordering::SeqCst);
+    }
+
+    fn restore_taskbar(&self) {
+        crate::utils::set_taskbar_visibility(true, true);
+    }
+
+    fn process_image_path(&self, pid: u32) -> Option<String> {
+        unsafe { crate::commands::process_image_path(pid) }
+    }
+
+    fn friendly_process_name(&self, path: &str) -> String {
+        unsafe { crate::commands::friendly_process_name(path) }
+    }
+}
+
 pub fn interact(key: &str, context_menu: bool) -> Result<(), String> {
+    if !context_menu {
+        return ethra_win32::tray::activate_tray_icon(key, &TauriTrayHost);
+    }
     unsafe {
         let _com = ComApartment::new()?;
         let windows = process_windows();
@@ -754,11 +801,10 @@ pub fn interact(key: &str, context_menu: bool) -> Result<(), String> {
         }
         let mut exposure = TrayExposure::new()?;
         let element = if icon.promoted {
-            find_promoted_icon(&automation, icon)
-                .or_else(|_| {
-                    exposure.expose_overflow(&automation)?;
-                    find_overflow_icon(&automation, &icons, icon)
-                })?
+            find_promoted_icon(&automation, icon).or_else(|_| {
+                exposure.expose_overflow(&automation)?;
+                find_overflow_icon(&automation, &icons, icon)
+            })?
         } else {
             exposure
                 .expose_overflow(&automation)
@@ -791,7 +837,8 @@ pub fn interact(key: &str, context_menu: bool) -> Result<(), String> {
                     if fg_is_app {
                         app_gained_focus = true;
                     } else if app_gained_focus
-                        || std::time::Instant::now() - start > std::time::Duration::from_millis(1500)
+                        || std::time::Instant::now() - start
+                            > std::time::Duration::from_millis(1500)
                     {
                         break;
                     }
@@ -851,7 +898,7 @@ pub fn interact(key: &str, context_menu: bool) -> Result<(), String> {
 
                     let _ = SetCursorPos(cx, cy);
                     use windows::Win32::UI::Input::KeyboardAndMouse::{
-                        mouse_event, MOUSEEVENTF_LEFTDOWN, MOUSEEVENTF_LEFTUP,
+                        MOUSEEVENTF_LEFTDOWN, MOUSEEVENTF_LEFTUP, mouse_event,
                     };
                     mouse_event(MOUSEEVENTF_LEFTDOWN, 0, 0, 0, 0);
                     std::thread::sleep(std::time::Duration::from_millis(15));
