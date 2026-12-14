@@ -32,8 +32,8 @@ Melanjutkan penyelesaian backend migrasi Slint secara modular sambil menjaga kon
 | D14a | DTO `TrayApp` di core dan Tauri re-export | `DONE` | `15bc000` | `TrayApp` core mempertahankan `name`, `path`, `tray_ids`, `window_handles`; JSON tests mencakup data kosong dan terisi. QA PASS; workspace 110 tes/check/Clippy, Tauri check dan 39 lulus/1 ignored. Rustfmt terarah core/lib; drift fmt lama Tauri tray tidak disentuh. |
 | D14b | Discovery/enumeration tray ke Win32 | `DONE` | `5ece1cd` | Service Win32 bebas Tauri; resolver nama diinjeksi; discovery window/registry, validasi GUID/UID, filtering, grouping/order dipindahkan. QA PASS; workspace 111 tes/check/Clippy, Tauri 38 lulus/1 ignored. Runtime smoke medium-integrity pending. |
 | D14c1 | TrayHost, exposure Explorer dan activation UIA | `DONE` | `ba47235` | Win32 memiliki host interface, exposure guard dan activation UIA; adapter Tauri tetap menyediakan state/naming. QA PASS; workspace 111 tes, Tauri 38 lulus/1 ignored; Clippy Tauri menyisakan 11 warning lama di file lain. Smoke medium-integrity pending. |
-| D14c2 | Context-menu placement/wait/focus fallback | `TODO` | `-` | Maks. 2 file; hapus duplikasi Tauri dan pertahankan cleanup. Commands tetap memakai wrapper yang sama. |
-| D14 | Gate tray software + smoke Windows | `TODO` | `-` | Smoke manual di medium-integrity: Explorer tray, grouping/order, promoted/overflow, activation/menu dan cleanup. |
+| D14c2 | Context-menu placement/wait/focus fallback | `DONE` | `3c6f4e1` | Native context-menu interaction pindah ke Win32; implementasi duplikat Tauri dihapus, wrapper command dan host adapter dipertahankan. QA PASS; workspace/Tauri check, Clippy, tests dan diff-check lulus; Win32 50 tes. |
+| D14 | Gate software tray + smoke Windows | `DONE (software; smoke pending)` | `3c6f4e1` | D14a–D14c2 software gates lulus. Smoke medium-integrity masih wajib: Explorer tray, grouping/order, promoted/overflow, activation/menu dan cleanup. |
 | D15–D17 | Services, command slices dan gate backend | `TODO` | `-` | Setelah D14 selesai. |
 
 ## 3. Log Progres & Debugging
@@ -125,6 +125,11 @@ Melanjutkan penyelesaian backend migrasi Slint secara modular sambil menjaga kon
 - **File:** `crates/ethra-win32/src/tray.rs`, `src-tauri/src/tray.rs`.
 - **Implementasi:** `ethra-win32::tray` kini memiliki `TrayHost`, guard exposure Explorer dan aktivasi tray melalui UI Automation dengan fallback Invoke → LegacyIAccessible → mouse. Guard interaksi tetap atomik; cleanup memulihkan exposure/taskbar dan state pada jalur sukses maupun error. Adapter Tauri tetap memasok state host dan resolver nama. Menu konteks tetap di Tauri dan menjadi cakupan D14c2.
 - **Verifikasi:** QA PASS; workspace check/Clippy dan 111 tes, Tauri check/test (38 lulus/1 ignored), Clippy lulus dengan 11 warning lama pada file lain, serta `git diff --check` lulus. Smoke Windows pada medium-integrity masih pending. **Commit:** `ba47235`.
+
+### 2026-12-14 — D14c2 — Native context menu tray (`bloom-rust` + `bloom-qa`)
+- **File:** `crates/ethra-win32/src/tray.rs`, `src-tauri/src/tray.rs`.
+- **Implementasi:** Penempatan context menu, penantian menu tutup dan fallback fokus sekarang berada di `ethra-win32::tray`; duplikasi interaction native di adapter Tauri dihapus. Adapter `TrayHost` dan wrapper command tetap mempertahankan state dan kontrak IPC lama.
+- **Verifikasi:** QA PASS; workspace/Tauri check, Clippy dan tests lulus, crate Win32 memiliki 50 tes, serta `git diff --check` lulus. Gate software D14 selesai. Smoke Windows medium-integrity untuk Explorer tray, grouping/order, promoted/overflow, activation/menu dan cleanup masih pending. **Commit:** `3c6f4e1`.
 
 ## 4. File Final
 
