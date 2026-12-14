@@ -30,7 +30,7 @@ Melanjutkan penyelesaian backend migrasi Slint secara modular sambil menjaga kon
 | D13c | Open/eject DockExtra melalui service Win32 | `DONE` | `2bab50f` | Tauri command menjadi dispatcher tipis; runtime Windows smoke drive/network/icons/recycle-bin/open/eject masih pending. |
 | D13 | Gate software Dock Extras | `DONE (software)` | `2bab50f` | D13a–D13c software gates PASS; runtime Windows smoke tetap manual dan pending. |
 | D14a | DTO `TrayApp` di core dan Tauri re-export | `DONE` | `15bc000` | `TrayApp` core mempertahankan `name`, `path`, `tray_ids`, `window_handles`; JSON tests mencakup data kosong dan terisi. QA PASS; workspace 110 tes/check/Clippy, Tauri check dan 39 lulus/1 ignored. Rustfmt terarah core/lib; drift fmt lama Tauri tray tidak disentuh. |
-| D14b | Discovery/enumeration tray ke Win32 | `TODO` | `-` | Maks. 4 file; UIA/Registry features dan app-name resolver injeksi dari Tauri. |
+| D14b | Discovery/enumeration tray ke Win32 | `DONE` | `5ece1cd` | Service Win32 bebas Tauri; resolver nama diinjeksi; discovery window/registry, validasi GUID/UID, filtering, grouping/order dipindahkan. QA PASS; workspace 111 tes/check/Clippy, Tauri 38 lulus/1 ignored. Runtime smoke medium-integrity pending. |
 | D14c | Activation/context menu dan lifecycle host | `TODO` | `-` | Maks. 3 file; jaga taskbar/Explorer exposure dan cleanup. |
 | D14 | Gate tray software + smoke Windows | `TODO` | `-` | Smoke manual di medium-integrity: Explorer tray, grouping/order, promoted/overflow, activation/menu dan cleanup. |
 | D15–D17 | Services, command slices dan gate backend | `TODO` | `-` | Setelah D14 selesai. |
@@ -109,6 +109,11 @@ Melanjutkan penyelesaian backend migrasi Slint secara modular sambil menjaga kon
 - **File:** `crates/ethra-core/src/tray.rs`, `crates/ethra-core/src/lib.rs`, `src-tauri/src/tray.rs`.
 - **Implementasi:** DTO `TrayApp` dan JSON serialization tests berada di core; path `src-tauri::tray::TrayApp` tetap tersedia lewat compatibility re-export. Field JSON `name`, `path`, `tray_ids`, `window_handles` dipertahankan; discovery/enumeration belum dipindahkan.
 - **Verifikasi:** QA PASS; workspace check/Clippy dan 110 tes, Tauri check dan 39 lulus/1 ignored. Rustfmt terarah pada core/lib; drift fmt lama pada file Tauri tray dibiarkan. **Commit:** `15bc000`.
+
+### 2026-12-14 — D14b — Discovery/enumeration tray (`bloom-rust` + `bloom-qa`)
+- **File:** `Cargo.toml`, `crates/ethra-win32/src/{tray,lib}.rs`, `src-tauri/src/tray.rs`.
+- **Implementasi:** Registry/window discovery dan tray enumeration dipindahkan ke Win32; adapter Tauri menginjeksi `app_display_name`. Service memvalidasi IconGuid/UID terhadap window live, menutup handle registry/process, mengecualikan icon proses sendiri/Explorer, mengelompokkan path case-insensitive dan mengurutkan hasil berdasarkan path. Interaksi UIA lama tetap di Tauri untuk D14c.
+- **Verifikasi:** QA PASS; workspace check/Clippy dan 111 tes, Tauri check dan 38 lulus/1 ignored, diff-check lulus. Rustfmt terarah modul Win32 baru; drift lama pada UIA Tauri tidak disentuh. Smoke discovery/grouping medium-integrity masih pending. **Commit:** `5ece1cd`.
 
 ## 4. File Final
 
