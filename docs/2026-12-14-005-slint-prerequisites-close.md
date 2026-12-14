@@ -1,0 +1,38 @@
+# #005 (2026-12-14) — Log Progres & Debugging: Penutupan Prasyarat Slint #003
+
+- **Urutan Plan:** `#005`
+- **Tanggal Mulai:** `2026-12-14`
+- **Base Commit:** `2783393`
+- **Modul / Surface Terkait:** `slint-migration`, `settings`, `overlay`
+- **Mode Tugas:** `REFACTOR`
+- **Status Keseluruhan:** `IN_PROGRESS`
+- **Plan:** [implementation_plan-005-close-slint-prerequisites.md](../implementation_plan-005-close-slint-prerequisites.md)
+
+## 1. Tujuan & Keputusan yang Disetujui User
+
+1. Menyelesaikan sisa pekerjaan plan #003 sebelum memulai migrasi Notch #002.
+2. Mempertahankan Tauri/React sebagai jalur aktif selama migrasi side-by-side.
+3. Mempertahankan crate `ethra-*`, settings `bloom-*`, format nilai string dan path `%APPDATA%/bloom/settings.json`.
+4. Catat manual Windows yang belum dijalankan sebagai pending; jangan mengklaim pass tanpa bukti.
+
+## 2. Pelacak Progres per Fase
+
+| Fase | Lingkup | Agen | Status | Checkpoint Commit | Catatan |
+|---|---|---|---|---|---|
+| **A** | Rebaseline status #003 dan audit gap Settings/Overlay/host | Orchestrator + `bloom-explorer` | `IN_PROGRESS` | `-` | D12–D17 tercatat lulus di work log terbaru, tetapi tracker #003 tertinggal. |
+| **B** | Theme dan komponen Settings Slint | `bloom-frontend` | `TODO` | `-` | Pecah ke subfase 1–4 file. |
+| **C** | Enam tab Settings dan bridge host | `bloom-frontend` + `bloom-rust` | `TODO` | `-` | Jaga parity 87 key dan side-by-side Tauri. |
+| **D** | Overlay Slint, bridge, hooks dan native lifecycle | `bloom-frontend` + `bloom-rust` | `TODO` | `-` | Pecah OSD, mixer, Alt+Tab, lifecycle. |
+| **E** | QA independen software dan audit kontrak/callers | `bloom-qa` | `TODO` | `-` | PASS wajib sebelum docs final. |
+| **F** | Docs, tracker #003, inventory dan work log final | `bloom-docs` | `TODO` | `-` | Jangan tutup bila exit criteria atau manual gate belum lulus. |
+
+## 3. Log Progres & Debugging
+
+### 2026-12-14 — Fase A — Pemeriksaan awal (`Orchestrator`)
+- **File:** `docs/code-inventory.md`, `docs/work-log.md`, plan/work doc #003, roadmap migrasi, host dan bridge Slint.
+- **Temuan/Debug:** Work log terbaru mencatat D17 software gate PASS; work doc #003 masih menyatakan D12–D17 pending. E/F/G/H masih TODO. Inventory menyebut Settings Slint belum ada dan Overlay masih punya gap paritas/integrasi.
+- **Verifikasi:** CodeGraph mengekspos jalur Settings React dan bridge Alt+Tab; eksplorasi gap aktual berlanjut. Belum ada perubahan kode produksi.
+
+## 4. Ringkasan File Final
+
+- Belum difinalisasi.
