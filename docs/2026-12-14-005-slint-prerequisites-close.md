@@ -5,7 +5,7 @@
 - **Base Commit:** `2783393`
 - **Modul / Surface Terkait:** `slint-migration`, `settings`, `overlay`
 - **Mode Tugas:** `REFACTOR`
-- **Status Keseluruhan:** `IN_PROGRESS`
+- **Status Keseluruhan:** `PENDING_MANUAL` — software dan dokumentasi selesai; smoke Windows masih wajib.
 - **Plan:** [implementation_plan-005-close-slint-prerequisites.md](../implementation_plan-005-close-slint-prerequisites.md)
 
 ## 1. Tujuan & Keputusan yang Disetujui User
@@ -19,12 +19,12 @@
 
 | Fase | Lingkup | Agen | Status | Checkpoint Commit | Catatan |
 |---|---|---|---|---|---|
-| **A** | Rebaseline status #003 dan audit gap Settings/Overlay/host | Orchestrator + `bloom-explorer` | `DONE` | `6e8a56c` | D12–D17 software gate direkonsiliasi; smoke Windows tetap terpisah sebagai pending. |
-| **B** | Theme dan komponen Settings Slint | `bloom-frontend` | `DONE` | `bdf4ac3` | B1–B3 menambah token, kontrol dasar reusable, dan shell enam tab; lanjut ke model dinamis. |
-| **C** | Enam tab Settings dan bridge host | `bloom-frontend` + `bloom-rust` | `DONE` | `a71f72a`, C7 checkpoint menyusul | Store, import/export, autostart, tray/Mica, dan theme light/dark/custom/adaptive, warna, opacity, saturation/brightness, text, performance, dan scale sudah diterapkan. |
-| **D** | Overlay Slint, bridge, hooks dan native lifecycle | `bloom-frontend` + `bloom-rust` | `DONE` | `37f6b87`, `9876b97` | Sidecar dihentikan dan ditunggu di jalur tray/command Quit/Restart, console-control, dan Exit fallback. |
-| **E** | QA independen software dan audit kontrak/callers | `bloom-qa` | `IN_PROGRESS` | `-` | QA ulang dijalankan setelah C7 dan D4. Windows smoke tetap gate manual terpisah. |
-| **F** | Docs, tracker #003, inventory dan work log final | `bloom-docs` | `TODO` | `-` | Jangan tutup bila exit criteria atau manual gate belum lulus. |
+| **A** | Rebaseline status #003 dan audit gap Settings/Overlay/host | Orchestrator + `bloom-explorer` | `DONE` | `4dd5707`, `6e8a56c` | D12–D17 software gate direkonsiliasi; smoke Windows tetap terpisah sebagai pending. |
+| **B** | Theme dan komponen Settings Slint | `bloom-frontend` | `DONE` | `e612b88`, `0428eb3`, `bdf4ac3` | Token, kontrol reusable dan shell enam tab dikompilasi. |
+| **C** | Enam tab Settings dan bridge host | `bloom-frontend` + `bloom-rust` | `DONE` | `a76b7c7`, `161adfd`, `e336f9c`, `6844389`, `0cf0e18`, `a1a1d5b`, `324c14f`, `8f2bab3`, `f7e93d8`, `a71f72a`, `c77c6ea` | Store, import/export, autostart, tray/Mica, serta theme light/dark/custom/adaptive, warna, opacity, saturation/brightness, text, performance dan scale sudah diterapkan. |
+| **D** | Overlay Slint, bridge, hooks dan native lifecycle | `bloom-frontend` + `bloom-rust` | `DONE` (software) | `37f6b87`, `9876b97` | Sidecar dihentikan dan ditunggu di jalur tray/command Quit/Restart, console-control, window close dan Exit fallback. |
+| **E** | QA independen software dan audit kontrak/callers | `bloom-qa` | `DONE` (software PASS) | QA memverifikasi `c77c6ea`, `9876b97` | Workspace 125 tes dan Tauri 37 lulus/1 ignored; check, Clippy, audit callers/lifecycle dan diff-check lulus. Manual smoke tetap pending. |
+| **F** | Docs, tracker #003, inventory dan work log final | `bloom-docs` + Orchestrator | `DONE` (docs) | `17e62ff`, `7d1f8f8`, F3 checkpoint Orchestrator | Tracker, inventory, roadmap, modules dan work log tersinkron. Exit #003/#005 tetap tertahan sampai smoke manual Windows tercatat. |
 
 ## 3. Log Progres & Debugging
 
@@ -106,8 +106,25 @@
 ### 2026-12-14 — Fase C7 — Paritas theme Settings Slint (`bloom-rust` + `bloom-frontend`)
 - **File:** `crates/ethra-app/src/settings.rs`, `ui/theme/tokens.slint`.
 - **Implementasi:** Menerapkan palet light/dark/custom/adaptive, HSL, opacity/performance mode, text override, accent Windows, saturation/brightness, dan scale pada Settings Slint. Accent adaptive dibaca dari AccentPalette, DWM registry, lalu DwmGetColorizationColor; jika tidak tersedia, mode jatuh ke dark seperti legacy.
-- **Verifikasi:** `cargo check --locked --workspace`, `cargo clippy --locked --workspace --all-targets`, `cargo test --locked --workspace` (125 unit test: app 15, core 58, win32 52; doc-tests lulus), dan `git diff --check` PASS. **Checkpoint:** menunggu commit Orchestrator.
+- **Verifikasi:** `cargo check --locked --workspace`, `cargo clippy --locked --workspace --all-targets`, `cargo test --locked --workspace` (125 unit test: app 15, core 58, win32 52; doc-tests lulus), dan `git diff --check` PASS. **Checkpoint:** `c77c6ea`.
+
+### 2026-12-14 — Fase E2 — QA software independen final (`bloom-qa`)
+- **File:** Audit read-only workspace, `src-tauri`, Settings Slint, Overlay sidecar dan caller shutdown.
+- **Hasil:** QA PASS; workspace check/Clippy/tests (125), Tauri check/Clippy/tests (37 lulus, 1 ignored), audit CodeGraph dan `git diff --check` lulus. Tujuh warning Tauri Clippy sudah ada sebelumnya. Tidak menjalankan `bun run build` karena tidak ada perubahan TypeScript.
+- **Batas:** Smoke Settings/Overlay, tray, taskbar/AppBar dan domain Win32 belum diverifikasi visual/fisik; #003/#005 tetap `PENDING_MANUAL`.
+
+### 2026-12-14 — Fase F1/F2 — Sinkronisasi dokumen dan module context (`bloom-docs`)
+- **File:** Tracker #003, `docs/code-inventory.md`, `docs/slint-migration-plan.md`, work log, dan module Settings/Overlay/Slint Migration.
+- **Implementasi:** Status software, checkpoint C7/D4, kontrak Settings, feature Overlay dan daftar manual yang masih pending disamakan. #003 dan #005 tidak ditandai selesai; #002 tetap tertahan.
+- **Verifikasi:** Review konsistensi dokumen dan `git diff --check` PASS. Checkpoint F1 `17e62ff`; F2 `7d1f8f8`.
+
+### 2026-12-14 — Fase F3 — Finalisasi hasil dan langkah berikut (`Orchestrator`)
+- **File:** Work doc #005, plan #005, `docs/work-log.md`.
+- **Implementasi:** Fase A–D ditandai selesai, E sebagai QA software PASS, F sebagai docs selesai; status akhir tetap `PENDING_MANUAL` dan checklist smoke menjadi aksi berikut.
+- **Verifikasi:** Daftar file direkonsiliasi dengan `git diff --name-only 2783393..HEAD` serta `git status --short`; `git diff --check` PASS. Checkpoint F3 dicatat oleh Orchestrator.
 
 ## 4. Ringkasan File Final
 
-- Belum difinalisasi.
+- **Tracked diff `2783393..HEAD`:** `Cargo.lock`, `Cargo.toml`, `crates/ethra-app/Cargo.toml`, `crates/ethra-app/build.rs`, `crates/ethra-app/src/main.rs`, `crates/ethra-app/src/settings.rs`, `crates/ethra-win32/src/autostart.rs`, `crates/ethra-win32/src/lib.rs`, `docs/2026-12-12-003-slint-prerequisites.md`, `docs/2026-12-14-005-slint-prerequisites-close.md`, `docs/code-inventory.md`, `docs/modules/overlay/MODULE.md`, `docs/modules/settings/MODULE.md`, `docs/modules/slint-migration/MODULE.md`, `docs/slint-migration-plan.md`, `docs/work-log.md`, `implementation_plan-005-close-slint-prerequisites.md`, `src-tauri/src/commands.rs`, `src-tauri/src/main.rs`, `ui/components/settings_controls.slint`, `ui/theme/tokens.slint`, `ui/windows/app.slint`, `ui/windows/poc.slint`, `ui/windows/settings.slint`.
+- **Working tree pada checkpoint F3:** `docs/2026-12-14-005-slint-prerequisites-close.md`, `docs/work-log.md`, dan `implementation_plan-005-close-slint-prerequisites.md` berubah sebagai finalisasi dokumen F3; dua file untracked di luar #005 dan dibiarkan apa adanya: `docs/2026-12-12-002-slint-notch.md`, `implementation_plan.md`.
+- **Status hasil:** software/settings/overlay dan dokumentasi #003 selesai; manual Windows belum. #003 dan #005 `PENDING_MANUAL`, sehingga Notch #002 belum runnable.
