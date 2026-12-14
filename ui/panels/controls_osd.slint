@@ -1,3 +1,4 @@
+import { EdgeSurface } from "edge_surface.slint";
 import { EthraTheme } from "../theme/tokens.slint";
 
 export struct MixerTileRow {
@@ -43,12 +44,14 @@ export component ControlsOsdPanel inherits Rectangle {
     animate width { duration: 220ms; easing: cubic-bezier(0.32, 0.72, 0, 1); }
     animate opacity { duration: 180ms; easing: ease-out; }
 
-    border-top-left-radius: 20px;
-    border-bottom-left-radius: 20px;
-    background: EthraTheme.surface-bg;
-    border-width: 1px;
-    border-color: EthraTheme.surface-border;
-    clip: true;
+    background: transparent;
+    EdgeSurface { width: parent.width; height: parent.height; position: "right"; radius: 20px; }
+    Rectangle {
+        width: parent.width;
+        height: parent.height;
+        border-top-left-radius: 20px;
+        border-bottom-left-radius: 20px;
+        clip: true;
 
     HorizontalLayout {
         padding: 8px;
@@ -267,5 +270,6 @@ export component ControlsOsdPanel inherits Rectangle {
                 }
             }
         }
+    }
     }
 }

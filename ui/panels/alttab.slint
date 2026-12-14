@@ -1,3 +1,4 @@
+import { EdgeSurface } from "edge_surface.slint";
 import { ListView } from "std-widgets.slint";
 import { EthraTheme } from "../theme/tokens.slint";
 
@@ -73,14 +74,16 @@ export component AltTabPanel inherits Rectangle {
     animate x { duration: 220ms; easing: cubic-bezier(0.32, 0.72, 0, 1); }
     animate opacity { duration: 180ms; easing: ease-out; }
 
-    border-top-left-radius: position == "left" ? 0px : 22px;
-    border-bottom-left-radius: position == "left" ? 0px : 22px;
-    border-top-right-radius: position == "left" ? 22px : 0px;
-    border-bottom-right-radius: position == "left" ? 22px : 0px;
-    background: EthraTheme.surface-bg;
-    border-width: 1px;
-    border-color: EthraTheme.surface-border;
-    clip: true;
+    background: transparent;
+    EdgeSurface { width: parent.width; height: parent.height; position: root.position; radius: 22px; }
+    Rectangle {
+        width: parent.width;
+        height: parent.height;
+        border-top-left-radius: position == "left" ? 0px : 22px;
+        border-bottom-left-radius: position == "left" ? 0px : 22px;
+        border-top-right-radius: position == "left" ? 22px : 0px;
+        border-bottom-right-radius: position == "left" ? 22px : 0px;
+        clip: true;
 
     key-scope := FocusScope {
         width: parent.width;
@@ -359,5 +362,6 @@ export component AltTabPanel inherits Rectangle {
                 }
             }
         }
+    }
     }
 }
