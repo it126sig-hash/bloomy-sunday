@@ -51,7 +51,12 @@
 ### 2026-12-14 — Fase C1 — Renderer data-driven enam tab (`bloom-frontend`)
 - **File:** `ui/windows/settings.slint`.
 - **Implementasi:** Menambah `SettingsEntry` dan renderer toggle/angka/pilihan/teks; callbacks memisahkan edit string, angka, action, dan close.
-- **Verifikasi:** `cargo check --locked --workspace` dan `git diff --check` PASS. Rust entrypoint belum mengekspor komponen; ditangani pada C2. **Checkpoint:** menunggu commit Orchestrator.
+- **Verifikasi:** `cargo check --locked --workspace` dan `git diff --check` PASS. Rust entrypoint belum mengekspor komponen; ditangani pada C2. **Checkpoint:** `a76b7c7`.
+
+### 2026-12-14 — Fase C2 — Entry point gabungan Slint (`bloom-rust`)
+- **File:** `ui/windows/app.slint`, `crates/ethra-app/build.rs`, `ui/windows/poc.slint`.
+- **Implementasi:** Menggabungkan export PoC dan Settings dalam satu modul Rust hasil build; `SettingsWindow`/`SettingsEntry` kini terlihat di Rust tanpa mengubah runtime PoC.
+- **Verifikasi:** `cargo check --locked --workspace`, API generated module, dan `git diff --check` PASS. **Checkpoint:** menunggu commit Orchestrator.
 
 ## 4. Ringkasan File Final
 
