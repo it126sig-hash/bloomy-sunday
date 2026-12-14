@@ -31,7 +31,7 @@
 ### 2026-12-14 — Fase A — Pemeriksaan awal (`Orchestrator`)
 - **File:** `docs/code-inventory.md`, `docs/work-log.md`, plan/work doc #003, roadmap migrasi, host dan bridge Slint.
 - **Temuan/Debug:** Work log terbaru mencatat D17 software gate PASS; work doc #003 masih menyatakan D12–D17 pending. E/F/G/H masih TODO. Inventory menyebut Settings Slint belum ada dan Overlay masih punya gap paritas/integrasi.
-- **Verifikasi:** CodeGraph mengekspos jalur Settings React dan bridge Alt+Tab; eksplorasi gap aktual berlanjut. Belum ada perubahan kode produksi.
+- **Verifikasi:** CodeGraph mengekspos jalur Settings React dan bridge Alt+Tab; eksplorasi gap aktual berlanjut. `git diff --check` PASS; belum ada perubahan kode produksi. **Checkpoint:** `4dd5707`.
 
 ## 4. Ringkasan File Final
 
