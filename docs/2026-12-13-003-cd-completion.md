@@ -35,7 +35,7 @@ Melanjutkan penyelesaian backend migrasi Slint secara modular sambil menjaga kon
 | D14c2 | Context-menu placement/wait/focus fallback | `DONE` | `3c6f4e1` | Native context-menu interaction pindah ke Win32; implementasi duplikat Tauri dihapus, wrapper command dan host adapter dipertahankan. QA PASS; workspace/Tauri check, Clippy, tests dan diff-check lulus; Win32 50 tes. |
 | D14 | Gate software tray + smoke Windows | `DONE (software; smoke pending)` | `3c6f4e1` | D14a–D14c2 software gates lulus. Smoke medium-integrity masih wajib: Explorer tray, grouping/order, promoted/overflow, activation/menu dan cleanup. |
 | D15a | Per-app audio session service dan adapter command | `DONE` | `c78d2cd` | Shared Win32 service mengenumerasi semua active render endpoints dan menangani volume/mute; Slint memakai API legacy yang sama dan wrapper Tauri tetap kompatibel. QA PASS; workspace/Tauri check, Clippy dan tests lulus. Assertion diagnostics lama gagal sekali secara transient, lalu test terarah dan full rerun lulus. Smoke audio multi-device masih pending. |
-| D15b | Audit worker audio/brightness dan kontrak event | `TODO` | `-` | Pindahkan hanya worker yang dapat memakai kontrak host-neutral; pertahankan lifecycle stop dan payload event. Pecah lagi menjadi 1–4 file per tahap sesudah audit callers. |
+| D15b | Brightness writer Win32 service dan adapter channel Tauri | `TODO` | `-` | Pindahkan worker WMI internal + DXVA2 monitor eksternal dari `services.rs` ke `ethra-win32::brightness`; pertahankan sender, latest-value coalescing, clamp 0–100, event/command contract dan pembersihan handle fisik monitor. |
 | D16 | Capture thumbnail WIC ke Win32 | `TODO` | `-` | Port `capture_hwnd_to_base64` dari adapter Tauri dengan format data URI dan tiga caller tetap kompatibel; validasi HWND, ukuran, alpha dan encoding. |
 | D17 | Gate software backend Fase D | `TODO` | `-` | Audit sisa command/services terhadap inventory, kontrak IPC/event, dan cleanup AppBar/taskbar; jalankan workspace/Tauri gates. Runtime smoke tetap dicatat sebagai gate manual terpisah. |
 
@@ -45,6 +45,11 @@ Melanjutkan penyelesaian backend migrasi Slint secara modular sambil menjaga kon
 - **Tanggal / urutan plan:** `2026-12-14`, `#003`.
 - **Langkah berurutan:** 1) D15a samakan layanan per-app audio di Win32 dengan Tauri (semua active render endpoint), lalu delegasikan tiga command tanpa mengubah signature/payload; 2) D15b audit worker audio/brightness dan pindahkan hanya jalur yang punya lifecycle serta EventSink host-neutral; 3) D16 port capture WIC ke Win32 dan pertahankan kontrak tiga caller; 4) D17 audit/gate seluruh backend software, sementara smoke Windows D13/D14 dan domain hardware tetap pending sampai diverifikasi manual.
 - **Batas:** setiap subfase tetap 1–4 file, QA independen PASS sebelum docs/checkpoint. Perbedaan cakupan endpoint audio adalah parity requirement eksplisit.
+
+### 2026-12-14 — Rincian D15b — Brightness writer
+- **Tanggal / urutan plan:** `2026-12-14`, `#003`.
+- **Langkah berurutan:** 1) pertahankan `set_brightness` command sebagai pemilik state/event dan `BRIGHTNESS_SENDER`; 2) pindahkan receiver worker, WMI internal-panel write, physical-monitor DXVA2 enumeration/set/destroy ke `ethra-win32::brightness`; 3) jaga coalescing nilai terbaru dan batas 0–100; 4) verifikasi workspace/Tauri check, Clippy, tests, QA callers, serta catat smoke panel internal dan monitor eksternal sebagai manual.
+- **Batas file:** `crates/ethra-win32/src/brightness.rs`, `src-tauri/src/services.rs`; jangan mengubah kontrak IPC atau command pada `commands.rs`.
 
 ### 2026-12-13 — D12a — DTO ShelfPreview (`bloom-rust` + `bloom-qa`)
 - **File:** `crates/ethra-core/src/shelf.rs`, `crates/ethra-core/src/lib.rs`, `src-tauri/src/shelf_preview.rs`.
