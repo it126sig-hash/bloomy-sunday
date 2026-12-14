@@ -20,8 +20,8 @@
 | Fase | Lingkup | Agen | Status | Checkpoint Commit | Catatan |
 |---|---|---|---|---|---|
 | **A** | Rebaseline status #003 dan audit gap Settings/Overlay/host | Orchestrator + `bloom-explorer` | `IN_PROGRESS` | `-` | D12–D17 tercatat lulus di work log terbaru, tetapi tracker #003 tertinggal. |
-| **B** | Theme dan komponen Settings Slint | `bloom-frontend` | `IN_PROGRESS` | `-` | B1–B3 menambah token, kontrol dasar, dan shell enam tab; komponen interaktif tambahan masih diperlukan. |
-| **C** | Enam tab Settings dan bridge host | `bloom-frontend` + `bloom-rust` | `TODO` | `-` | Jaga parity 87 key dan side-by-side Tauri. |
+| **B** | Theme dan komponen Settings Slint | `bloom-frontend` | `DONE` | `bdf4ac3` | B1–B3 menambah token, kontrol dasar reusable, dan shell enam tab; lanjut ke model dinamis. |
+| **C** | Enam tab Settings dan bridge host | `bloom-frontend` + `bloom-rust` | `IN_PROGRESS` | `-` | C1 membuat model/renderer data-driven; C2–seterusnya menghubungkan store dan operasi host untuk 87 key. |
 | **D** | Overlay Slint, bridge, hooks dan native lifecycle | `bloom-frontend` + `bloom-rust` | `TODO` | `-` | Pecah OSD, mixer, Alt+Tab, lifecycle. |
 | **E** | QA independen software dan audit kontrak/callers | `bloom-qa` | `TODO` | `-` | PASS wajib sebelum docs final. |
 | **F** | Docs, tracker #003, inventory dan work log final | `bloom-docs` | `TODO` | `-` | Jangan tutup bila exit criteria atau manual gate belum lulus. |
@@ -47,6 +47,11 @@
 - **File:** `ui/windows/settings.slint`, `ui/windows/poc.slint`.
 - **Implementasi:** Menambahkan shell Settings Slint enam tab dan close callback; diimpor agar ikut dikompilasi tanpa mengubah perilaku PoC.
 - **Verifikasi:** `cargo check --locked --workspace` dan `git diff --check` PASS. **Checkpoint:** menunggu commit Orchestrator.
+
+### 2026-12-14 — Fase C1 — Renderer data-driven enam tab (`bloom-frontend`)
+- **File:** `ui/windows/settings.slint`.
+- **Implementasi:** Menambah `SettingsEntry` dan renderer toggle/angka/pilihan/teks; callbacks memisahkan edit string, angka, action, dan close.
+- **Verifikasi:** `cargo check --locked --workspace` dan `git diff --check` PASS. Rust entrypoint belum mengekspor komponen; ditangani pada C2. **Checkpoint:** menunggu commit Orchestrator.
 
 ## 4. Ringkasan File Final
 

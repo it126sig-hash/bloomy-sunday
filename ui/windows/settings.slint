@@ -1,5 +1,75 @@
-import { SettingsSectionTitle } from "../components/settings_controls.slint";
+import { SettingsSectionTitle, SettingsSelectRow, SettingsSliderRow, SettingsTextRow, SettingsToggleRow } from "../components/settings_controls.slint";
 import { EthraTheme } from "../theme/tokens.slint";
+import { ScrollView } from "std-widgets.slint";
+
+export struct SettingsEntry {
+    category: string,
+    key: string,
+    label: string,
+    description: string,
+    kind: string,
+    value: string,
+    options: [string],
+    number-value: float,
+    minimum: float,
+    maximum: float,
+    step: float,
+    decimals: int,
+    selected-index: int,
+}
+
+component SettingsEntryRow inherits Rectangle {
+    in property <SettingsEntry> entry;
+    callback setting-changed(string, string);
+    callback setting-number-changed(string, float);
+
+    height: entry.kind == "toggle" ? 64px : entry.kind == "number" ? 92px : 82px;
+    background: transparent;
+
+    if entry.kind == "toggle": SettingsToggleRow {
+        label: entry.label;
+        description: entry.description;
+        checked: entry.value == "true";
+        toggled => {
+            root.setting-changed(entry.key, self.checked ? "true" : "false");
+        }
+    }
+
+    if entry.kind == "number": SettingsSliderRow {
+        label: entry.label;
+        description: entry.description;
+        value: entry.number-value;
+        minimum: entry.minimum;
+        maximum: entry.maximum;
+        step: entry.step;
+        decimals: entry.decimals;
+        value-changed(value) => {
+            root.setting-number-changed(entry.key, value);
+        }
+    }
+
+    if entry.kind == "select": SettingsSelectRow {
+        label: entry.label;
+        description: entry.description;
+        options: entry.options;
+        selected-index: entry.selected-index;
+        selection-changed(index) => {
+            if index >= 0 && index < entry.options.length {
+                root.setting-changed(entry.key, entry.options[index]);
+            }
+        }
+    }
+
+    if entry.kind == "text": SettingsTextRow {
+        label: entry.label;
+        description: entry.description;
+        placeholder: "Enter a value";
+        value: entry.value;
+        value-accepted(value) => {
+            root.setting-changed(entry.key, value);
+        }
+    }
+}
 
 export component SettingsWindow inherits Window {
     title: "Bloom Settings";
@@ -9,7 +79,12 @@ export component SettingsWindow inherits Window {
     preferred-height: 520px;
 
     in-out property <int> active-tab: 0;
+    in property <[SettingsEntry]> entries: [];
     private property <[string]> tab-names: ["General", "Appearance", "Notch", "Dock", "Overlays", "About"];
+    private property <[string]> tab-keys: ["general", "appearance", "notch", "dock", "overlays", "about"];
+    callback setting-changed(string, string);
+    callback setting-number-changed(string, float);
+    callback action-requested(string);
     callback close-requested();
 
     Rectangle {
@@ -41,7 +116,6 @@ export component SettingsWindow inherits Window {
                         color: EthraTheme.text-muted;
                         font-size: 11px * EthraTheme.scale;
                         font-weight: 700;
-                        x: 12px;
                         height: 28px;
                         vertical-alignment: center;
                     }
@@ -78,14 +152,14 @@ export component SettingsWindow inherits Window {
                     padding-right: 20px;
                     padding-top: 14px;
                     padding-bottom: 16px;
-                    spacing: 14px;
+                    spacing: 10px;
 
                     HorizontalLayout {
                         height: 34px;
                         spacing: 12px;
 
                         Text {
-                            text: "Settings";
+                            text: root.active-tab >= 0 && root.active-tab < root.tab-names.length ? root.tab-names[root.active-tab] : "Settings";
                             color: EthraTheme.text-primary;
                             font-size: 18px * EthraTheme.scale;
                             font-weight: 700;
@@ -115,26 +189,91 @@ export component SettingsWindow inherits Window {
                         background: EthraTheme.settings-card-border;
                     }
 
-                    SettingsSectionTitle { title: root.tab-names[root.active-tab]; }
+                    SettingsSectionTitle {
+                        title: root.active-tab >= 0 && root.active-tab < root.tab-names.length ? root.tab-names[root.active-tab] : "Settings";
+                    }
 
-                    Rectangle {
+                    if root.active-tab == 5: Rectangle {
                         background: transparent;
                         VerticalLayout {
                             alignment: center;
                             spacing: 8px;
                             Text {
-                                text: root.tab-names[root.active-tab];
+                                text: "Bloom";
                                 color: EthraTheme.text-primary;
                                 font-size: 20px * EthraTheme.scale;
                                 font-weight: 600;
                                 horizontal-alignment: center;
                             }
                             Text {
-                                text: "Settings controls will be connected to the shared Bloom settings store.";
+                                text: "A lightweight desktop shell for Windows.";
                                 color: EthraTheme.text-muted;
                                 font-size: 12px * EthraTheme.scale;
                                 horizontal-alignment: center;
                                 wrap: word-wrap;
+                            }
+                        }
+                    }
+
+                    if root.active-tab != 5: ScrollView {
+                        content-width: parent.width;
+                        content-height: parent.height;
+
+                        VerticalLayout {
+                            width: parent.width;
+                            spacing: 4px;
+
+                            for entry[i] in root.entries: SettingsEntryRow {
+                                visible: entry.category == root.tab-keys[root.active-tab];
+                                entry: entry;
+                                setting-changed(key, value) => {
+                                    root.setting-changed(key, value);
+                                }
+                                setting-number-changed(key, value) => {
+                                    root.setting-number-changed(key, value);
+                                }
+                            }
+
+                            if root.active-tab == 0: VerticalLayout {
+                                spacing: 8px;
+                                Rectangle {
+                                    height: 34px;
+                                    border-radius: 8px;
+                                    background: EthraTheme.settings-control-bg;
+                                    Text {
+                                        x: 12px;
+                                        width: parent.width - 24px;
+                                        height: parent.height;
+                                        text: "Reset to Defaults";
+                                        color: EthraTheme.text-primary;
+                                        vertical-alignment: center;
+                                    }
+                                    TouchArea { clicked => { root.action-requested("reset"); } }
+                                }
+                                HorizontalLayout {
+                                    spacing: 8px;
+                                    Rectangle {
+                                        height: 34px;
+                                        border-radius: 8px;
+                                        background: EthraTheme.settings-control-bg;
+                                        Text { x: 12px; text: "Import"; color: EthraTheme.text-primary; vertical-alignment: center; }
+                                        TouchArea { clicked => { root.action-requested("import"); } }
+                                    }
+                                    Rectangle {
+                                        height: 34px;
+                                        border-radius: 8px;
+                                        background: EthraTheme.settings-control-bg;
+                                        Text { x: 12px; text: "Export"; color: EthraTheme.text-primary; vertical-alignment: center; }
+                                        TouchArea { clicked => { root.action-requested("export"); } }
+                                    }
+                                }
+                                Rectangle {
+                                    height: 34px;
+                                    border-radius: 8px;
+                                    background: EthraTheme.danger;
+                                    Text { x: 12px; text: "Quit Bloom"; color: #ffffffff; vertical-alignment: center; }
+                                    TouchArea { clicked => { root.action-requested("quit"); } }
+                                }
                             }
                         }
                     }
