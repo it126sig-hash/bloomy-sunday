@@ -1,16 +1,21 @@
-use crate::{SettingsEntry, SettingsWindow};
+use crate::{EthraTheme, SettingsEntry, SettingsWindow};
 use ethra_core::settings::{
     RawSettings, SettingsDocument, default_settings_path, lock_settings_file,
     read_settings_document, write_settings_document,
 };
 use serde_json::Value;
-use slint::{ComponentHandle, ModelRc, SharedString, Timer, TimerMode, VecModel};
+use slint::winit_030::WinitWindowAccessor;
+use slint::{
+    CloseRequestResponse, Color, ComponentHandle, ModelRc, SharedString, Timer, TimerMode,
+    VecModel, Weak,
+};
 use std::collections::HashSet;
 use std::error::Error;
 use std::io::{self, Read};
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::time::Duration;
+use tray_icon::menu::MenuEvent;
 
 const SETTINGS_REFERENCE: &str = include_str!("../../../SETTINGS.md");
 const LIFECYCLE_KEYS: [&str; 2] = ["bloom-first-run", "bloom-app-version"];
@@ -443,7 +448,9 @@ fn refresh_entries(
     path: &Path,
     descriptors: &[SettingDescriptor],
 ) -> io::Result<()> {
-    let raw_settings = display_settings(&read_document(path)?);
+    let document = read_document(path)?;
+    apply_theme(ui, &document);
+    let raw_settings = display_settings(&document);
     let entries = settings_entries(descriptors, &raw_settings);
     ui.set_entries(ModelRc::from(Rc::new(VecModel::from(entries))));
     Ok(())
@@ -460,6 +467,7 @@ fn save_setting(
         set_document_string(document, key, value);
     }) {
         Ok(document) => {
+            apply_theme(ui, &document);
             let entries = settings_entries(descriptors, &display_settings(&document));
             ui.set_entries(ModelRc::from(Rc::new(VecModel::from(entries))));
             set_status(ui, "Setting saved.");
@@ -494,6 +502,7 @@ fn save_number(
 fn reset_settings(ui: &SettingsWindow, path: &Path, descriptors: &[SettingDescriptor]) {
     match update_document(path, reset_document) {
         Ok(document) => {
+            apply_theme(ui, &document);
             let entries = settings_entries(descriptors, &display_settings(&document));
             ui.set_entries(ModelRc::from(Rc::new(VecModel::from(entries))));
             set_status(ui, "Settings reset to defaults.");
@@ -510,7 +519,47 @@ fn settings_path() -> io::Result<PathBuf> {
         .ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, "APPDATA is not set"))
 }
 
+fn document_setting(document: &SettingsDocument, key: &str) -> Option<String> {
+    document.get(key).and_then(|value| match value {
+        Value::String(value) => Some(value.clone()),
+        Value::Bool(value) => Some(value.to_string()),
+        Value::Number(value) => Some(value.to_string()),
+        Value::Null | Value::Array(_) | Value::Object(_) => None,
+    })
+}
+
+fn parse_hex_color(value: &str) -> Option<Color> {
+    let hex = value.trim().strip_prefix('#')?;
+    let bytes = hex.as_bytes();
+    if bytes.len() != 6 {
+        return None;
+    }
+    let red = u8::from_str_radix(std::str::from_utf8(&bytes[0..2]).ok()?, 16).ok()?;
+    let green = u8::from_str_radix(std::str::from_utf8(&bytes[2..4]).ok()?, 16).ok()?;
+    let blue = u8::from_str_radix(std::str::from_utf8(&bytes[4..6]).ok()?, 16).ok()?;
+    Some(Color::from_rgb_u8(red, green, blue))
+}
+
+fn apply_theme(window: &SettingsWindow, document: &SettingsDocument) {
+    let mode = document_setting(document, "bloom-theme-mode").unwrap_or_else(|| "dark".into());
+    let accent = document_setting(document, "bloom-theme-accent-color")
+        .as_deref()
+        .and_then(parse_hex_color)
+        .unwrap_or_else(|| Color::from_rgb_u8(0, 122, 255));
+    let scale = document_setting(document, "bloom-scale")
+        .and_then(|value| value.parse::<f32>().ok())
+        .filter(|value| value.is_finite())
+        .unwrap_or(1.0)
+        .clamp(0.8, 1.3);
+
+    let theme = window.global::<EthraTheme>();
+    theme.set_dark_mode(!mode.eq_ignore_ascii_case("light"));
+    theme.set_accent(accent);
+    theme.set_scale(scale);
+}
+
 pub fn run() -> Result<(), Box<dyn Error>> {
+    let _ole_apartment = OleApartmentGuard::initialize()?;
     let path = settings_path()?;
     let descriptors = parse_setting_catalog(SETTINGS_REFERENCE);
     if descriptors.is_empty() {
@@ -622,9 +671,38 @@ pub fn run() -> Result<(), Box<dyn Error>> {
         _ => eprintln!("Unknown Settings action: {action}"),
     });
 
-    window.on_close_requested(|| {
-        let _ = slint::quit_event_loop();
+    let close_button_window = window.as_weak();
+    window.on_close_requested(move || {
+        if let Some(window) = close_button_window.upgrade() {
+            let _ = window.window().hide();
+        }
     });
+    window
+        .window()
+        .on_close_requested(|| CloseRequestResponse::HideWindow);
+
+    let tray_window = window.as_weak();
+    MenuEvent::set_event_handler(Some(move |event: MenuEvent| {
+        let menu_id = event.id().as_ref().to_owned();
+        let weak_window = tray_window.clone();
+        let _ = slint::invoke_from_event_loop(move || match menu_id.as_str() {
+            "show-settings" => {
+                if let Some(window) = weak_window.upgrade() {
+                    let _ = window.window().show();
+                    window.window().with_winit_window(|native_window| {
+                        native_window.set_visible(true);
+                        native_window.focus_window();
+                    });
+                    schedule_settings_mica(weak_window);
+                }
+            }
+            "quit" => {
+                let _ = slint::quit_event_loop();
+            }
+            _ => {}
+        });
+    }));
+    let tray_icon = crate::create_tray_icon(crate::TrayMenuMode::Settings)?;
 
     let mut previous_modified = std::fs::metadata(&path)
         .and_then(|metadata| metadata.modified())
@@ -648,10 +726,45 @@ pub fn run() -> Result<(), Box<dyn Error>> {
     });
 
     window.show()?;
+    schedule_settings_mica(window.as_weak());
     let result = window.run();
     drop(timer);
+    MenuEvent::set_event_handler::<fn(MenuEvent)>(None);
+    drop(tray_icon);
     result?;
     Ok(())
+}
+
+struct OleApartmentGuard;
+
+impl OleApartmentGuard {
+    fn initialize() -> io::Result<Self> {
+        unsafe {
+            windows::Win32::System::Ole::OleInitialize(None)
+                .map_err(|error| io::Error::other(error.to_string()))?;
+        }
+        Ok(Self)
+    }
+}
+
+impl Drop for OleApartmentGuard {
+    fn drop(&mut self) {
+        unsafe { windows::Win32::System::Ole::OleUninitialize() };
+    }
+}
+
+fn schedule_settings_mica(window: Weak<SettingsWindow>) {
+    for delay_ms in [50_u64, 300, 1000] {
+        let weak_window = window.clone();
+        std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_millis(delay_ms));
+            let _ = slint::invoke_from_event_loop(move || {
+                if let Some(window) = weak_window.upgrade() {
+                    crate::apply_mica(window.window());
+                }
+            });
+        });
+    }
 }
 
 #[cfg(test)]
@@ -690,6 +803,16 @@ mod tests {
     #[test]
     fn auto_update_setting_is_categorized_under_about() {
         assert_eq!(super::category_for("System", "bloom-auto-update"), "about");
+    }
+
+    #[test]
+    fn theme_settings_accept_hex_accent_and_clamp_scale_inputs() {
+        let accent = super::parse_hex_color("#e2869b").unwrap();
+        assert_eq!(accent.red(), 226);
+        assert_eq!(accent.green(), 134);
+        assert_eq!(accent.blue(), 155);
+        assert!(super::parse_hex_color("#xyzxyz").is_none());
+        assert!(super::parse_hex_color("#éééééé").is_none());
     }
 
     #[test]

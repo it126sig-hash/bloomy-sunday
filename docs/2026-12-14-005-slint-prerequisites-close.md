@@ -86,7 +86,12 @@
 ### 2026-12-14 — Fase C5c — Autostart/About host (`bloom-rust`)
 - **File:** `crates/ethra-app/src/settings.rs`.
 - **Implementasi:** Inisialisasi dan callback toggle autostart menampilkan status serta mengembalikan kontrol saat gagal; `bloom-auto-update` muncul di About; tombol membuka halaman Releases tanpa mengklaim melakukan update check.
-- **Verifikasi:** workspace check, `cargo test --locked -p ethra-app` (11 lulus), dan diff-check PASS. **Checkpoint:** menunggu commit Orchestrator.
+- **Verifikasi:** workspace check, `cargo test --locked -p ethra-app` (11 lulus), dan diff-check PASS. **Checkpoint:** `f7e93d8`.
+
+### 2026-12-14 — Fase C6 — Lifecycle tray, Mica, OLE dan theme Settings (`bloom-rust`)
+- **File:** `crates/ethra-app/src/main.rs`, `crates/ethra-app/src/settings.rs`, `ui/windows/app.slint`.
+- **Implementasi:** Settings ditutup ke tray dan bisa dibuka lagi lewat menu; Quit keluar dari host. Mica dipasang pada HWND Settings setelah show; native dialog memakai guard STA/OLE. Theme Slint membaca mode gelap/terang, accent hex, dan scale 0.8–1.3 saat load, save, reset, import, serta reload eksternal.
+- **Verifikasi:** `cargo check --locked --workspace`, `cargo clippy --locked --workspace --all-targets`, workspace tests (122 lulus), dan diff-check PASS. **Checkpoint:** menunggu commit Orchestrator.
 
 ## 4. Ringkasan File Final
 

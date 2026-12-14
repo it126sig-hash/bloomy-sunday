@@ -3,12 +3,12 @@ slint::include_modules!();
 pub mod event_sink;
 mod settings;
 
+use ethra_core::types::RgbaImageData;
+use ethra_core::window::{WindowControlError, WindowId};
 use ethra_win32::window::{
     apply_overlay_styles, begin_window_drag, hwnd_from_handle, set_click_through,
 };
-use ethra_core::window::{WindowControlError, WindowId};
 use ethra_win32::window_controller::Win32WindowController;
-use ethra_core::types::RgbaImageData;
 use event_sink::{SlintEventRouter, SlintEventSink, UnregisteredEventBehavior};
 use slint::winit_030::WinitWindowAccessor;
 use slint::{ComponentHandle, Image, PhysicalPosition, Rgba8Pixel, SharedPixelBuffer};
@@ -18,11 +18,11 @@ use std::time::Duration;
 use tray_icon::menu::{Menu, MenuEvent, MenuItem, PredefinedMenuItem};
 use tray_icon::{Icon, TrayIcon, TrayIconBuilder};
 use windows::Win32::Graphics::Dwm::{
-    DwmSetWindowAttribute, DWMSBT_MAINWINDOW, DWMWA_SYSTEMBACKDROP_TYPE,
+    DWMSBT_MAINWINDOW, DWMWA_SYSTEMBACKDROP_TYPE, DwmSetWindowAttribute,
 };
 
-fn apply_mica(window: &EthraPocControlWindow) {
-    if let Some(hwnd) = hwnd_from_handle(&window.window().window_handle()) {
+pub(crate) fn apply_mica(window: &slint::Window) {
+    if let Some(hwnd) = hwnd_from_handle(&window.window_handle()) {
         unsafe {
             let backdrop_type = DWMSBT_MAINWINDOW.0;
             let _ = DwmSetWindowAttribute(
@@ -60,11 +60,8 @@ fn rgba_preview_sample() -> RgbaImageData {
 }
 
 fn rgba_to_slint_image(data: &RgbaImageData) -> Image {
-    let buffer = SharedPixelBuffer::<Rgba8Pixel>::clone_from_slice(
-        &data.rgba,
-        data.width,
-        data.height,
-    );
+    let buffer =
+        SharedPixelBuffer::<Rgba8Pixel>::clone_from_slice(&data.rgba, data.width, data.height);
     Image::from_rgba8(buffer)
 }
 
@@ -107,14 +104,20 @@ fn schedule_mica_setup(window: slint::Weak<EthraPocControlWindow>) {
             std::thread::sleep(Duration::from_millis(delay_ms));
             let _ = slint::invoke_from_event_loop(move || {
                 if let Some(window) = weak_window.upgrade() {
-                    apply_mica(&window);
+                    apply_mica(window.window());
                 }
             });
         });
     }
 }
 
-fn create_tray_icon() -> Result<TrayIcon, Box<dyn Error>> {
+#[derive(Clone, Copy)]
+pub(crate) enum TrayMenuMode {
+    Poc,
+    Settings,
+}
+
+pub(crate) fn create_tray_icon(mode: TrayMenuMode) -> Result<TrayIcon, Box<dyn Error>> {
     let mut rgba = vec![0_u8; 32 * 32 * 4];
     for y in 0..32 {
         for x in 0..32 {
@@ -130,14 +133,28 @@ fn create_tray_icon() -> Result<TrayIcon, Box<dyn Error>> {
         }
     }
     let icon = Icon::from_rgba(rgba, 32, 32)?;
+    let (show_id, show_label, quit_label, tooltip) = match mode {
+        TrayMenuMode::Poc => (
+            "show-controls",
+            "Show Controls",
+            "Quit PoC",
+            "ETHRA Slint PoC",
+        ),
+        TrayMenuMode::Settings => (
+            "show-settings",
+            "Show Settings",
+            "Quit Bloom",
+            "Bloom Settings",
+        ),
+    };
     let build_tray_icon = || -> Result<TrayIcon, Box<dyn Error>> {
-        let show_controls = MenuItem::with_id("show-controls", "Show Controls", true, None);
+        let show_controls = MenuItem::with_id(show_id, show_label, true, None);
         let separator = PredefinedMenuItem::separator();
-        let quit = MenuItem::with_id("quit", "Quit PoC", true, None);
+        let quit = MenuItem::with_id("quit", quit_label, true, None);
         let menu = Menu::with_items(&[&show_controls, &separator, &quit])?;
 
         Ok(TrayIconBuilder::new()
-            .with_tooltip("ETHRA Slint PoC")
+            .with_tooltip(tooltip)
             .with_icon(icon.clone())
             .with_menu(Box::new(menu))
             .build()?)
@@ -374,7 +391,7 @@ fn main() -> Result<(), Box<dyn Error>> {
             _ => {}
         });
     }));
-    let _tray_icon = match create_tray_icon() {
+    let _tray_icon = match create_tray_icon(TrayMenuMode::Poc) {
         Ok(tray_icon) => Some(tray_icon),
         Err(error) => {
             eprintln!("Tray icon creation failed: {error}; keeping the PoC running");
@@ -405,9 +422,9 @@ fn main() -> Result<(), Box<dyn Error>> {
         .unwrap_or_else(std::sync::PoisonError::into_inner);
     let mut startup_error = match &startup.status {
         RegistrationStatus::Pending if startup.guard.registered.is_empty() => None,
-        RegistrationStatus::Pending => Some(
-            "event loop stopped before both window registrations completed".to_string(),
-        ),
+        RegistrationStatus::Pending => {
+            Some("event loop stopped before both window registrations completed".to_string())
+        }
         RegistrationStatus::Ready => None,
         RegistrationStatus::Failed(error) => Some(error.clone()),
     };
