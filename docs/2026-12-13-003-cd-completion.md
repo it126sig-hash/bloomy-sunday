@@ -37,7 +37,7 @@ Melanjutkan penyelesaian backend migrasi Slint secara modular sambil menjaga kon
 | D15a | Per-app audio session service dan adapter command | `DONE` | `c78d2cd` | Shared Win32 service mengenumerasi semua active render endpoints dan menangani volume/mute; Slint memakai API legacy yang sama dan wrapper Tauri tetap kompatibel. QA PASS; workspace/Tauri check, Clippy dan tests lulus. Assertion diagnostics lama gagal sekali secara transient, lalu test terarah dan full rerun lulus. Smoke audio multi-device masih pending. |
 | D15b | Brightness writer Win32 service dan adapter channel Tauri | `DONE` | `cf7f410` | WMI internal dan DXVA2/DDC/CI monitor eksternal dipindahkan ke `ethra-win32::brightness`; feature `Win32_System_Wmi` ditambahkan scoped. Sender, coalescing nilai terbaru, clamp 0–100, kontrak event/command dan pembersihan handle dipertahankan. QA PASS; workspace/Tauri check, Clippy, tests dan diff-check lulus; Tauri Clippy memiliki 8 warning lama. Smoke panel WMI internal dan brightness eksternal masih pending. |
 | D16 | Service capture thumbnail HWND ke Win32 | `DONE` | `9dacfb1` | PrintWindow/GDI capture dipindahkan ke `ethra-win32::thumbnail`; utility Tauri tipis, tiga caller/cache tetap sama, handle dikelola RAII. WIC HBITMAP icon helper tetap terpisah. QA final PASS; workspace 4/58/50 tests, Tauri 37 passed/1 ignored; 7 warning Clippy Tauri lama. Smoke thumbnail Windows manual masih pending. |
-| D17 | Gate software backend Fase D | `TODO` | `-` | Audit sisa command/services terhadap inventory, kontrak IPC/event, dan cleanup AppBar/taskbar; jalankan workspace/Tauri gates. Runtime smoke tetap dicatat sebagai gate manual terpisah. |
+| D17 | Gate software backend Fase D | `DONE (software; manual smoke pending)` | `37f6b87` | Independent Explorer dan QA PASS; audit command/shutdown selesai, console handler memakai AppHandle untuk release AppBars, Exit menandai shutdown sebelum cleanup. Workspace 4/58/50; Tauri 37 passed/1 ignored; check/Clippy/tests/diff-check lulus; 7 warning Tauri Clippy pre-existing. Semua Windows manual smokes tetap pending. |
 
 ## 3. Log Progres & Debugging
 
@@ -50,6 +50,11 @@ Melanjutkan penyelesaian backend migrasi Slint secara modular sambil menjaga kon
 - **Tanggal / urutan plan:** `2026-12-14`, `#003`.
 - **Langkah berurutan:** 1) pertahankan `set_brightness` command sebagai pemilik state/event dan `BRIGHTNESS_SENDER`; 2) pindahkan receiver worker, WMI internal-panel write, physical-monitor DXVA2 enumeration/set/destroy ke `ethra-win32::brightness`; 3) jaga coalescing nilai terbaru dan batas 0–100; 4) verifikasi workspace/Tauri check, Clippy, tests, QA callers, serta catat smoke panel internal dan monitor eksternal sebagai manual.
 - **Batas file:** `crates/ethra-win32/Cargo.toml` (fitur WMI scoped), `crates/ethra-win32/src/brightness.rs`, `src-tauri/src/services.rs`; jangan mengubah kontrak IPC atau command pada `commands.rs`.
+
+### 2026-12-14 — Rencana penutupan D17
+- **Tanggal / urutan plan:** `2026-12-14`, `#003` (lanjutan audit akhir).
+- **Langkah berurutan:** 1) hapus anotasi IPC dari helper `get_windows_accent_color` yang hanya dipakai Rust internal; 2) samakan urutan shutdown console dan `RunEvent::Exit` agar menandai `SHUTTING_DOWN` sebelum menghentikan worker, melepaskan AppBar, dan memulihkan taskbar; 3) jalankan ulang audit CodeGraph dan QA independen workspace/Tauri; 4) tandai gate software selesai dan pertahankan semua smoke Windows sebagai pekerjaan manual terpisah.
+- **Temuan awal:** seluruh check, Clippy, tes dan `git diff --check` lulus, tetapi audit menemukan helper beranotasi command tanpa kebutuhan IPC dan console-control belum melepas AppBar secara eksplisit. D17 tetap terbuka sampai temuan ditutup serta QA ulang PASS.
 
 ### 2026-12-14 — Rincian D16 — Capture thumbnail HWND
 - **Tanggal / urutan plan:** `2026-12-14`, `#003`.
@@ -165,6 +170,14 @@ Melanjutkan penyelesaian backend migrasi Slint secara modular sambil menjaga kon
 - **QA/debugging:** QA awal menemukan `GetDIBits` dipanggil saat bitmap masih selected ke DC. Perbaikan melepas bitmap sebelum `GetDIBits` dan menghancurkan DC sebelum bitmap; QA final PASS.
 - **Verifikasi:** Workspace 4/58/50 tests dan Tauri 37 passed/1 ignored; workspace/Tauri check, Clippy dan tests lulus. Tauri Clippy memiliki 7 warning lama; `git diff --check` lulus. Smoke thumbnail Windows manual masih pending. **Commit:** `9dacfb1`.
 
+### 2026-12-14 — D17 — Gate software backend Fase D (`bloom-explorer` + `bloom-qa`)
+- **Urutan kerja:** 1) audit command terdaftar/yatim dan lifecycle cleanup console/Exit; 2) pastikan Ctrl-C/Break/Close menandai shutdown, menghentikan watchers dan menggunakan AppHandle untuk melepas AppBar sebelum restore taskbar; 3) pastikan RunEvent Exit menandai shutdown sebelum jalur cleanup; 4) jalankan check, Clippy, tests serta diff-check dan lakukan QA independen.
+- **Implementasi:** `CONSOLE_APP_HANDLE` menyimpan AppHandle saat setup agar console-control handler dapat memanggil `release_appbars`; shutdown flag disetel pada console control dan RunEvent Exit. Annotation command yatim dihapus. Kontrak command terdaftar dan urutan cleanup yang ada tetap dipertahankan.
+- **Verifikasi:** Independent Explorer dan QA PASS. Workspace/Tauri check, Clippy, tests dan `git diff --check` lulus; workspace 4/58/50 tests dan Tauri 37 passed/1 ignored. Ada 7 warning Tauri Clippy pre-existing. **Checkpoint kode:** `37f6b87` (`fix(slint-migration): [D17] close shutdown and IPC audit gaps`).
+- **Manual smoke yang masih pending:** console Ctrl-C/Close, pemulihan taskbar/AppBar, tray medium-integrity, Dock Extras (drive/network/icons/recycle-bin/open/eject), audio multi-device, brightness WMI internal dan DXVA2/DDC/CI eksternal, thumbnail, Wi-Fi/Bluetooth fisik, serta Shelf/OLE/WebView2/live HWND.
+
 ## 4. File Final
 
-Diisi saat seluruh Fase C–D selesai.
+### 2026-12-14 — Penyelesaian gate software Fase D
+
+Semua software subfase C–D yang direncanakan di work doc ini telah melewati QA dan workspace/Tauri check, Clippy serta tests; D17 menutup audit software dengan checkpoint kode `37f6b87`. Ini belum menandakan penyelesaian validasi Windows end-to-end. Manual smoke console Ctrl-C/Close dan pemulihan taskbar/AppBar, tray medium-integrity, Dock Extras, audio multi-device, brightness internal/eksternal, thumbnail, Wi-Fi/Bluetooth, serta Shelf/OLE masih harus dilakukan sebelum semua gate Fase D ditutup.
