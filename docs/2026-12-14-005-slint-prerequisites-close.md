@@ -36,6 +36,11 @@
 ### 2026-12-14 — Fase B1 — Token dan kontrol dasar Settings (`bloom-frontend`)
 - **File:** `ui/theme/tokens.slint`, `ui/components/settings_controls.slint`, `ui/windows/poc.slint`.
 - **Implementasi:** Menambah token warna Settings serta komponen section title dan toggle row reusable; komponen diimpor agar ikut dikompilasi.
+- **Verifikasi:** `cargo check --locked --workspace` dan `git diff --check` PASS. **Checkpoint:** `e612b88`.
+
+### 2026-12-14 — Fase B2 — Kontrol nilai Settings (`bloom-frontend`)
+- **File:** `ui/components/settings_controls.slint`.
+- **Implementasi:** Menambah slider angka, combo pilihan, dan input teks dengan properties serta callback untuk binding ke model host.
 - **Verifikasi:** `cargo check --locked --workspace` dan `git diff --check` PASS. **Checkpoint:** menunggu commit Orchestrator.
 
 ## 4. Ringkasan File Final
