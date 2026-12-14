@@ -26,8 +26,11 @@ use crate::services::*;
 use crate::state::*;
 use crate::utils::*;
 
+static CONSOLE_APP_HANDLE: std::sync::OnceLock<tauri::AppHandle> = std::sync::OnceLock::new();
+
 unsafe extern "system" fn ctrl_handler(ctrl_type: u32) -> BOOL {
     if ctrl_type == CTRL_C_EVENT || ctrl_type == CTRL_BREAK_EVENT || ctrl_type == CTRL_CLOSE_EVENT {
+        SHUTTING_DOWN.store(true, Ordering::Relaxed);
         if let Err(error) = bluetooth::stop_bluetooth_service() {
             diagnostics::record(
                 "shutdown",
@@ -47,6 +50,14 @@ unsafe extern "system" fn ctrl_handler(ctrl_type: u32) -> BOOL {
             diagnostics::record(
                 "shutdown",
                 &format!("Shelf drop-target stop failed: {error}"),
+            );
+        }
+        if let Some(app_handle) = CONSOLE_APP_HANDLE.get() {
+            crate::commands::release_appbars(app_handle);
+        } else {
+            diagnostics::record(
+                "shutdown",
+                "Tauri AppHandle unavailable; skipping AppBar release from console handler",
             );
         }
         set_taskbar_visibility(true, true);
@@ -316,6 +327,7 @@ fn main() {
             notifications::remove_windows_notification
         ])
         .setup(|app| {
+            let _ = CONSOLE_APP_HANDLE.set(app.handle().clone());
             crate::shelf::initialize_main_thread(app.handle().clone())
                 .map_err(std::io::Error::other)?;
             notifications::initialize(app.handle().clone());
@@ -628,6 +640,7 @@ fn main() {
     let app_handle = app.handle().clone();
     app.run(move |_, event| {
         if let tauri::RunEvent::Exit = event {
+            SHUTTING_DOWN.store(true, Ordering::Relaxed);
             if let Err(error) = wifi::stop_wifi_notifications() {
                 diagnostics::record("shutdown", &format!("Wi-Fi watcher stop failed: {error}"));
             }

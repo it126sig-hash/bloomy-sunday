@@ -3973,7 +3973,6 @@ pub fn get_network_speed() -> Result<(u64, u64), String> {
     Ok(speed)
 }
 
-#[tauri::command]
 pub fn get_windows_accent_color() -> Option<String> {
     unsafe {
         use windows::Win32::System::Registry::{
