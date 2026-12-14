@@ -1,6 +1,7 @@
 slint::include_modules!();
 
 pub mod event_sink;
+mod settings;
 
 use ethra_win32::window::{
     apply_overlay_styles, begin_window_drag, hwnd_from_handle, set_click_through,
@@ -317,6 +318,10 @@ fn main() -> Result<(), Box<dyn Error>> {
         .backend_name("winit".into())
         .renderer_name("software".into())
         .select()?;
+
+    if std::env::args().any(|argument| argument == "--settings") {
+        return settings::run();
+    }
 
     let controls = EthraPocControlWindow::new()?;
     let overlay = EthraPocOverlayWindow::new()?;
