@@ -23,6 +23,7 @@
 
 ## Fase B dan C — performa dan QA
 - Slint menjadwalkan redraw sesuai refresh monitor; software renderer dipertahankan untuk menjaga alpha Windows. `--perf-smoke` menampilkan panel Alt+Tab dan membalik status buka/tutup tiap 200 ms tanpa memasang hook keyboard/mouse.
+- Mode `--perf-smoke` kini keluar otomatis setelah 30 detik supaya perintah terminal kembali tanpa penutupan manual.
 - Pada build release, `SLINT_DEBUG_PERFORMANCE=refresh_lazy,console` mencatat 62–65 frame/detik berulang selama sekitar 38 interval satu detik pada layar 60 Hz. Ini hitungan renderer Slint; presentasi oleh DWM tidak diukur. Tidak ditemukan bottleneck terukur yang membenarkan optimasi tambahan.
 - QA software PASS: `cargo check --locked --workspace`, `cargo clippy --locked --workspace`, `cargo test --locked --workspace` (112 tes), serta `git diff --check`. Build release overlay juga lulus.
 - Verifikasi kontur, klik/menu, posisi kiri/kanan, monitor/AppBar, dan DPI belum selesai: CUA tidak menemukan HWND overlay untuk screenshot; proses profiler sudah dihentikan.
@@ -37,4 +38,5 @@
 
 ## Catatan checkpoint lanjutan
 - Fase F mengukur hitungan render pada build release dan lulus gate software; commit `a72be3a`.
+- Perbaikan usability: `--perf-smoke` keluar otomatis setelah 30 detik; build release terisolasi lulus.
 - Penutupan keseluruhan masih parsial sampai jendela overlay dapat diverifikasi visual pada Windows.

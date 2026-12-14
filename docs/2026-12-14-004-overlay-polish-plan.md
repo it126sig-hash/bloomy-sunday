@@ -13,7 +13,7 @@
 ## Keputusan dan batasan
 
 - `f21a574` sudah menambahkan `EdgeSurface` serta menghubungkannya ke Alt+Tab dan controls; audit QA statis lulus. Validasi visual Windows tetap terbuka.
-- Mode opt-in `--perf-smoke` pada `crates/ethra-overlay/src/main.rs` mengulang buka/tutup panel setiap 200 ms dan melewati inisialisasi hook. Normal startup tetap memakai bridge seperti sebelumnya.
+- Mode opt-in `--perf-smoke` pada `crates/ethra-overlay/src/main.rs` mengulang buka/tutup panel setiap 200 ms, melewati hook, lalu keluar otomatis setelah 30 detik. Normal startup tetap memakai bridge seperti sebelumnya.
 - Slint 1.19.1 menjadwalkan redraw mengikuti refresh monitor dan software renderer memakai partial repaint. Renderer software dipilih karena renderer GPU sebelumnya kehilangan alpha setelah resize. Jangan mengganti renderer sebelum smoke test transparansi dan resize.
 - FPS harus diukur pada build release dengan animasi berulang selama beberapa detik. Gunakan `SLINT_DEBUG_PERFORMANCE=refresh_lazy,console` sebagai hitungan frame Slint, catat refresh rate, resolusi, DPI, dan rentang hasil. Nilai tersebut mengukur render Slint, bukan presentasi DWM.
 - Jika pengukuran menunjukkan frame drop, ukur profiling sebelum mengubah kode. Kandidat yang diperiksa adalah enumerasi jendela dan pembacaan ikon pada event loop saat panel dibuka atau pencarian berubah. Optimasi harus mempertahankan urutan event dan perilaku buka/tutup.
