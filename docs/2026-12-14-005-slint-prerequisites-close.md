@@ -20,7 +20,7 @@
 | Fase | Lingkup | Agen | Status | Checkpoint Commit | Catatan |
 |---|---|---|---|---|---|
 | **A** | Rebaseline status #003 dan audit gap Settings/Overlay/host | Orchestrator + `bloom-explorer` | `IN_PROGRESS` | `-` | D12–D17 tercatat lulus di work log terbaru, tetapi tracker #003 tertinggal. |
-| **B** | Theme dan komponen Settings Slint | `bloom-frontend` | `IN_PROGRESS` | `-` | B1 menambah token dan komponen judul section/toggle; lanjutkan komponen reusable lain. |
+| **B** | Theme dan komponen Settings Slint | `bloom-frontend` | `IN_PROGRESS` | `-` | B1–B3 menambah token, kontrol dasar, dan shell enam tab; komponen interaktif tambahan masih diperlukan. |
 | **C** | Enam tab Settings dan bridge host | `bloom-frontend` + `bloom-rust` | `TODO` | `-` | Jaga parity 87 key dan side-by-side Tauri. |
 | **D** | Overlay Slint, bridge, hooks dan native lifecycle | `bloom-frontend` + `bloom-rust` | `TODO` | `-` | Pecah OSD, mixer, Alt+Tab, lifecycle. |
 | **E** | QA independen software dan audit kontrak/callers | `bloom-qa` | `TODO` | `-` | PASS wajib sebelum docs final. |
@@ -41,6 +41,11 @@
 ### 2026-12-14 — Fase B2 — Kontrol nilai Settings (`bloom-frontend`)
 - **File:** `ui/components/settings_controls.slint`.
 - **Implementasi:** Menambah slider angka, combo pilihan, dan input teks dengan properties serta callback untuk binding ke model host.
+- **Verifikasi:** `cargo check --locked --workspace` dan `git diff --check` PASS. **Checkpoint:** `0428eb3`.
+
+### 2026-12-14 — Fase B3 — Shell enam tab Settings (`bloom-frontend`)
+- **File:** `ui/windows/settings.slint`, `ui/windows/poc.slint`.
+- **Implementasi:** Menambahkan shell Settings Slint enam tab dan close callback; diimpor agar ikut dikompilasi tanpa mengubah perilaku PoC.
 - **Verifikasi:** `cargo check --locked --workspace` dan `git diff --check` PASS. **Checkpoint:** menunggu commit Orchestrator.
 
 ## 4. Ringkasan File Final
