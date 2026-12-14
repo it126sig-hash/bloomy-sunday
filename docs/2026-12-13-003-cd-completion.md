@@ -36,7 +36,7 @@ Melanjutkan penyelesaian backend migrasi Slint secara modular sambil menjaga kon
 | D14 | Gate software tray + smoke Windows | `DONE (software; smoke pending)` | `3c6f4e1` | D14a–D14c2 software gates lulus. Smoke medium-integrity masih wajib: Explorer tray, grouping/order, promoted/overflow, activation/menu dan cleanup. |
 | D15a | Per-app audio session service dan adapter command | `DONE` | `c78d2cd` | Shared Win32 service mengenumerasi semua active render endpoints dan menangani volume/mute; Slint memakai API legacy yang sama dan wrapper Tauri tetap kompatibel. QA PASS; workspace/Tauri check, Clippy dan tests lulus. Assertion diagnostics lama gagal sekali secara transient, lalu test terarah dan full rerun lulus. Smoke audio multi-device masih pending. |
 | D15b | Brightness writer Win32 service dan adapter channel Tauri | `DONE` | `cf7f410` | WMI internal dan DXVA2/DDC/CI monitor eksternal dipindahkan ke `ethra-win32::brightness`; feature `Win32_System_Wmi` ditambahkan scoped. Sender, coalescing nilai terbaru, clamp 0–100, kontrak event/command dan pembersihan handle dipertahankan. QA PASS; workspace/Tauri check, Clippy, tests dan diff-check lulus; Tauri Clippy memiliki 8 warning lama. Smoke panel WMI internal dan brightness eksternal masih pending. |
-| D16 | Service capture thumbnail HWND ke Win32 | `TODO` | `-` | Port `capture_hwnd_to_base64` (PrintWindow/GDI/GetDIBits, resize dan PNG), pertahankan data URI dan tiga caller; WIC HBITMAP ikon tetap di luar scope. |
+| D16 | Service capture thumbnail HWND ke Win32 | `DONE` | `9dacfb1` | PrintWindow/GDI capture dipindahkan ke `ethra-win32::thumbnail`; utility Tauri tipis, tiga caller/cache tetap sama, handle dikelola RAII. WIC HBITMAP icon helper tetap terpisah. QA final PASS; workspace 4/58/50 tests, Tauri 37 passed/1 ignored; 7 warning Clippy Tauri lama. Smoke thumbnail Windows manual masih pending. |
 | D17 | Gate software backend Fase D | `TODO` | `-` | Audit sisa command/services terhadap inventory, kontrak IPC/event, dan cleanup AppBar/taskbar; jalankan workspace/Tauri gates. Runtime smoke tetap dicatat sebagai gate manual terpisah. |
 
 ## 3. Log Progres & Debugging
@@ -158,6 +158,12 @@ Melanjutkan penyelesaian backend migrasi Slint secara modular sambil menjaga kon
 - **File:** `crates/ethra-win32/Cargo.toml`, `crates/ethra-win32/src/brightness.rs`, `src-tauri/src/services.rs`.
 - **Implementasi:** Writer brightness panel internal berbasis WMI dan monitor fisik DXVA2/DDC/CI dipindahkan ke Win32 service. Feature `Win32_System_Wmi` dibatasi pada crate Win32; adapter Tauri mempertahankan sender/worker lifecycle, coalescing latest-value, clamp 0–100 dan kontrak command/event, serta membersihkan handle monitor.
 - **Verifikasi:** QA PASS; workspace/Tauri check, Clippy, tests dan `git diff --check` lulus. Tauri Clippy melaporkan 8 warning existing di luar scope. Smoke manual panel internal WMI dan monitor eksternal DXVA2/DDC/CI masih pending. **Commit:** `cf7f410`.
+
+### 2026-12-14 — D16 — PrintWindow/GDI thumbnail service (`bloom-rust` + `bloom-qa`)
+- **File:** `crates/ethra-win32/src/thumbnail.rs`, `crates/ethra-win32/src/lib.rs`, `src-tauri/src/utils.rs`.
+- **Implementasi:** Capture HWND melalui PrintWindow/GDI dipindahkan ke service `ethra-win32::thumbnail`; utility Tauri menjadi delegator tipis. Tiga caller, cache/timestamp, dan kontrak data URI tetap sama. GDI handles dibersihkan dengan RAII; WIC HBITMAP/icon Base64 helpers tetap terpisah dan tidak masuk scope.
+- **QA/debugging:** QA awal menemukan `GetDIBits` dipanggil saat bitmap masih selected ke DC. Perbaikan melepas bitmap sebelum `GetDIBits` dan menghancurkan DC sebelum bitmap; QA final PASS.
+- **Verifikasi:** Workspace 4/58/50 tests dan Tauri 37 passed/1 ignored; workspace/Tauri check, Clippy dan tests lulus. Tauri Clippy memiliki 7 warning lama; `git diff --check` lulus. Smoke thumbnail Windows manual masih pending. **Commit:** `9dacfb1`.
 
 ## 4. File Final
 
