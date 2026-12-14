@@ -31,7 +31,8 @@ Melanjutkan penyelesaian backend migrasi Slint secara modular sambil menjaga kon
 | D13 | Gate software Dock Extras | `DONE (software)` | `2bab50f` | D13a–D13c software gates PASS; runtime Windows smoke tetap manual dan pending. |
 | D14a | DTO `TrayApp` di core dan Tauri re-export | `DONE` | `15bc000` | `TrayApp` core mempertahankan `name`, `path`, `tray_ids`, `window_handles`; JSON tests mencakup data kosong dan terisi. QA PASS; workspace 110 tes/check/Clippy, Tauri check dan 39 lulus/1 ignored. Rustfmt terarah core/lib; drift fmt lama Tauri tray tidak disentuh. |
 | D14b | Discovery/enumeration tray ke Win32 | `DONE` | `5ece1cd` | Service Win32 bebas Tauri; resolver nama diinjeksi; discovery window/registry, validasi GUID/UID, filtering, grouping/order dipindahkan. QA PASS; workspace 111 tes/check/Clippy, Tauri 38 lulus/1 ignored. Runtime smoke medium-integrity pending. |
-| D14c | Activation/context menu dan lifecycle host | `TODO` | `-` | Maks. 3 file; jaga taskbar/Explorer exposure dan cleanup. |
+| D14c1 | TrayHost, exposure Explorer dan activation UIA | `TODO` | `-` | Maks. 2 file; jaga atomic interaction guard dan pemulihan taskbar. |
+| D14c2 | Context-menu placement/wait/focus fallback | `TODO` | `-` | Maks. 2 file; hapus duplikasi Tauri dan pertahankan cleanup. Commands tetap memakai wrapper yang sama. |
 | D14 | Gate tray software + smoke Windows | `TODO` | `-` | Smoke manual di medium-integrity: Explorer tray, grouping/order, promoted/overflow, activation/menu dan cleanup. |
 | D15–D17 | Services, command slices dan gate backend | `TODO` | `-` | Setelah D14 selesai. |
 
@@ -100,10 +101,10 @@ Melanjutkan penyelesaian backend migrasi Slint secara modular sambil menjaga kon
 - **Cakupan:** D13a–D13c melewati software gates. Tidak ada perubahan kode pada sinkronisasi gate ini.
 - **Verifikasi:** QA PASS; runtime Windows smoke untuk drive/network/icons/recycle-bin/open/eject tetap menjadi pemeriksaan manual terpisah dan belum dilakukan.
 
-### 2026-12-14 — Rencana D14a–D14c Tray (#003)
-- **Cakupan:** D14a mempertahankan DTO/JSON tray; D14b memindahkan discovery/enumeration dengan app-name resolver injeksi; D14c memindahkan activation/context-menu host sambil menjaga cleanup dan exposure Explorer/taskbar.
-- **Batas file:** D14a 3 file, D14b 4 file termasuk workspace UIA/Registry features, D14c 3 file; urut dan exit criteria lengkap ada di [implementation plan #003](../implementation_plan-003-cd-completion.md).
-- **Smoke wajib:** setelah D14c, gunakan medium-integrity dan cek Explorer tray, grouping/order, promoted/overflow, activation/menu, serta cleanup tanpa perubahan taskbar/exposure tertinggal.
+### 2026-12-14 — Revisi rencana D14c Tray (#003)
+- **Cakupan:** D14c dipecah setelah upaya transfer mekanis dihentikan sebelum service Win32 ditulis; kedua file dikembalikan ke checkpoint D14b sehingga tidak ada kode D14c tertinggal. Pemecahan menjaga tiap tahap compileable dan menghindari API sementara.
+- **Urutan/batas file:** D14c1 memindahkan `TrayHost`, guard exposure Explorer dan activation UIA (2 file); D14c2 memindahkan context-menu placement/wait/focus fallback serta menghapus duplikasi Tauri (2 file). `src-tauri/src/commands.rs` tidak perlu berubah; wrapper command dipertahankan. Exit criteria ada di [implementation plan #003](../implementation_plan-003-cd-completion.md).
+- **Smoke wajib:** setelah D14c2, gunakan medium-integrity dan cek Explorer tray, grouping/order, promoted/overflow, activation/menu, serta cleanup tanpa perubahan taskbar/exposure tertinggal.
 
 ### 2026-12-14 — D14a — DTO TrayApp (`bloom-rust` + `bloom-qa`)
 - **File:** `crates/ethra-core/src/tray.rs`, `crates/ethra-core/src/lib.rs`, `src-tauri/src/tray.rs`.
