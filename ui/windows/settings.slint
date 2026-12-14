@@ -80,12 +80,14 @@ export component SettingsWindow inherits Window {
 
     in-out property <int> active-tab: 0;
     in-out property <string> status-text: "";
+    in-out property <bool> autostart-enabled: false;
     in property <[SettingsEntry]> entries: [];
     private property <[string]> tab-names: ["General", "Appearance", "Notch", "Dock", "Overlays", "About"];
     private property <[string]> tab-keys: ["general", "appearance", "notch", "dock", "overlays", "about"];
     callback setting-changed(string, string);
     callback setting-number-changed(string, float);
     callback action-requested(string);
+    callback autostart-changed(bool);
     callback close-requested();
 
     Rectangle {
@@ -194,11 +196,14 @@ export component SettingsWindow inherits Window {
                         title: root.active-tab >= 0 && root.active-tab < root.tab-names.length ? root.tab-names[root.active-tab] : "Settings";
                     }
 
-                    if root.active-tab == 5: Rectangle {
-                        background: transparent;
+                    if root.active-tab == 5: ScrollView {
+                        content-width: parent.width;
+                        content-height: parent.height;
+
                         VerticalLayout {
-                            alignment: center;
+                            width: parent.width;
                             spacing: 8px;
+
                             Text {
                                 text: "Bloom";
                                 color: EthraTheme.text-primary;
@@ -213,6 +218,32 @@ export component SettingsWindow inherits Window {
                                 horizontal-alignment: center;
                                 wrap: word-wrap;
                             }
+
+                            for entry[i] in root.entries: SettingsEntryRow {
+                                visible: entry.category == "about";
+                                entry: entry;
+                                setting-changed(key, value) => {
+                                    root.setting-changed(key, value);
+                                }
+                                setting-number-changed(key, value) => {
+                                    root.setting-number-changed(key, value);
+                                }
+                            }
+
+                            Rectangle {
+                                height: 34px;
+                                border-radius: 8px;
+                                background: EthraTheme.settings-control-bg;
+                                Text {
+                                    x: 12px;
+                                    width: parent.width - 24px;
+                                    height: parent.height;
+                                    text: "Check for Updates";
+                                    color: EthraTheme.text-primary;
+                                    vertical-alignment: center;
+                                }
+                                TouchArea { clicked => { root.action-requested("check-updates"); } }
+                            }
                         }
                     }
 
@@ -223,6 +254,15 @@ export component SettingsWindow inherits Window {
                         VerticalLayout {
                             width: parent.width;
                             spacing: 4px;
+
+                            if root.active-tab == 0: SettingsToggleRow {
+                                label: "Run Bloom at startup";
+                                description: "Start Bloom when you sign in to Windows";
+                                checked: root.autostart-enabled;
+                                toggled => {
+                                    root.autostart-changed(self.checked);
+                                }
+                            }
 
                             for entry[i] in root.entries: SettingsEntryRow {
                                 visible: entry.category == root.tab-keys[root.active-tab];

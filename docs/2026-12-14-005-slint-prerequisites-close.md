@@ -19,9 +19,9 @@
 
 | Fase | Lingkup | Agen | Status | Checkpoint Commit | Catatan |
 |---|---|---|---|---|---|
-| **A** | Rebaseline status #003 dan audit gap Settings/Overlay/host | Orchestrator + `bloom-explorer` | `IN_PROGRESS` | `-` | D12–D17 tercatat lulus di work log terbaru, tetapi tracker #003 tertinggal. |
+| **A** | Rebaseline status #003 dan audit gap Settings/Overlay/host | Orchestrator + `bloom-explorer` | `DONE` | `6e8a56c` | D12–D17 software gate direkonsiliasi; smoke Windows tetap terpisah sebagai pending. |
 | **B** | Theme dan komponen Settings Slint | `bloom-frontend` | `DONE` | `bdf4ac3` | B1–B3 menambah token, kontrol dasar reusable, dan shell enam tab; lanjut ke model dinamis. |
-| **C** | Enam tab Settings dan bridge host | `bloom-frontend` + `bloom-rust` | `IN_PROGRESS` | `-` | C1 membuat model/renderer data-driven; C2–seterusnya menghubungkan store dan operasi host untuk 87 key. |
+| **C** | Enam tab Settings dan bridge host | `bloom-frontend` + `bloom-rust` | `IN_PROGRESS` | `0cf0e18` | Store, save/reset, reload eksternal, impor/ekspor sudah ada; autostart, update action, tray, dan Mica masih ditutup berikutnya. |
 | **D** | Overlay Slint, bridge, hooks dan native lifecycle | `bloom-frontend` + `bloom-rust` | `TODO` | `-` | Pecah OSD, mixer, Alt+Tab, lifecycle. |
 | **E** | QA independen software dan audit kontrak/callers | `bloom-qa` | `TODO` | `-` | PASS wajib sebelum docs final. |
 | **F** | Docs, tracker #003, inventory dan work log final | `bloom-docs` | `TODO` | `-` | Jangan tutup bila exit criteria atau manual gate belum lulus. |
@@ -46,7 +46,7 @@
 ### 2026-12-14 — Fase B3 — Shell enam tab Settings (`bloom-frontend`)
 - **File:** `ui/windows/settings.slint`, `ui/windows/poc.slint`.
 - **Implementasi:** Menambahkan shell Settings Slint enam tab dan close callback; diimpor agar ikut dikompilasi tanpa mengubah perilaku PoC.
-- **Verifikasi:** `cargo check --locked --workspace` dan `git diff --check` PASS. **Checkpoint:** menunggu commit Orchestrator.
+- **Verifikasi:** `cargo check --locked --workspace` dan `git diff --check` PASS. **Checkpoint:** `bdf4ac3`.
 
 ### 2026-12-14 — Fase C1 — Renderer data-driven enam tab (`bloom-frontend`)
 - **File:** `ui/windows/settings.slint`.
@@ -56,7 +56,7 @@
 ### 2026-12-14 — Fase C2 — Entry point gabungan Slint (`bloom-rust`)
 - **File:** `ui/windows/app.slint`, `crates/ethra-app/build.rs`, `ui/windows/poc.slint`.
 - **Implementasi:** Menggabungkan export PoC dan Settings dalam satu modul Rust hasil build; `SettingsWindow`/`SettingsEntry` kini terlihat di Rust tanpa mengubah runtime PoC.
-- **Verifikasi:** `cargo check --locked --workspace`, API generated module, dan `git diff --check` PASS. **Checkpoint:** menunggu commit Orchestrator.
+- **Verifikasi:** `cargo check --locked --workspace`, API generated module, dan `git diff --check` PASS. **Checkpoint:** `161adfd`.
 
 ### 2026-12-14 — Fase C3 — Settings store dan model runtime (`bloom-rust`)
 - **File:** `crates/ethra-app/src/settings.rs`, `crates/ethra-app/src/main.rs`.
@@ -71,7 +71,12 @@
 ### 2026-12-14 — Fase C4b/C4c — Feedback dan import/export Settings (`bloom-frontend` + `bloom-rust`)
 - **File:** `ui/windows/settings.slint`, `crates/ethra-app/src/settings.rs`.
 - **Implementasi:** Dialog native impor/ekspor seluruh JSON Settings, batas impor 1 MiB, validasi UTF-8/BOM/object, transaksi lock file kanonis, refresh UI, dan status sukses/error/cancel.
-- **Verifikasi:** `cargo check --locked --workspace`, `cargo test --locked -p ethra-app` (10 lulus), targeted rustfmt, dan `git diff --check` PASS. **Checkpoint:** menunggu commit Orchestrator.
+- **Verifikasi:** `cargo check --locked --workspace`, `cargo test --locked -p ethra-app` (10 lulus), targeted rustfmt, dan `git diff --check` PASS. **Checkpoint:** `0cf0e18`.
+
+### 2026-12-14 — Fase C5a — Autostart/About UI (`bloom-frontend`)
+- **File:** `ui/windows/settings.slint`.
+- **Implementasi:** Menambahkan toggle autostart dengan callback terpisah; tab About kini memuat entri Settings kategori `about` dan action `check-updates` dari host.
+- **Verifikasi:** `cargo check --locked --workspace` dan `git diff --check` PASS. Host behavior diselesaikan pada C5b. **Checkpoint:** menunggu commit Orchestrator.
 
 ## 4. Ringkasan File Final
 
