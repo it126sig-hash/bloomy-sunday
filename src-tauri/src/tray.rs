@@ -99,14 +99,6 @@ struct Icon {
     promoted: bool,
 }
 
-// Explorer owns system notification icons such as Bluetooth. They share
-// explorer.exe with File Explorer windows but are not File Explorer app actions.
-fn is_explorer_hosted_icon(path: &str) -> bool {
-    std::path::Path::new(path)
-        .file_name()
-        .is_some_and(|name| name.to_string_lossy().eq_ignore_ascii_case("explorer.exe"))
-}
-
 unsafe extern "system" fn collect_window(hwnd: HWND, param: LPARAM) -> windows::core::BOOL {
     let windows = &mut *(param.0 as *mut Vec<(isize, String)>);
     let mut pid = 0;
@@ -211,33 +203,9 @@ unsafe fn live_icons(windows: &[(isize, String)], include_own: bool) -> Vec<Icon
 }
 
 pub fn enumerate() -> Vec<TrayApp> {
-    unsafe {
-        let windows = process_windows();
-        let mut apps: HashMap<String, TrayApp> = HashMap::new();
-        // Explorer-hosted system icons still occupy overflow positions, so
-        // live_icons keeps them for interact(); they just aren't app trays.
-        for icon in live_icons(&windows, false)
-            .into_iter()
-            .filter(|icon| !is_explorer_hosted_icon(&icon.path))
-        {
-            let app = apps
-                .entry(icon.path.to_lowercase())
-                .or_insert_with(|| TrayApp {
-                    name: crate::commands::app_display_name(&icon.path, None),
-                    window_handles: windows
-                        .iter()
-                        .filter(|(_, p)| p.eq_ignore_ascii_case(&icon.path))
-                        .map(|(h, _)| *h)
-                        .collect(),
-                    path: icon.path,
-                    tray_ids: vec![],
-                });
-            app.tray_ids.push(icon.key);
-        }
-        let mut apps: Vec<_> = apps.into_values().collect();
-        apps.sort_by(|a, b| a.path.cmp(&b.path));
-        apps
-    }
+    ethra_win32::tray::enumerate_with_name_resolver(|path| {
+        crate::commands::app_display_name(path, None)
+    })
 }
 
 struct ComApartment;
@@ -926,15 +894,5 @@ mod tests {
     fn accepts_braced_guid_and_rejects_bad_identity() {
         assert!(parse_guid("{699E423D-73DA-42BA-B94E-881FF8672467}").is_some());
         assert!(parse_guid("not-an-icon").is_none());
-    }
-
-    #[test]
-    fn explorer_hosted_system_icons_are_not_app_trays() {
-        assert!(is_explorer_hosted_icon("C:\\Windows\\explorer.exe"));
-        assert!(is_explorer_hosted_icon("C:\\WINDOWS\\EXPLORER.EXE"));
-        assert!(!is_explorer_hosted_icon(
-            "C:\\Windows\\System32\\SecurityHealthSystray.exe"
-        ));
-        assert!(!is_explorer_hosted_icon("C:\\Apps\\Discord.exe"));
     }
 }

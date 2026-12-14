@@ -10,6 +10,7 @@ pub mod peek;
 pub mod radio;
 pub mod shelf;
 pub mod shelf_preview;
+pub mod tray;
 pub mod wifi;
 pub mod window;
 pub mod window_controller;
