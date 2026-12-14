@@ -54,25 +54,32 @@ export component SettingsToggleRow inherits Rectangle {
 
         Rectangle {
             width: 42px;
-            height: 24px;
-            border-radius: 12px;
-            background: root.checked ? EthraTheme.accent : EthraTheme.settings-control-bg;
-            border-width: 1px;
-            border-color: root.checked ? EthraTheme.accent : EthraTheme.settings-control-border;
+            height: root.height;
+            background: transparent;
 
             Rectangle {
-                x: root.checked ? 20px : 3px;
-                y: 3px;
-                width: 16px;
-                height: 16px;
-                border-radius: 8px;
-                background: #ffffffff;
-            }
+                y: (parent.height - 24px) / 2;
+                width: 42px;
+                height: 24px;
+                border-radius: 12px;
+                background: root.checked ? EthraTheme.accent : EthraTheme.settings-control-bg;
+                border-width: 1px;
+                border-color: root.checked ? EthraTheme.accent : EthraTheme.settings-control-border;
 
-            TouchArea {
-                clicked => {
-                    root.checked = !root.checked;
-                    root.toggled();
+                Rectangle {
+                    x: root.checked ? 20px : 3px;
+                    y: 3px;
+                    width: 16px;
+                    height: 16px;
+                    border-radius: 8px;
+                    background: #ffffffff;
+                }
+
+                TouchArea {
+                    clicked => {
+                        root.checked = !root.checked;
+                        root.toggled();
+                    }
                 }
             }
         }

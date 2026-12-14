@@ -16,6 +16,7 @@
 | `#005` | `2026-12-14` | `slint-migration` / `settings` / `overlay` | `REFACTOR` / `FULL` | Menuntaskan prasyarat Slint #003 sebelum Notch | `PENDING_MANUAL` — software dan docs selesai; smoke Windows masih wajib | [plan #005](../implementation_plan-005-close-slint-prerequisites.md), [work doc #005](./2026-12-14-005-slint-prerequisites-close.md) | `C6 a71f72a`, `C7 c77c6ea`, `D4 9876b97`, `docs F1 17e62ff`, F2 `7d1f8f8`, F3 checkpoint Orchestrator |
 | `#006` | `2026-12-14` | `slint-migration` / `settings` | `BUGFIX` / `LITE` | Perbaiki clipping repeater Settings dan smoke enam tab Windows | `COMPLETED` — Settings smoke PASS; percobaan ulang Overlay/host tidak menghasilkan HWND; sisa smoke native tetap di #003 | [work doc #003](./2026-12-12-003-slint-prerequisites.md) | `b4eb3a3` |
 | `#007` | `2026-12-14` | `slint-migration` / `ethra-app` / `ethra-overlay` | `SMOKE` / `LITE` | Jalankan host Slint mandiri tanpa Tauri | `COMPLETED` — Bloom Settings tampil; Overlay perf smoke exit 0, tetapi HWND tidak tertangkap; #003 tetap `PENDING_MANUAL` | [work doc #003](./2026-12-12-003-slint-prerequisites.md) | docs checkpoint |
+| `#008` | `2026-12-14` | `slint-migration` / `settings` | `BUGFIX` / `LITE` | Pusatkan toggle vertikal pada baris Settings Slint | `COMPLETED` — `cargo check --locked -p ethra-app` PASS; verifikasi visual setelah build belum dilakukan | [komponen toggle](../ui/components/settings_controls.slint) | menunggu checkpoint |
 
 ---
 
@@ -135,3 +136,8 @@
 - `cargo run --locked -p ethra-app -- --settings` membuka jendela `Bloom Settings` melalui `ethra-app.exe`, tanpa Tauri.
 - `cargo run --locked -p ethra-overlay -- --perf-smoke` berjalan lalu keluar dengan exit code `0`; UI Automation tidak menemukan HWND Overlay, sehingga visual/interaksi Overlay masih pending.
 - Tauri dev hybrid dengan `ETHRA_SLINT_OVERLAY=1` tetap gagal sebelum smoke karena `Failed to start Bluetooth watchers: Bluetooth service is stopped` (script exit `255`). Tidak ada perubahan settings pengguna. #003 tetap `PENDING_MANUAL`.
+
+### `#008` — `[2026-12-14]` Pusatkan toggle vertikal pada baris Settings Slint
+- **Rencana LITE:** 1) periksa layout komponen toggle bersama, 2) pusatkan track toggle terhadap tinggi baris, 3) jalankan pemeriksaan build dan catat hasil.
+- Membungkus track dalam area kontrol setinggi baris dan menempatkannya di tengah; label, deskripsi, ukuran track, dan aksi toggle tidak berubah.
+- `cargo check --locked -p ethra-app` PASS; pemeriksaan visual Settings setelah perubahan belum dilakukan.
