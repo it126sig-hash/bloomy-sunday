@@ -540,22 +540,394 @@ fn parse_hex_color(value: &str) -> Option<Color> {
     Some(Color::from_rgb_u8(red, green, blue))
 }
 
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct HslColor {
+    hue: f32,
+    saturation: f32,
+    lightness: f32,
+}
+
+#[derive(Clone, Copy)]
+struct ThemePalette {
+    dark_mode: bool,
+    accent: Color,
+    scale: f32,
+    surface_bg: Color,
+    surface_border: Color,
+    group_bg: Color,
+    group_bg_hover: Color,
+    item_selected_bg: Color,
+    item_selected_border: Color,
+    text_primary: Color,
+    text_secondary: Color,
+    text_muted: Color,
+    settings_sidebar_bg: Color,
+    settings_card_bg: Color,
+    settings_card_border: Color,
+    settings_control_bg: Color,
+    settings_control_border: Color,
+    badge_bg: Color,
+}
+
+#[derive(Clone, Copy)]
+struct ThemeSettings {
+    mode: &'static str,
+    custom_color: Color,
+    system_accent: Option<Color>,
+    accent_setting: Color,
+    text_setting: Option<Color>,
+    opacity: f32,
+    saturation: f32,
+    brightness: f32,
+    scale: f32,
+    performance_mode: bool,
+}
+
+fn color_to_hsl(color: Color) -> HslColor {
+    let red = color.red() as f32 / 255.0;
+    let green = color.green() as f32 / 255.0;
+    let blue = color.blue() as f32 / 255.0;
+    let maximum = red.max(green).max(blue);
+    let minimum = red.min(green).min(blue);
+    let delta = maximum - minimum;
+    let lightness = (maximum + minimum) / 2.0;
+
+    let (hue, saturation) = if delta == 0.0 {
+        (0.0, 0.0)
+    } else {
+        let saturation = if lightness > 0.5 {
+            delta / (2.0 - maximum - minimum)
+        } else {
+            delta / (maximum + minimum)
+        };
+        let hue = if maximum == red {
+            (green - blue) / delta + if green < blue { 6.0 } else { 0.0 }
+        } else if maximum == green {
+            (blue - red) / delta + 2.0
+        } else {
+            (red - green) / delta + 4.0
+        };
+        (hue * 60.0, saturation)
+    };
+
+    HslColor {
+        hue: hue.round(),
+        saturation,
+        lightness,
+    }
+}
+
+fn hsl_to_color(hue: f32, saturation: f32, lightness: f32) -> Color {
+    let hue = if hue.is_finite() {
+        hue.rem_euclid(360.0)
+    } else {
+        0.0
+    };
+    let saturation = if saturation.is_finite() {
+        saturation.clamp(0.0, 1.0)
+    } else {
+        0.0
+    };
+    let lightness = if lightness.is_finite() {
+        lightness.clamp(0.0, 1.0)
+    } else {
+        0.0
+    };
+    let chroma = (1.0 - (2.0 * lightness - 1.0).abs()) * saturation;
+    let hue_section = hue / 60.0;
+    let second = chroma * (1.0 - (hue_section.rem_euclid(2.0) - 1.0).abs());
+    let (red, green, blue) = match hue_section as u32 {
+        0 => (chroma, second, 0.0),
+        1 => (second, chroma, 0.0),
+        2 => (0.0, chroma, second),
+        3 => (0.0, second, chroma),
+        4 => (second, 0.0, chroma),
+        _ => (chroma, 0.0, second),
+    };
+    let match_value = lightness - chroma / 2.0;
+    let channel = |value: f32| ((value + match_value) * 255.0).round() as u8;
+    Color::from_rgb_u8(channel(red), channel(green), channel(blue))
+}
+
+fn color_with_alpha(color: Color, alpha: f32) -> Color {
+    let alpha = if alpha.is_finite() {
+        alpha.clamp(0.0, 1.0)
+    } else {
+        0.0
+    };
+    Color::from_argb_u8(
+        (alpha * 255.0).round() as u8,
+        color.red(),
+        color.green(),
+        color.blue(),
+    )
+}
+
+fn setting_float(
+    document: &SettingsDocument,
+    key: &str,
+    default: f32,
+    minimum: f32,
+    maximum: f32,
+) -> f32 {
+    document_setting(document, key)
+        .and_then(|value| value.parse::<f32>().ok())
+        .filter(|value| value.is_finite())
+        .unwrap_or(default)
+        .clamp(minimum, maximum)
+}
+
+fn theme_palette(settings: ThemeSettings) -> ThemePalette {
+    let ThemeSettings {
+        mode,
+        custom_color,
+        system_accent,
+        accent_setting,
+        text_setting,
+        opacity,
+        saturation,
+        brightness,
+        scale,
+        performance_mode,
+    } = settings;
+    let mode = match mode.to_ascii_lowercase().as_str() {
+        "light" => "light",
+        "custom" => "custom",
+        "adaptive" if system_accent.is_some() => "adaptive",
+        _ => "dark",
+    };
+    let opacity = if performance_mode {
+        0.98
+    } else if opacity.is_finite() {
+        opacity.clamp(0.1, 1.0)
+    } else {
+        0.8
+    };
+    let saturation = if saturation.is_finite() {
+        saturation.clamp(0.0, 1.0)
+    } else {
+        0.5
+    };
+    let brightness = if brightness.is_finite() {
+        brightness.clamp(0.0, 1.0)
+    } else {
+        0.15
+    };
+    let adaptive = mode == "adaptive";
+    let custom = mode == "custom" || adaptive;
+    let is_light = mode == "light" || (custom && brightness > 0.55);
+    let base_color = match mode {
+        "light" => Color::from_rgb_u8(255, 255, 255),
+        "custom" => {
+            let hsl = color_to_hsl(custom_color);
+            hsl_to_color(hsl.hue, saturation, brightness)
+        }
+        "adaptive" => {
+            let hsl = color_to_hsl(system_accent.unwrap_or(custom_color));
+            hsl_to_color(hsl.hue, saturation, brightness)
+        }
+        _ => Color::from_rgb_u8(0, 0, 0),
+    };
+    let base_color = if performance_mode && !custom {
+        if is_light {
+            Color::from_rgb_u8(245, 245, 247)
+        } else {
+            Color::from_rgb_u8(22, 22, 26)
+        }
+    } else {
+        base_color
+    };
+    let accent = if adaptive {
+        system_accent.unwrap_or(accent_setting)
+    } else {
+        accent_setting
+    };
+    let text_primary = text_setting.unwrap_or_else(|| {
+        if is_light {
+            Color::from_rgb_u8(28, 28, 30)
+        } else {
+            Color::from_rgb_u8(255, 255, 255)
+        }
+    });
+    let text_muted = match text_setting {
+        Some(color) => color_with_alpha(color, 0.65),
+        None if is_light => color_with_alpha(Color::from_rgb_u8(28, 28, 30), 0.65),
+        None if custom => color_with_alpha(Color::from_rgb_u8(255, 255, 255), 0.65),
+        None => color_with_alpha(Color::from_rgb_u8(255, 255, 255), 0.6),
+    };
+    let neutral = if is_light {
+        Color::from_rgb_u8(0, 0, 0)
+    } else {
+        Color::from_rgb_u8(255, 255, 255)
+    };
+    let (border_alpha, group_alpha, hover_alpha, control_alpha, control_border_alpha) = if is_light
+    {
+        (0.12, 0.04, 0.08, 0.08, 0.12)
+    } else if custom {
+        (0.12, 0.06, 0.12, 0.12, 0.22)
+    } else {
+        (0.1, 0.04, 0.12, 0.12, 0.14)
+    };
+
+    ThemePalette {
+        dark_mode: !is_light,
+        accent,
+        scale: if scale.is_finite() {
+            scale.clamp(0.8, 1.3)
+        } else {
+            1.0
+        },
+        surface_bg: color_with_alpha(base_color, opacity),
+        surface_border: color_with_alpha(neutral, border_alpha),
+        group_bg: color_with_alpha(neutral, group_alpha),
+        group_bg_hover: color_with_alpha(neutral, hover_alpha),
+        item_selected_bg: color_with_alpha(accent, if custom { 0.22 } else { 0.18 }),
+        item_selected_border: color_with_alpha(accent, 0.44),
+        text_primary,
+        text_secondary: color_with_alpha(text_primary, 0.85),
+        text_muted,
+        settings_sidebar_bg: color_with_alpha(
+            if is_light {
+                Color::from_rgb_u8(240, 240, 244)
+            } else {
+                Color::from_rgb_u8(16, 16, 20)
+            },
+            opacity,
+        ),
+        settings_card_bg: color_with_alpha(neutral, if is_light { 0.04 } else { 0.06 }),
+        settings_card_border: color_with_alpha(neutral, border_alpha),
+        settings_control_bg: color_with_alpha(neutral, control_alpha),
+        settings_control_border: color_with_alpha(neutral, control_border_alpha),
+        badge_bg: color_with_alpha(neutral, if is_light { 0.1 } else { 0.12 }),
+    }
+}
+
+fn read_windows_accent_color() -> Option<Color> {
+    unsafe {
+        use windows::Win32::System::Registry::{
+            HKEY_CURRENT_USER, KEY_READ, REG_BINARY, REG_DWORD, RegCloseKey, RegOpenKeyExW,
+            RegQueryValueExW,
+        };
+
+        let accent_key =
+            windows::core::w!("Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\Accent");
+        let mut key = windows::Win32::System::Registry::HKEY::default();
+        if RegOpenKeyExW(HKEY_CURRENT_USER, accent_key, Some(0), KEY_READ, &mut key).is_ok() {
+            let mut value_type = REG_BINARY;
+            let mut palette = [0u8; 32];
+            let mut value_size = palette.len() as u32;
+            let result = RegQueryValueExW(
+                key,
+                windows::core::w!("AccentPalette"),
+                None,
+                Some(&mut value_type),
+                Some(palette.as_mut_ptr()),
+                Some(&mut value_size),
+            );
+            let _ = RegCloseKey(key);
+            if result.is_ok() && value_size >= 15 {
+                return Some(Color::from_rgb_u8(palette[12], palette[13], palette[14]));
+            }
+        }
+
+        let dwm_key = windows::core::w!("Software\\Microsoft\\Windows\\DWM");
+        let mut key = windows::Win32::System::Registry::HKEY::default();
+        if RegOpenKeyExW(HKEY_CURRENT_USER, dwm_key, Some(0), KEY_READ, &mut key).is_ok() {
+            let mut value_type = REG_DWORD;
+            let mut value = 0u32;
+            let mut value_size = std::mem::size_of::<u32>() as u32;
+            let result = RegQueryValueExW(
+                key,
+                windows::core::w!("AccentColor"),
+                None,
+                Some(&mut value_type),
+                Some((&mut value as *mut u32).cast::<u8>()),
+                Some(&mut value_size),
+            );
+            let _ = RegCloseKey(key);
+            if result.is_ok() && value_size >= std::mem::size_of::<u32>() as u32 {
+                return Some(Color::from_rgb_u8(
+                    (value & 0xff) as u8,
+                    ((value >> 8) & 0xff) as u8,
+                    ((value >> 16) & 0xff) as u8,
+                ));
+            }
+        }
+
+        let mut color = 0u32;
+        let mut opaque = windows::core::BOOL(0);
+        windows::Win32::Graphics::Dwm::DwmGetColorizationColor(&mut color, &mut opaque)
+            .ok()
+            .map(|()| {
+                Color::from_rgb_u8(
+                    ((color >> 16) & 0xff) as u8,
+                    ((color >> 8) & 0xff) as u8,
+                    (color & 0xff) as u8,
+                )
+            })
+    }
+}
+
 fn apply_theme(window: &SettingsWindow, document: &SettingsDocument) {
     let mode = document_setting(document, "bloom-theme-mode").unwrap_or_else(|| "dark".into());
-    let accent = document_setting(document, "bloom-theme-accent-color")
+    let custom_color = document_setting(document, "bloom-theme-color")
         .as_deref()
         .and_then(parse_hex_color)
         .unwrap_or_else(|| Color::from_rgb_u8(0, 122, 255));
-    let scale = document_setting(document, "bloom-scale")
-        .and_then(|value| value.parse::<f32>().ok())
-        .filter(|value| value.is_finite())
-        .unwrap_or(1.0)
-        .clamp(0.8, 1.3);
+    let system_accent = mode
+        .eq_ignore_ascii_case("adaptive")
+        .then(read_windows_accent_color)
+        .flatten();
+    let accent_setting = document_setting(document, "bloom-theme-accent-color")
+        .as_deref()
+        .and_then(parse_hex_color)
+        .unwrap_or_else(|| Color::from_rgb_u8(226, 134, 155));
+    let text_setting = document_setting(document, "bloom-theme-text-color")
+        .as_deref()
+        .and_then(parse_hex_color);
+    let opacity = setting_float(document, "bloom-theme-opacity", 0.8, 0.1, 1.0);
+    let saturation = setting_float(document, "bloom-theme-saturation", 0.5, 0.0, 1.0);
+    let brightness = setting_float(document, "bloom-theme-brightness", 0.15, 0.0, 1.0);
+    let scale = setting_float(document, "bloom-scale", 1.0, 0.8, 1.3);
+    let performance_mode = document_setting(document, "bloom-performance-mode")
+        .is_some_and(|value| value.eq_ignore_ascii_case("true"));
+    let palette = theme_palette(ThemeSettings {
+        mode: match mode.to_ascii_lowercase().as_str() {
+            "light" => "light",
+            "custom" => "custom",
+            "adaptive" => "adaptive",
+            _ => "dark",
+        },
+        custom_color,
+        system_accent,
+        accent_setting,
+        text_setting,
+        opacity,
+        saturation,
+        brightness,
+        scale,
+        performance_mode,
+    });
 
     let theme = window.global::<EthraTheme>();
-    theme.set_dark_mode(!mode.eq_ignore_ascii_case("light"));
-    theme.set_accent(accent);
-    theme.set_scale(scale);
+    theme.set_dark_mode(palette.dark_mode);
+    theme.set_accent(palette.accent);
+    theme.set_scale(palette.scale);
+    theme.set_surface_bg(palette.surface_bg);
+    theme.set_surface_border(palette.surface_border);
+    theme.set_group_bg(palette.group_bg);
+    theme.set_group_bg_hover(palette.group_bg_hover);
+    theme.set_item_selected_bg(palette.item_selected_bg);
+    theme.set_item_selected_border(palette.item_selected_border);
+    theme.set_text_primary(palette.text_primary);
+    theme.set_text_secondary(palette.text_secondary);
+    theme.set_text_muted(palette.text_muted);
+    theme.set_settings_sidebar_bg(palette.settings_sidebar_bg);
+    theme.set_settings_card_bg(palette.settings_card_bg);
+    theme.set_settings_card_border(palette.settings_card_border);
+    theme.set_settings_control_bg(palette.settings_control_bg);
+    theme.set_settings_control_border(palette.settings_control_border);
+    theme.set_badge_bg(palette.badge_bg);
 }
 
 pub fn run() -> Result<(), Box<dyn Error>> {
@@ -813,6 +1185,65 @@ mod tests {
         assert_eq!(accent.blue(), 155);
         assert!(super::parse_hex_color("#xyzxyz").is_none());
         assert!(super::parse_hex_color("#éééééé").is_none());
+    }
+
+    #[test]
+    fn hsl_conversion_round_trips_primary_colors() {
+        let red = super::parse_hex_color("#ff0000").unwrap();
+        let hsl = super::color_to_hsl(red);
+        assert_eq!(hsl.hue, 0.0);
+        assert_eq!(hsl.saturation, 1.0);
+        assert_eq!(hsl.lightness, 0.5);
+        assert_eq!(
+            super::hsl_to_color(120.0, 1.0, 0.5),
+            slint::Color::from_rgb_u8(0, 255, 0)
+        );
+        assert_eq!(
+            super::hsl_to_color(240.0, 1.0, 0.5),
+            slint::Color::from_rgb_u8(0, 0, 255)
+        );
+    }
+
+    #[test]
+    fn custom_theme_clamps_hsl_opacity_and_scale_values() {
+        let palette = super::theme_palette(super::ThemeSettings {
+            mode: "custom",
+            custom_color: slint::Color::from_rgb_u8(255, 0, 0),
+            system_accent: None,
+            accent_setting: slint::Color::from_rgb_u8(10, 20, 30),
+            text_setting: None,
+            opacity: 2.0,
+            saturation: -1.0,
+            brightness: 2.0,
+            scale: 2.0,
+            performance_mode: false,
+        });
+
+        assert_eq!(palette.surface_bg, slint::Color::from_rgb_u8(255, 255, 255));
+        assert!(!palette.dark_mode);
+        assert_eq!(palette.scale, 1.3);
+    }
+
+    #[test]
+    fn performance_theme_uses_high_opacity_and_text_override() {
+        let text = slint::Color::from_rgb_u8(12, 34, 56);
+        let palette = super::theme_palette(super::ThemeSettings {
+            mode: "dark",
+            custom_color: slint::Color::from_rgb_u8(0, 122, 255),
+            system_accent: None,
+            accent_setting: slint::Color::from_rgb_u8(226, 134, 155),
+            text_setting: Some(text),
+            opacity: 0.2,
+            saturation: 0.5,
+            brightness: 0.15,
+            scale: 1.0,
+            performance_mode: true,
+        });
+
+        assert_eq!(palette.surface_bg.alpha(), 250);
+        assert_eq!(palette.surface_bg.red(), 22);
+        assert_eq!(palette.text_primary, text);
+        assert_eq!(palette.text_muted.alpha(), 166);
     }
 
     #[test]
