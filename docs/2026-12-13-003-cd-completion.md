@@ -36,20 +36,25 @@ Melanjutkan penyelesaian backend migrasi Slint secara modular sambil menjaga kon
 | D14 | Gate software tray + smoke Windows | `DONE (software; smoke pending)` | `3c6f4e1` | D14a–D14c2 software gates lulus. Smoke medium-integrity masih wajib: Explorer tray, grouping/order, promoted/overflow, activation/menu dan cleanup. |
 | D15a | Per-app audio session service dan adapter command | `DONE` | `c78d2cd` | Shared Win32 service mengenumerasi semua active render endpoints dan menangani volume/mute; Slint memakai API legacy yang sama dan wrapper Tauri tetap kompatibel. QA PASS; workspace/Tauri check, Clippy dan tests lulus. Assertion diagnostics lama gagal sekali secara transient, lalu test terarah dan full rerun lulus. Smoke audio multi-device masih pending. |
 | D15b | Brightness writer Win32 service dan adapter channel Tauri | `DONE` | `cf7f410` | WMI internal dan DXVA2/DDC/CI monitor eksternal dipindahkan ke `ethra-win32::brightness`; feature `Win32_System_Wmi` ditambahkan scoped. Sender, coalescing nilai terbaru, clamp 0–100, kontrak event/command dan pembersihan handle dipertahankan. QA PASS; workspace/Tauri check, Clippy, tests dan diff-check lulus; Tauri Clippy memiliki 8 warning lama. Smoke panel WMI internal dan brightness eksternal masih pending. |
-| D16 | Capture thumbnail WIC ke Win32 | `TODO` | `-` | Port `capture_hwnd_to_base64` dari adapter Tauri dengan format data URI dan tiga caller tetap kompatibel; validasi HWND, ukuran, alpha dan encoding. |
+| D16 | Service capture thumbnail HWND ke Win32 | `TODO` | `-` | Port `capture_hwnd_to_base64` (PrintWindow/GDI/GetDIBits, resize dan PNG), pertahankan data URI dan tiga caller; WIC HBITMAP ikon tetap di luar scope. |
 | D17 | Gate software backend Fase D | `TODO` | `-` | Audit sisa command/services terhadap inventory, kontrak IPC/event, dan cleanup AppBar/taskbar; jalankan workspace/Tauri gates. Runtime smoke tetap dicatat sebagai gate manual terpisah. |
 
 ## 3. Log Progres & Debugging
 
 ### 2026-12-14 — Rencana lanjutan Fase D (#003)
 - **Tanggal / urutan plan:** `2026-12-14`, `#003`.
-- **Langkah berurutan:** 1) D15a samakan layanan per-app audio di Win32 dengan Tauri (semua active render endpoint), lalu delegasikan tiga command tanpa mengubah signature/payload; 2) D15b audit worker audio/brightness dan pindahkan hanya jalur yang punya lifecycle serta EventSink host-neutral; 3) D16 port capture WIC ke Win32 dan pertahankan kontrak tiga caller; 4) D17 audit/gate seluruh backend software, sementara smoke Windows D13/D14 dan domain hardware tetap pending sampai diverifikasi manual.
+- **Langkah berurutan:** 1) D15a samakan layanan per-app audio di Win32 dengan Tauri (semua active render endpoint), lalu delegasikan tiga command tanpa mengubah signature/payload; 2) D15b pindahkan writer brightness WMI/DXVA2 ke Win32 sambil menjaga channel/event lifecycle; 3) D16 port capture HWND PrintWindow/GDI/PNG ke Win32 dan pertahankan kontrak tiga caller; 4) D17 audit/gate seluruh backend software, sementara smoke Windows D13/D14 dan domain hardware tetap pending sampai diverifikasi manual.
 - **Batas:** setiap subfase tetap 1–4 file, QA independen PASS sebelum docs/checkpoint. Perbedaan cakupan endpoint audio adalah parity requirement eksplisit.
 
 ### 2026-12-14 — Rincian D15b — Brightness writer
 - **Tanggal / urutan plan:** `2026-12-14`, `#003`.
 - **Langkah berurutan:** 1) pertahankan `set_brightness` command sebagai pemilik state/event dan `BRIGHTNESS_SENDER`; 2) pindahkan receiver worker, WMI internal-panel write, physical-monitor DXVA2 enumeration/set/destroy ke `ethra-win32::brightness`; 3) jaga coalescing nilai terbaru dan batas 0–100; 4) verifikasi workspace/Tauri check, Clippy, tests, QA callers, serta catat smoke panel internal dan monitor eksternal sebagai manual.
 - **Batas file:** `crates/ethra-win32/Cargo.toml` (fitur WMI scoped), `crates/ethra-win32/src/brightness.rs`, `src-tauri/src/services.rs`; jangan mengubah kontrak IPC atau command pada `commands.rs`.
+
+### 2026-12-14 — Rincian D16 — Capture thumbnail HWND
+- **Tanggal / urutan plan:** `2026-12-14`, `#003`.
+- **Langkah berurutan:** 1) pindahkan capture `PrintWindow` dengan batas frame DWM/fallback `GetWindowRect` dan `WINDOWPLACEMENT`; 2) pertahankan batas dimensi, GetDIBits BGRA→RGBA/opaque alpha, resize Triangle, PNG dan `data:image/png;base64` contract; 3) jaga cleanup GDI pada jalur sukses/gagal; 4) jadikan utility Tauri delegator dan pastikan ketiga caller tetap memakai cache/timestamp yang sama.
+- **Batas file:** `crates/ethra-win32/src/thumbnail.rs` (baru), `crates/ethra-win32/src/lib.rs`, `src-tauri/src/utils.rs`; WIC helpers ikon `icon_to_base64`/`hbitmap_to_base64` tidak termasuk fase ini.
 
 ### 2026-12-13 — D12a — DTO ShelfPreview (`bloom-rust` + `bloom-qa`)
 - **File:** `crates/ethra-core/src/shelf.rs`, `crates/ethra-core/src/lib.rs`, `src-tauri/src/shelf_preview.rs`.
