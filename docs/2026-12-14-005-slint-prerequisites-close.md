@@ -66,7 +66,12 @@
 ### 2026-12-14 — Fase C4a — Dependency dialog file native (`bloom-rust`)
 - **File:** `Cargo.toml`, `crates/ethra-app/Cargo.toml`, `Cargo.lock`.
 - **Implementasi:** Menambahkan `rfd` 0.16.0 dengan fitur default nonaktif agar app Slint memakai dialog native tanpa menarik portal Linux.
-- **Verifikasi:** `cargo check --workspace`, `cargo check --locked --workspace`, dan `git diff --check` PASS. **Checkpoint:** menunggu commit Orchestrator.
+- **Verifikasi:** `cargo check --workspace`, `cargo check --locked --workspace`, dan `git diff --check` PASS. **Checkpoint:** `6844389`.
+
+### 2026-12-14 — Fase C4b/C4c — Feedback dan import/export Settings (`bloom-frontend` + `bloom-rust`)
+- **File:** `ui/windows/settings.slint`, `crates/ethra-app/src/settings.rs`.
+- **Implementasi:** Dialog native impor/ekspor seluruh JSON Settings, batas impor 1 MiB, validasi UTF-8/BOM/object, transaksi lock file kanonis, refresh UI, dan status sukses/error/cancel.
+- **Verifikasi:** `cargo check --locked --workspace`, `cargo test --locked -p ethra-app` (10 lulus), targeted rustfmt, dan `git diff --check` PASS. **Checkpoint:** menunggu commit Orchestrator.
 
 ## 4. Ringkasan File Final
 

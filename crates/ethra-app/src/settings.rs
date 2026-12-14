@@ -1,19 +1,20 @@
 use crate::{SettingsEntry, SettingsWindow};
 use ethra_core::settings::{
-    default_settings_path, lock_settings_file, read_settings_document, write_settings_document,
-    RawSettings, SettingsDocument,
+    RawSettings, SettingsDocument, default_settings_path, lock_settings_file,
+    read_settings_document, write_settings_document,
 };
 use serde_json::Value;
 use slint::{ComponentHandle, ModelRc, SharedString, Timer, TimerMode, VecModel};
 use std::collections::HashSet;
 use std::error::Error;
-use std::io;
+use std::io::{self, Read};
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::time::Duration;
 
 const SETTINGS_REFERENCE: &str = include_str!("../../../SETTINGS.md");
 const LIFECYCLE_KEYS: [&str; 2] = ["bloom-first-run", "bloom-app-version"];
+const MAX_SETTINGS_IMPORT_BYTES: u64 = 1024 * 1024;
 
 #[derive(Clone, Debug, PartialEq)]
 struct SettingDescriptor {
@@ -294,6 +295,94 @@ fn read_document(path: &Path) -> io::Result<SettingsDocument> {
         .map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error.to_string()))
 }
 
+fn parse_import_document(content: &str) -> io::Result<SettingsDocument> {
+    serde_json::from_str(content.trim_start_matches('\u{feff}'))
+        .map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error))
+}
+
+fn ensure_import_size(size: u64) -> io::Result<()> {
+    if size > MAX_SETTINGS_IMPORT_BYTES {
+        Err(io::Error::new(
+            io::ErrorKind::InvalidData,
+            "Settings file exceeds the 1 MiB import limit",
+        ))
+    } else {
+        Ok(())
+    }
+}
+
+fn read_import_document(path: &Path) -> io::Result<SettingsDocument> {
+    let file = std::fs::File::open(path)?;
+    ensure_import_size(file.metadata()?.len())?;
+
+    let mut bytes = Vec::new();
+    file.take(MAX_SETTINGS_IMPORT_BYTES + 1)
+        .read_to_end(&mut bytes)?;
+    if bytes.len() as u64 > MAX_SETTINGS_IMPORT_BYTES {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidData,
+            "Settings file exceeds the 1 MiB import limit",
+        ));
+    }
+
+    let content = String::from_utf8(bytes)
+        .map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error))?;
+    parse_import_document(&content)
+}
+
+fn set_status(ui: &SettingsWindow, message: impl Into<SharedString>) {
+    ui.set_status_text(message.into());
+}
+
+fn export_settings(ui: &SettingsWindow, settings_path: &Path) {
+    let Some(destination) = rfd::FileDialog::new()
+        .add_filter("JSON", &["json"])
+        .set_file_name("bloom-settings.json")
+        .save_file()
+    else {
+        set_status(ui, "Export canceled.");
+        return;
+    };
+
+    let result = (|| {
+        let _file_guard = lock_settings_file(settings_path)?;
+        let document = read_document(settings_path)?;
+        let content = serde_json::to_vec_pretty(&document)
+            .map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error))?;
+        std::fs::write(destination, content)
+    })();
+
+    match result {
+        Ok(()) => set_status(ui, "Settings exported."),
+        Err(error) => set_status(ui, format!("Export failed: {error}")),
+    }
+}
+
+fn import_settings(ui: &SettingsWindow, settings_path: &Path, descriptors: &[SettingDescriptor]) {
+    let Some(source) = rfd::FileDialog::new()
+        .add_filter("JSON", &["json"])
+        .pick_file()
+    else {
+        set_status(ui, "Import canceled.");
+        return;
+    };
+
+    let result = (|| {
+        let imported = read_import_document(&source)?;
+        let _file_guard = lock_settings_file(settings_path)?;
+        write_settings_document(settings_path, &imported)
+            .map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error))
+    })();
+
+    match result {
+        Ok(()) => match refresh_entries(ui, settings_path, descriptors) {
+            Ok(()) => set_status(ui, "Settings imported."),
+            Err(error) => set_status(ui, format!("Settings imported, but reload failed: {error}")),
+        },
+        Err(error) => set_status(ui, format!("Import failed: {error}")),
+    }
+}
+
 fn update_document<F>(path: &Path, update: F) -> io::Result<SettingsDocument>
 where
     F: FnOnce(&mut SettingsDocument),
@@ -368,8 +457,12 @@ fn save_setting(
         Ok(document) => {
             let entries = settings_entries(descriptors, &display_settings(&document));
             ui.set_entries(ModelRc::from(Rc::new(VecModel::from(entries))));
+            set_status(ui, "Setting saved.");
         }
-        Err(error) => eprintln!("Settings save failed for {key}: {error}"),
+        Err(error) => {
+            eprintln!("Settings save failed for {key}: {error}");
+            set_status(ui, format!("Save failed: {error}"));
+        }
     }
 }
 
@@ -398,8 +491,12 @@ fn reset_settings(ui: &SettingsWindow, path: &Path, descriptors: &[SettingDescri
         Ok(document) => {
             let entries = settings_entries(descriptors, &display_settings(&document));
             ui.set_entries(ModelRc::from(Rc::new(VecModel::from(entries))));
+            set_status(ui, "Settings reset to defaults.");
         }
-        Err(error) => eprintln!("Settings reset failed: {error}"),
+        Err(error) => {
+            eprintln!("Settings reset failed: {error}");
+            set_status(ui, format!("Reset failed: {error}"));
+        }
     }
 }
 
@@ -457,11 +554,18 @@ pub fn run() -> Result<(), Box<dyn Error>> {
                 reset_settings(&window, &path_for_action, &descriptors_for_action);
             }
         }
+        "import" => {
+            if let Some(window) = window_weak.upgrade() {
+                import_settings(&window, &path_for_action, &descriptors_for_action);
+            }
+        }
+        "export" => {
+            if let Some(window) = window_weak.upgrade() {
+                export_settings(&window, &path_for_action);
+            }
+        }
         "quit" => {
             let _ = slint::quit_event_loop();
-        }
-        "import" | "export" => {
-            eprintln!("Settings {action} is not wired in this bridge phase");
         }
         _ => eprintln!("Unknown Settings action: {action}"),
     });
@@ -501,8 +605,8 @@ pub fn run() -> Result<(), Box<dyn Error>> {
 #[cfg(test)]
 mod tests {
     use super::{
-        display_settings, parse_setting_catalog, reset_document, set_document_string,
-        settings_entries, SETTINGS_REFERENCE,
+        SETTINGS_REFERENCE, display_settings, parse_setting_catalog, reset_document,
+        set_document_string, settings_entries,
     };
     use ethra_core::settings::RawSettings;
     use serde_json::json;
@@ -514,15 +618,21 @@ mod tests {
             catalog.len() >= 70,
             "expected the documented preference catalog"
         );
-        assert!(catalog
-            .iter()
-            .all(|setting| !setting.key.contains("deprecated")));
-        assert!(catalog
-            .iter()
-            .any(|setting| setting.key == "bloom-dock-enabled"));
-        assert!(catalog
-            .iter()
-            .any(|setting| setting.key == "bloom-theme-mode"));
+        assert!(
+            catalog
+                .iter()
+                .all(|setting| !setting.key.contains("deprecated"))
+        );
+        assert!(
+            catalog
+                .iter()
+                .any(|setting| setting.key == "bloom-dock-enabled")
+        );
+        assert!(
+            catalog
+                .iter()
+                .any(|setting| setting.key == "bloom-theme-mode")
+        );
     }
 
     #[test]
@@ -545,12 +655,16 @@ mod tests {
             .find(|entry| entry.key.as_str() == "bloom-dock-position")
             .unwrap();
         assert_eq!(defaulted.value.as_str(), "left");
-        assert!(entries
-            .iter()
-            .any(|entry| entry.key.as_str() == "bloom-future-custom-key"));
-        assert!(!entries
-            .iter()
-            .any(|entry| entry.key.as_str() == "bloom-app-version"));
+        assert!(
+            entries
+                .iter()
+                .any(|entry| entry.key.as_str() == "bloom-future-custom-key")
+        );
+        assert!(
+            !entries
+                .iter()
+                .any(|entry| entry.key.as_str() == "bloom-app-version")
+        );
     }
 
     #[test]
@@ -583,5 +697,27 @@ mod tests {
         assert_eq!(document.get("bloom-app-version"), Some(&json!("1.2.3")));
         assert!(!document.contains_key("bloom-array-setting"));
         assert!(!document.contains_key("bloom-dock-enabled"));
+    }
+
+    #[test]
+    fn import_document_accepts_bom_and_preserves_nested_values() {
+        let imported = super::parse_import_document(
+            "\u{feff}{\"bloom-theme-mode\":\"dark\",\"custom\":{\"nested\":true}}",
+        )
+        .unwrap();
+        assert_eq!(imported["bloom-theme-mode"], json!("dark"));
+        assert_eq!(imported["custom"]["nested"], json!(true));
+    }
+
+    #[test]
+    fn import_document_rejects_non_object_and_invalid_json() {
+        assert!(super::parse_import_document("[]").is_err());
+        assert!(super::parse_import_document("{not json}").is_err());
+    }
+
+    #[test]
+    fn import_size_is_bounded() {
+        assert!(super::ensure_import_size(super::MAX_SETTINGS_IMPORT_BYTES).is_ok());
+        assert!(super::ensure_import_size(super::MAX_SETTINGS_IMPORT_BYTES + 1).is_err());
     }
 }

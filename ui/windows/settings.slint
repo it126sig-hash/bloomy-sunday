@@ -79,6 +79,7 @@ export component SettingsWindow inherits Window {
     preferred-height: 520px;
 
     in-out property <int> active-tab: 0;
+    in-out property <string> status-text: "";
     in property <[SettingsEntry]> entries: [];
     private property <[string]> tab-names: ["General", "Appearance", "Notch", "Dock", "Overlays", "About"];
     private property <[string]> tab-keys: ["general", "appearance", "notch", "dock", "overlays", "about"];
@@ -275,6 +276,27 @@ export component SettingsWindow inherits Window {
                                     TouchArea { clicked => { root.action-requested("quit"); } }
                                 }
                             }
+                        }
+                    }
+
+                    Rectangle {
+                        visible: root.status-text != "";
+                        height: root.status-text == "" ? 0px : 28px;
+                        border-radius: 7px;
+                        background: EthraTheme.settings-control-bg;
+                        border-width: 1px;
+                        border-color: EthraTheme.settings-control-border;
+
+                        Text {
+                            x: 10px;
+                            y: 0px;
+                            width: parent.width - 20px;
+                            height: parent.height;
+                            text: root.status-text;
+                            color: EthraTheme.text-secondary;
+                            font-size: 11px * EthraTheme.scale;
+                            vertical-alignment: center;
+                            overflow: elide;
                         }
                     }
                 }
