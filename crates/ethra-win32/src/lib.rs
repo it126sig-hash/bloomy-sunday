@@ -1,4 +1,5 @@
 pub mod alttab;
+pub mod autostart;
 pub mod audio;
 pub mod bluetooth;
 pub mod brightness;

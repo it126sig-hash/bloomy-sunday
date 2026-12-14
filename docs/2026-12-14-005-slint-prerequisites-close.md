@@ -76,7 +76,17 @@
 ### 2026-12-14 — Fase C5a — Autostart/About UI (`bloom-frontend`)
 - **File:** `ui/windows/settings.slint`.
 - **Implementasi:** Menambahkan toggle autostart dengan callback terpisah; tab About kini memuat entri Settings kategori `about` dan action `check-updates` dari host.
-- **Verifikasi:** `cargo check --locked --workspace` dan `git diff --check` PASS. Tombol diberi label “View Releases” karena host membuka halaman rilis, bukan menjalankan updater. **Checkpoint:** `a1a1d5b` + perbaikan label menyusul.
+- **Verifikasi:** `cargo check --locked --workspace` dan `git diff --check` PASS. Tombol diberi label “View Releases” karena host membuka halaman rilis, bukan menjalankan updater. **Checkpoint:** `a1a1d5b`, `324c14f`.
+
+### 2026-12-14 — Fase C5b — Autostart native (`bloom-rust`)
+- **File:** `crates/ethra-win32/src/autostart.rs`, `crates/ethra-win32/src/lib.rs`.
+- **Implementasi:** HKCU Run memakai RAII key handle; hanya menerima `bloom.exe` terpasang/hasil release, menolak `ethra-app.exe` dan target debug. Enable juga menandai `StartupApproved` secara best-effort; disable menghapus Run value.
+- **Verifikasi:** workspace check/Clippy/test PASS pada rerun (workspace 121 tes: ethra-app 11, core 58, win32 52), serta diff-check PASS. Satu kegagalan diagnostics pada run paralel pertama tidak terulang. **Checkpoint:** menunggu commit Orchestrator.
+
+### 2026-12-14 — Fase C5c — Autostart/About host (`bloom-rust`)
+- **File:** `crates/ethra-app/src/settings.rs`.
+- **Implementasi:** Inisialisasi dan callback toggle autostart menampilkan status serta mengembalikan kontrol saat gagal; `bloom-auto-update` muncul di About; tombol membuka halaman Releases tanpa mengklaim melakukan update check.
+- **Verifikasi:** workspace check, `cargo test --locked -p ethra-app` (11 lulus), dan diff-check PASS. **Checkpoint:** menunggu commit Orchestrator.
 
 ## 4. Ringkasan File Final
 
