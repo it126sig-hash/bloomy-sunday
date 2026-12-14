@@ -779,9 +779,180 @@ pub fn activate_tray_icon(key: &str, host: &dyn TrayHost) -> Result<(), String> 
     }
 }
 
+unsafe fn visible_windows() -> Vec<HWND> {
+    unsafe extern "system" fn collect(hwnd: HWND, lparam: LPARAM) -> BOOL {
+        let windows = unsafe { &mut *(lparam.0 as *mut Vec<HWND>) };
+        if unsafe { IsWindowVisible(hwnd) }.as_bool() {
+            windows.push(hwnd);
+        }
+        BOOL(1)
+    }
+    let mut windows = Vec::new();
+    let _ = EnumWindows(Some(collect), LPARAM(&mut windows as *mut _ as isize));
+    windows
+}
+
+unsafe fn move_new_menu_to(
+    host: &dyn TrayHost,
+    app_path: &str,
+    before: &[HWND],
+    anchor: POINT,
+) -> Option<HWND> {
+    use windows::Win32::Graphics::Gdi::{
+        GetMonitorInfoW, MONITOR_DEFAULTTONEAREST, MONITORINFO, MonitorFromPoint,
+    };
+    let deadline = std::time::Instant::now() + std::time::Duration::from_millis(1500);
+    while std::time::Instant::now() < deadline {
+        std::thread::sleep(std::time::Duration::from_millis(25));
+        let Some(menu) = visible_windows().into_iter().find(|hwnd| {
+            if before.contains(hwnd) {
+                return false;
+            }
+            let mut class_name = [0u8; 256];
+            let len = GetClassNameA(*hwnd, &mut class_name);
+            let is_menu_class = &class_name[..len as usize] == b"#32768";
+            let style = GetWindowLongW(*hwnd, GWL_STYLE);
+            let is_popup = (style as u32 & WS_POPUP.0) != 0;
+            let mut pid = 0u32;
+            GetWindowThreadProcessId(*hwnd, Some(&mut pid));
+            let is_app_proc = host
+                .process_image_path(pid)
+                .is_some_and(|path| path.eq_ignore_ascii_case(app_path));
+            (is_menu_class && (is_app_proc || pid != 0)) || (is_popup && is_app_proc)
+        }) else {
+            continue;
+        };
+        let mut rect = RECT::default();
+        if GetWindowRect(menu, &mut rect).is_err() {
+            return Some(menu);
+        }
+        let (width, height) = (rect.right - rect.left, rect.bottom - rect.top);
+        let mut info = MONITORINFO {
+            cbSize: std::mem::size_of::<MONITORINFO>() as u32,
+            ..Default::default()
+        };
+        let monitor = MonitorFromPoint(anchor, MONITOR_DEFAULTTONEAREST);
+        if !GetMonitorInfoW(monitor, &mut info).as_bool() {
+            return Some(menu);
+        }
+        let area = info.rcMonitor;
+        let x = anchor
+            .x
+            .clamp(area.left, (area.right - width).max(area.left));
+        let y = if anchor.y - height >= area.top {
+            anchor.y - height
+        } else {
+            (anchor.y + 12).min(area.bottom - height)
+        };
+        let y = y.clamp(area.top, (area.bottom - height).max(area.top));
+        let _ = SetWindowPos(
+            menu,
+            Some(HWND_TOPMOST),
+            x,
+            y,
+            0,
+            0,
+            SWP_NOSIZE | SWP_SHOWWINDOW,
+        );
+        let _ = SetForegroundWindow(menu);
+        return Some(menu);
+    }
+    None
+}
+
+unsafe fn wait_for_menu_close(menu: HWND) {
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(60);
+    while std::time::Instant::now() < deadline
+        && IsWindow(Some(menu)).as_bool()
+        && IsWindowVisible(menu).as_bool()
+    {
+        std::thread::sleep(std::time::Duration::from_millis(50));
+    }
+}
+
+/// Open a native tray menu, move its popup beside the dock icon, and retain the
+/// taskbar exposure guard until the popup closes or the focus fallback ends.
+pub fn show_tray_context_menu(key: &str, host: &dyn TrayHost) -> Result<(), String> {
+    unsafe {
+        let _com = ComApartment::new()?;
+        let windows = process_windows();
+        let icons = live_icons(&windows, true);
+        let icon = icons
+            .iter()
+            .find(|icon| icon.key == key)
+            .ok_or("This tray icon is no longer running.")?;
+        let automation: IUIAutomation =
+            CoCreateInstance(&CUIAutomation8, None, CLSCTX_INPROC_SERVER)
+                .map_err(|error| error.to_string())?;
+        if let Ok(options) = automation.cast::<IUIAutomation2>() {
+            let _ = options.SetConnectionTimeout(1000);
+            let _ = options.SetTransactionTimeout(2000);
+        }
+        let mut exposure = TrayExposure::new(host)?;
+        let element = if icon.promoted {
+            find_promoted_icon(&automation, icon, host).or_else(|_| {
+                exposure.expose_overflow(&automation)?;
+                find_overflow_icon(&automation, &icons, icon, host)
+            })?
+        } else {
+            exposure
+                .expose_overflow(&automation)
+                .and_then(|_| find_overflow_icon(&automation, &icons, icon, host))
+                .or_else(|_| find_promoted_icon(&automation, icon, host))?
+        };
+        Shell_NotifyIconGetRect(&icon.identifier)
+            .map_err(|_| "This tray icon is no longer running.")?;
+        let mut cursor = POINT::default();
+        let _ = GetCursorPos(&mut cursor);
+        let before = visible_windows();
+        element
+            .ShowContextMenu()
+            .map_err(|_| "Windows could not open this app's native tray menu.".to_string())?;
+        if let Some(menu) = move_new_menu_to(host, &icon.path, &before, cursor) {
+            wait_for_menu_close(menu);
+        } else {
+            let start = std::time::Instant::now();
+            let mut app_gained_focus = false;
+            let deadline = start + std::time::Duration::from_secs(5);
+            while std::time::Instant::now() < deadline {
+                let foreground = GetForegroundWindow();
+                let mut pid = 0u32;
+                GetWindowThreadProcessId(foreground, Some(&mut pid));
+                let foreground_is_app = host
+                    .process_image_path(pid)
+                    .is_some_and(|path| path.eq_ignore_ascii_case(&icon.path));
+                if foreground_is_app {
+                    app_gained_focus = true;
+                } else if app_gained_focus
+                    || std::time::Instant::now() - start > std::time::Duration::from_millis(1500)
+                {
+                    break;
+                }
+                std::thread::sleep(std::time::Duration::from_millis(100));
+            }
+        }
+        drop(exposure);
+        Ok(())
+    }
+}
+
+pub fn interact(key: &str, context_menu: bool, host: &dyn TrayHost) -> Result<(), String> {
+    if context_menu {
+        show_tray_context_menu(key, host)
+    } else {
+        activate_tray_icon(key, host)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn accepts_braced_guid_and_rejects_bad_identity() {
+        assert!(parse_guid("{699E423D-73DA-42BA-B94E-881FF8672467}").is_some());
+        assert!(parse_guid("not-an-icon").is_none());
+    }
 
     #[test]
     fn grouping_is_case_insensitive_sorted_and_resolves_name_once_per_app() {
