@@ -50,6 +50,28 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         std::mem::forget(timer);
     }
 
+    // Isolated rendering benchmark: this mode deliberately skips keyboard and mouse
+    // hooks so it can profile the panel while another Bloom instance is running.
+    if std::env::args().any(|arg| arg == "--perf-smoke") {
+        ui.set_alttab_position(SharedString::from(initial_settings.alttab_position.as_str()));
+        ui.set_alttab_empty_message(SharedString::from("Rendering performance profile"));
+        ui.set_alttab_open(true);
+        bridge::sync_overlay_click_through(&ui);
+
+        let weak = ui.as_weak();
+        let timer = Timer::default();
+        timer.start(TimerMode::Repeated, Duration::from_millis(200), move || {
+            if let Some(ui) = weak.upgrade() {
+                ui.set_alttab_open(!ui.get_alttab_open());
+                bridge::sync_overlay_click_through(&ui);
+            }
+        });
+        std::mem::forget(timer);
+
+        ui.run()?;
+        return Ok(());
+    }
+
     let mut alttab_hooks = bridge::alttab::init_alttab_bridge(&ui, &initial_settings)?;
     bridge::controls::init_controls_bridge(&ui, &initial_settings);
 
