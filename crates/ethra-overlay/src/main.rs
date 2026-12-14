@@ -68,6 +68,12 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         });
         std::mem::forget(timer);
 
+        let exit_timer = Timer::default();
+        exit_timer.start(TimerMode::SingleShot, Duration::from_secs(30), || {
+            let _ = slint::quit_event_loop();
+        });
+        std::mem::forget(exit_timer);
+
         ui.run()?;
         return Ok(());
     }
