@@ -5,7 +5,7 @@
 - **Base Commit:** `9611f44`
 - **Modul / Surface Terkait:** `slint-migration`
 - **Mode Tugas:** `REFACTOR`
-- **Status Keseluruhan:** `IN_PROGRESS`
+- **Status Keseluruhan:** `PENDING_MANUAL` — software gate lulus; smoke Windows wajib masih belum dijalankan.
 
 ## 1. Tujuan & Keputusan yang Disetujui User
 
@@ -66,10 +66,10 @@
 | **D11b2** | Layanan Bluetooth native dan lifecycle operasi | `bloom-rust` + `bloom-qa` | `DONE` | `e717c9b` | Service Win32 menerima EventSink, menangani list/audio connect/disconnect/discovery/pair/respond/unpair, memiliki watcher paired/discovery dan stop idempoten yang menolak operasi baru, membatalkan jawaban pairing dan drain callback/operasi aktif. Workspace 87 tes (32 Win32); Tauri 47 lulus/1 ignored; 13 warning Clippy Tauri lama. Tauri masih memakai implementasi lama sampai D11c; smoke perangkat Bluetooth belum dilakukan. |
 | **D11c** | Adapter command Bluetooth Tauri | `bloom-rust` + `bloom-qa` | `DONE` | `fb6eb02` | Adapter singleton `Arc<BluetoothService>` meneruskan nama/payload EventSink raw; enam command dan `spawn_blocking` tetap, `BtDevice` path lama dire-export. Setup memulai watcher asynchronously; kegagalan dicatat tanpa membatalkan setup. QA audit enam IPC declaration/registration/frontend arguments; workspace 87 tes, Tauri 45 lulus/1 ignored; smoke perangkat fisik masih perlu. Stop pada semua shutdown path dijadwalkan D11d. |
 | **D11d** | Shutdown Bluetooth sebelum cleanup taskbar/AppBar | `bloom-rust` + `bloom-qa` | `DONE` | `5cd71c3` | Stop berurutan di console-control, tray Quit/Restart, helper command Quit/Restart, updater before-exit dan RunEvent Exit fallback; no-op sebelum init/idempoten, error dicatat dan cleanup berlanjut. Exit fallback juga unregister AppBar sebelum restore taskbar; urutan Wi-Fi→Notifications dipertahankan. Workspace 87 tes, Tauri 45 lulus/1 ignored; smoke Bluetooth fisik belum dilakukan. |
-| **E** | Design system Slint untuk Settings | `bloom-frontend` | `TODO` | `-` | Theme dan komponen dasar belum diimplementasikan. |
-| **F** | Migrasi Settings window dan bridge | `bloom-rust` + `bloom-frontend` | `TODO` | `-` | Enam tab, 87 key, reload eksternal, dan operasi file/settings belum diimplementasikan. |
-| **G** | Lengkapi Overlay dan integrasi native | `bloom-rust` + `bloom-frontend` | `TODO` | `-` | Inventory masih menandai gap mixer/RGBA, hook/click-through dan cleanup end-to-end. |
-| **H** | QA independen dan finalisasi docs | `bloom-qa` + `bloom-docs` | `TODO` | `-` | Software QA setelah implementasi; smoke Windows dicatat sesuai bukti, tidak diasumsikan lulus. |
+| **E** | Design system Slint untuk Settings | `bloom-frontend` | `DONE` | `bdf4ac3`, `c77c6ea` | Token dan kontrol reusable selesai; theme mendukung light/dark/custom/adaptive serta accent, text, opacity, saturation/brightness, performance dan scale. |
+| **F** | Migrasi Settings window dan bridge | `bloom-rust` + `bloom-frontend` | `DONE` | `c77c6ea` | Enam tab; catalog membaca 71 setting editable dari `SETTINGS.md`; store, reload eksternal, import/export/reset, autostart dan About host terhubung. Tauri tetap host produksi. |
+| **G** | Lengkapi Overlay dan integrasi native | `bloom-rust` + `bloom-frontend` | `DONE` (software) | `9876b97` | Sidecar tetap diluncurkan Tauri; fitur Overlay dan bridge tersedia. Shutdown menghentikan/menunggu sidecar pada Quit/Restart, console-control, window close dan Exit fallback. Smoke visual/runtime tetap pending. |
+| **H** | QA independen dan finalisasi docs | `bloom-qa` + `bloom-docs` | `PENDING_MANUAL` | `c77c6ea`, `9876b97` | QA software PASS: workspace 125 tes, Tauri 37 lulus/1 ignored, check/Clippy/diff-check lulus. Manual smoke Windows belum ada bukti; jangan tutup #003 atau mulai #002 sampai checklist manual selesai. |
 
 ## 3. Log Progres & Debugging
 
@@ -353,7 +353,8 @@
 ## 4. Ringkasan File Final
 
 - **Fase C:** `DONE`. EventSink, producer Alt+Tab/mouse, settings lock/path, hook shutdown, dan lifecycle WindowController siap sebagai fondasi migrasi fitur.
-- **Fase D:** software gate `DONE` pada D17; D12–D17 beserta workspace/Tauri QA dicatat selesai di `docs/work-log.md` pada 2026-12-14, checkpoint `37f6b87`. Manual Windows smoke lintas domain masih pending dan tidak dihitung sebagai hasil software gate.
-- **Fase E–G:** belum dikerjakan; Settings Slint/bridge belum ada dan Overlay masih mempunyai gap paritas/integrasi. Ini sisa implementasi utama #003.
-- **Fase H:** belum dikerjakan; perlu QA independen setelah E–G, disertai daftar smoke Windows dengan status berbasis bukti.
+- **Fase D:** software gate `DONE` pada D17; penutupan lifecycle sidecar ditambahkan pada #005 D4 (`9876b97`). Manual Windows smoke lintas domain tetap pending dan tidak dihitung sebagai hasil software gate.
+- **Fase E–F:** `DONE` pada #005; Settings Slint enam tab dan host bridge menggunakan data `SETTINGS.md` tanpa mengubah key, tipe nilai atau path kanonis. Tema memiliki parity mode light/dark/custom/adaptive.
+- **Fase G:** `DONE` untuk software; Overlay Slint tetap sidecar di host Tauri, dengan lifecycle shutdown sidecar terhubung pada semua jalur yang diaudit.
+- **Fase H:** QA software independen `PASS`; keseluruhan #003 berstatus `PENDING_MANUAL` sampai checklist smoke Windows pada Fase B/D dan Settings/Overlay dijalankan serta dicatat. #002 belum siap dimulai.
 - **Risiko tersisa:** perbaikan settings bila file kanonis malformed masih manual; `PostThreadMessageW` yang gagal berulang dapat menghalangi unhook sebelum process exit; operasi HWND harus dilakukan pada thread/context DPI yang sesuai.
