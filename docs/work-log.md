@@ -11,8 +11,9 @@
 | Urutan | Tanggal | Modul / Area | Mode / Tier | Judul Pekerjaan | Status | Work Doc / Referensi | Commit |
 |---|---|---|---|---|---|---|---|
 | `#001` | `2026-12-12` | `docs` / `orchestrator` | `CHORE` / `LITE` | Inventaris kode migrasi Slint, autorun `/bloom-orchestrator`, aturan wajib baca inventaris, log pekerjaan & tanggal+urutan plan | `COMPLETED` | [code-inventory.md](./code-inventory.md) | `docs(orchestrator)` |
-| `#003` | `2026-12-12` | `slint-migration` | `REFACTOR` / `FULL` | Menuntaskan prasyarat Slint sebelum Notch | `IN_PROGRESS` | [work doc #003](./2026-12-12-003-slint-prerequisites.md), [CD continuation](./2026-12-13-003-cd-completion.md) | `A1 1c543f7`, `A2 a8c5955`, `B1 a8b6bff/92bc6f9`, `B2a fa817ac`, `B2b 01b9224`, `B3 9c27f22`, `C1 24474d9`, `C2a 532db39`, `C2b1 586aa2a`, `C2b2a 678d0c9`, `C2b2b 57facf2`, `C2b2c 6465d1c`, `C3a 78296ae`, `C3b 3320249`, `C4 b053ab4`, `C5 ff1cff7`, `C6a d9d53be`, `C6b 8ef18ab`, `C7 0392936/8761be1`, `C8 2fcb364`, `D1 b867ace`, `D2 4edd5a1`, `D3 519721d`, `D4 56cf52a`, `D5 0829b67`, `D6a fba18d6`, `D6b 4f43cf3`, `D7 084a9ca`, `D8a 675dc8b`, `D8b ebcaead`, `D11a a618302`, `D11b1 66dd4ac`, `D11b2 e717c9b`, `D11c fb6eb02`, `D11d 5cd71c3`, `D12a c85ed8f`, `D12b 075095e`, `D12b2 f2116ef`, `D12c 109739b`, `D12d cbb1c4d`, `D12d2 c3f0a77`, `D12e 4436207` |
+| `#003` | `2026-12-12` | `slint-migration` | `REFACTOR` / `FULL` | Menuntaskan prasyarat Slint sebelum Notch | `PENDING_MANUAL` — software PASS; smoke Windows belum dilakukan | [work doc #003](./2026-12-12-003-slint-prerequisites.md), [CD continuation](./2026-12-13-003-cd-completion.md), [closeout #005](./2026-12-14-005-slint-prerequisites-close.md) | checkpoint historis tercatat di work doc; penutupan software #005: C6 `a71f72a`, C7 `c77c6ea`, D4 `9876b97`, docs F1 `17e62ff` |
 | `#004` | `2026-12-14` | `overlay` / `slint-migration` | `UI_POLISH` / `FULL` | Perbaikan visual overlay dan target animasi 60 fps | `PARTIAL` — render Slint 62–65 fps dan QA software PASS; screenshot visual dan DWM pending | [plan #004](./2026-12-14-004-overlay-polish-plan.md), [work doc #004](./2026-12-14-004-overlay-polish.md) | `f21a574`, `89675b5`, `a72be3a`, `4c8289d` |
+| `#005` | `2026-12-14` | `slint-migration` / `settings` / `overlay` | `REFACTOR` / `FULL` | Menuntaskan prasyarat Slint #003 sebelum Notch | `PENDING_MANUAL` — seluruh software gates PASS; manual Windows smoke belum dilakukan | [plan #005](../implementation_plan-005-close-slint-prerequisites.md), [work doc #005](./2026-12-14-005-slint-prerequisites-close.md) | `C6 a71f72a`, `C7 c77c6ea`, `D4 9876b97`, `docs F1 17e62ff`; F2 docs checkpoint menyusul |
 
 ---
 
@@ -108,3 +109,12 @@
   3. QA software PASS: build release, workspace `cargo check --locked`, `cargo clippy --locked --workspace`, `cargo test --locked --workspace` (112 tes) dan diff-check. Tidak ditemukan bottleneck render yang membenarkan optimasi tambahan.
   4. CUA tidak menemukan HWND benchmark untuk screenshot. Verifikasi visual kontur, interaksi, posisi kiri/kanan, DPI/AppBar dan presentasi DWM masih perlu dilakukan; proses diagnostik sudah dihentikan.
   5. Mode `--perf-smoke` ditambah auto-exit 30 detik agar uji realtime tidak menahan terminal; build release terisolasi lulus. Checkpoint `4c8289d`.
+
+### `#005` — `[2026-12-14]` Penutupan software prasyarat Slint #003
+- **Status:** `PENDING_MANUAL` — QA software independen PASS; #003 tetap pending sampai smoke Windows dicatat.
+- **Apa saja yang dikerjakan:**
+  1. Menambahkan Settings Slint enam tab dengan catalog dari `SETTINGS.md`, shared settings path/file lock, external reload, reset/import/export, autostart/About serta palette light/dark/custom/adaptive. Key `bloom-*` dan format nilai string tidak berubah. Checkpoint C6 `a71f72a`, C7 `c77c6ea`.
+  2. Mempertahankan Tauri/React sebagai jalur produksi dan Overlay Slint sebagai sidecar; sidecar kini dihentikan dan ditunggu pada tray/command Quit/Restart, console-control, window close dan Exit fallback. Checkpoint D4 `9876b97`.
+  3. QA independen PASS: workspace check/Clippy/tests (125 lulus), Tauri check/Clippy/tests (37 lulus, 1 ignored), dan diff-check. Tujuh warning Clippy Tauri berasal dari kode lama.
+  4. Menyelaraskan tracker #003, code inventory, roadmap, work log dan module docs melalui F1 (`17e62ff`) dan F2 (checkpoint docs dicatat setelah commit Orchestrator).
+  5. Manual smoke Windows untuk Settings, Overlay, taskbar/AppBar, tray dan domain native masih pending; capture sebelumnya tidak membuktikan UI Bloom dan desktop digunakan, sehingga tidak dinyatakan lulus. Jangan mulai #002 sebelum checklist manual selesai.

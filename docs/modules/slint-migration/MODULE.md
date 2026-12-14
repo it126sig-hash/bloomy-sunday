@@ -9,8 +9,9 @@ Migrasikan Bloom dari Tauri + React ke host Slint secara bertahap, sambil menjag
 - `ethra-core`: DTO, event typed, settings store, dan logika platform-agnostik.
 - `ethra-win32`: operasi Windows dan adapter `WindowController` berbasis HWND.
 - `ethra-overlay`: sidecar Overlay Slint selama transisi.
-- `ethra-app`: PoC host Slint; belum menjadi host produksi pengganti Tauri.
-- `src-tauri`: tetap menjadi aplikasi aktif; wrapper kompatibilitas dipertahankan selama port domain.
+- `ethra-app`: host Slint mandiri; `--settings` menjalankan Settings Slint enam tab untuk migrasi side-by-side. Belum menggantikan host produksi.
+- `ethra-overlay`: sidecar Overlay Slint yang diluncurkan host Tauri selama transisi.
+- `src-tauri`: tetap menjadi aplikasi produksi aktif; wrapper kompatibilitas dipertahankan selama port domain.
 
 ## Invarian
 
@@ -18,6 +19,8 @@ Migrasikan Bloom dari Tauri + React ke host Slint secara bertahap, sambil menjag
 - Payload event memakai nama dan bentuk raw yang kompatibel dengan listener lama.
 - Pemanggil `WindowController` harus menyelaraskan lifetime HWND; validasi dan pemakaian native handle tidak atomik.
 - Semua jalur lifecycle produksi harus mempertahankan pemulihan taskbar dan pembersihan AppBar.
+- Host Tauri harus menghentikan dan menunggu Overlay sidecar pada Quit/Restart, console-control, window close dan Exit fallback. Perbaikan #005 D4 menutup ownership proses sidecar; itu bukan bukti manual bahwa native hook/window berperilaku baik di desktop.
+- Settings Slint memakai catalog `SETTINGS.md` dan `%APPDATA%/bloom/settings.json`; key `bloom-*` dan nilai string tetap kompatibel. Tauri/React tetap aktif sampai cutover Fase 7.
 
 ## Change Log
 
@@ -71,3 +74,6 @@ Migrasikan Bloom dari Tauri + React ke host Slint secara bertahap, sambil menjag
 - 2026-12-14: D15b memindahkan writer brightness internal WMI dan monitor fisik eksternal DXVA2/DDC/CI ke `ethra-win32::brightness`; feature `Win32_System_Wmi` ditambahkan pada crate Win32. Adapter Tauri mempertahankan sender/lifecycle, coalescing latest-value, clamp 0–100 dan kontrak event/command. QA PASS; workspace/Tauri check, Clippy, tests dan diff-check lulus; 8 warning Clippy Tauri lama di luar scope. Smoke panel internal dan monitor eksternal pending. Checkpoint `cf7f410`.
 - 2026-12-14: D16 memindahkan PrintWindow/GDI HWND thumbnail capture ke `ethra-win32::thumbnail` dan menjadikan Tauri utility delegator tipis; tiga caller/cache tetap sama dan handle memakai RAII. QA awal menemukan bitmap masih terpilih saat `GetDIBits`; deselect sebelum call dan destroy DC sebelum bitmap memperbaikinya. QA final PASS; workspace 4/58/50, Tauri 37 passed/1 ignored; check/Clippy/tests/diff-check lulus, 7 warning Tauri lama. Smoke thumbnail Windows pending; WIC icon helpers tetap terpisah. Checkpoint `9dacfb1`.
 - 2026-12-14: D17 software backend gate PASS. Console-control handler menggunakan AppHandle dari `OnceLock` untuk melepas AppBar dan restore taskbar saat Ctrl-C/Break/Close; RunEvent Exit menetapkan shutdown flag sebelum cleanup. Independent Explorer dan QA PASS; workspace 4/58/50 tests, Tauri 37 passed/1 ignored, check/Clippy/tests/diff-check lulus, 7 warning Clippy Tauri lama. Manual Windows smoke lintas tray, taskbar/AppBar, Dock Extras, audio, brightness, thumbnail, Wi-Fi/Bluetooth dan Shelf/OLE tetap pending. Checkpoint `37f6b87`.
+- 2026-12-14: #005 C7 melengkapi tema Settings Slint light/dark/custom/adaptive, accent/text, opacity, performance, HSL saturation/brightness dan scale; workspace software tests 125 PASS. Checkpoint `c77c6ea`.
+- 2026-12-14: #005 D4 membuat host Tauri menghentikan dan menunggu Overlay sidecar pada tray/command Quit/Restart, console-control, native window close dan Exit fallback; cleanup mencatat kegagalan tanpa melewati pemulihan taskbar/AppBar. Checkpoint `9876b97`.
+- 2026-12-14: Independent QA #005 PASS untuk software: workspace check/Clippy/tests (125), Tauri check/Clippy/tests (37 passed, 1 ignored), dan diff-check; Tauri Clippy memiliki 7 warning lama. #003 tetap `PENDING_MANUAL`: smoke Settings/Overlay dan domain Windows native belum diverifikasi. Jangan mulai migrasi Notch #002 sebelum checklist manual selesai.
