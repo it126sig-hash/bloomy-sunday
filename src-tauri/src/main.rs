@@ -76,7 +76,7 @@ fn spawn_slint_overlay_sidecar(app: &tauri::AppHandle) {
         return;
     }
     if let Some(ov) = app.get_webview_window("overlay") {
-        let _ = ov.close();
+        let _ = ov.destroy();
     }
     let candidate = std::env::current_exe().ok().and_then(|exe| {
         let sibling = exe.with_file_name("ethra-overlay.exe");
