@@ -558,8 +558,18 @@ unsafe extern "system" fn keyboard_hook_proc(
                 || (GetAsyncKeyState(VK_RMENU.0 as i32) as u16 & 0x8000) != 0;
 
             let is_switch_key = vk_code == VK_TAB || vk_code == VK_OEM_3;
+            // A clicked/pinned drawer owns keyboard input. Do not intercept
+            // editing/navigation keys that Slint must receive in that window.
+            let mut foreground_pid = 0;
+            GetWindowThreadProcessId(GetForegroundWindow(), Some(&mut foreground_pid));
+            let drawer_has_focus = foreground_pid == std::process::id();
 
-            if is_switch_key && (is_alt_down || ALT_TAB_ACTIVE.load(Ordering::Relaxed)) {
+            if is_switch_key
+                && (is_alt_down
+                    || (ALT_TAB_ACTIVE.load(Ordering::Relaxed)
+                        && !ALT_TAB_PINNED.load(Ordering::Relaxed)
+                        && !drawer_has_focus))
+            {
                 if is_down {
                     let is_shift =
                         (GetAsyncKeyState(VK_SHIFT.0 as i32) as u16 & 0x8000) != 0;
@@ -595,7 +605,9 @@ unsafe extern "system" fn keyboard_hook_proc(
             }
 
             if ALT_TAB_ACTIVE.load(Ordering::Relaxed) {
-                if is_down {
+                // Pinned drawers own native focus: Slint handles menu Escape,
+                // Return and arrow navigation, while ordinary text passes through.
+                if is_down && !drawer_has_focus {
                     if vk_code == VK_ESCAPE {
                         ALT_TAB_ACTIVE.store(false, Ordering::SeqCst);
                         ALT_TAB_PINNED.store(false, Ordering::SeqCst);

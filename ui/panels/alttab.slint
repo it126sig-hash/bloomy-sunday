@@ -85,6 +85,16 @@ export component AltTabPanel inherits Rectangle {
         border-bottom-right-radius: position == "left" ? 22px : 0px;
         clip: true;
 
+    // Consume clicks in drawer padding/gaps rather than letting them hit the
+    // fullscreen outside-click area behind the panel.
+    TouchArea {
+        clicked => {
+            if (root.context-menu-open) {
+                root.dismiss-context-menu();
+            }
+        }
+    }
+
     key-scope := FocusScope {
         width: parent.width;
         height: parent.height;
@@ -200,21 +210,36 @@ export component AltTabPanel inherits Rectangle {
                     animate background { duration: 120ms; }
 
                     row-touch := TouchArea {
+                        private property <bool> left-pressed: false;
+                        private property <bool> right-pressed: false;
                         mouse-cursor: pointer;
                         pointer-event(ev) => {
-                            if (ev.kind == PointerEventKind.down && ev.button == PointerEventButton.right) {
-                                root.open-context-menu(idx, self.mouse-x + 12px, self.mouse-y + 58px + idx * 56px);
+                            if (ev.kind == PointerEventKind.down) {
+                                self.left-pressed = ev.button == PointerEventButton.left;
+                                self.right-pressed = ev.button == PointerEventButton.right;
                             }
-                        }
-                        clicked => {
-                            if (root.context-menu-open) {
-                                root.dismiss-context-menu();
-                            } else {
-                                root.select-row(idx);
+                            if (ev.kind == PointerEventKind.up) {
+                                if (self.has-hover && ev.button == PointerEventButton.right && self.right-pressed) {
+                                    root.open-context-menu(idx,
+                                        self.absolute-position.x + self.mouse-x - root.absolute-position.x,
+                                        self.absolute-position.y + self.mouse-y - root.absolute-position.y);
+                                } else if (self.has-hover && ev.button == PointerEventButton.left && self.left-pressed) {
+                                    if (root.context-menu-open) {
+                                        root.dismiss-context-menu();
+                                    } else {
+                                        root.select-row(idx);
+                                    }
+                                }
+                                self.left-pressed = false;
+                                self.right-pressed = false;
+                            }
+                            if (ev.kind == PointerEventKind.cancel) {
+                                self.left-pressed = false;
+                                self.right-pressed = false;
                             }
                         }
                         moved => {
-                            if (idx != root.selected-index) {
+                            if (!root.context-menu-open && idx != root.selected-index) {
                                 root.hover-row(idx);
                             }
                         }

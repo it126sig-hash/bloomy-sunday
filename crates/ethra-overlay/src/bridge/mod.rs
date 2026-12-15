@@ -8,6 +8,10 @@ use ethra_win32::window::{
 };
 use slint::winit_030::WinitWindowAccessor;
 use slint::{ComponentHandle, PhysicalPosition, PhysicalSize};
+use windows::Win32::UI::Input::KeyboardAndMouse::SetFocus;
+use windows::Win32::UI::WindowsAndMessaging::{
+    GetWindowLongPtrW, SetForegroundWindow, SetWindowLongPtrW, GWL_EXSTYLE, WS_EX_NOACTIVATE,
+};
 
 /// Resize and position the Slint `OverlayWindow` to cover the target monitor's work area
 /// (the region not occupied by the taskbar).
@@ -36,6 +40,26 @@ pub fn sync_overlay_click_through(ui: &OverlayWindow) {
         // winit rewrites the extended style when its own flags change, so re-assert ours.
         apply_overlay_styles(hwnd);
         set_click_through(hwnd, click_through);
+        // The Alt+Tab drawer contains text input. OSDs stay nonactivating, but
+        // reapplying overlay styles must not disable drawer keyboard focus.
+        if ui.get_alttab_open() {
+            unsafe {
+                let style = GetWindowLongPtrW(hwnd, GWL_EXSTYLE);
+                SetWindowLongPtrW(hwnd, GWL_EXSTYLE, style & !(WS_EX_NOACTIVATE.0 as isize));
+            }
+        }
+    }
+}
+
+/// Give a pinned drawer native keyboard focus before focusing its TextInput.
+/// Transient Alt+Tab and OSD opens must not steal focus automatically.
+pub fn focus_overlay_for_search(ui: &OverlayWindow) {
+    sync_overlay_click_through(ui);
+    if let Some(hwnd) = hwnd_from_handle(&ui.window().window_handle()) {
+        unsafe {
+            let _ = SetForegroundWindow(hwnd);
+            let _ = SetFocus(Some(hwnd));
+        }
     }
 }
 
