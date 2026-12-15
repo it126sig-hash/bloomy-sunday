@@ -367,6 +367,12 @@
 - **Verifikasi:** QA independen remediation PASS; workspace 87 tes, Tauri 45 lulus/1 ignored, check/Clippy/rustfmt/diff-check PASS; 13 warning Tauri sudah ada sebelumnya. Urutan Wi-Fi→Notifications tetap. **Checkpoint:** `5cd71c3`.
 - **Batas:** Operasi Bluetooth nyata belum smoke-tested; seluruh jalur cleanup telah terhubung secara statis.
 
+### 2026-12-15 — Klarifikasi observasi HWND Overlay (#009)
+
+- `cargo run --locked -p ethra-overlay -- --perf-smoke` berakhir dengan exit code `0`. Probe proses Windows menemukan HWND berjudul `ETHRA Overlay`, `Responding=True`, dan window terlihat setelah setup native berjalan.
+- Sampel pada detik 1 dan 2 menunjukkan `WS_EX_TOOLWINDOW`, `WS_EX_NOACTIVATE`, dan `WS_EX_TOPMOST` aktif. Jendela tetap tidak muncul pada `cua.listWindows()`; bukti ini mengoreksi interpretasi percobaan sebelumnya: CUA tidak menemukan HWND, tetapi OS memang membuatnya.
+- Ini belum membuktikan tampilan visual atau interaksi Overlay. Smoke visual, click-through, hooks, taskbar/AppBar, tray, dan domain native tetap pending; status #003 tetap `PENDING_MANUAL` dan Notch #002 belum boleh dimulai.
+
 ## 4. Ringkasan File Final
 
 - **Fase C:** `DONE`. EventSink, producer Alt+Tab/mouse, settings lock/path, hook shutdown, dan lifecycle WindowController siap sebagai fondasi migrasi fitur.

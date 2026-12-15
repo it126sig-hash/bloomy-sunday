@@ -17,6 +17,7 @@
 | `#006` | `2026-12-14` | `slint-migration` / `settings` | `BUGFIX` / `LITE` | Perbaiki clipping repeater Settings dan smoke enam tab Windows | `COMPLETED` — Settings smoke PASS; percobaan ulang Overlay/host tidak menghasilkan HWND; sisa smoke native tetap di #003 | [work doc #003](./2026-12-12-003-slint-prerequisites.md) | `b4eb3a3` |
 | `#007` | `2026-12-14` | `slint-migration` / `ethra-app` / `ethra-overlay` | `SMOKE` / `LITE` | Jalankan host Slint mandiri tanpa Tauri | `COMPLETED` — Bloom Settings tampil; Overlay perf smoke exit 0, tetapi HWND tidak tertangkap; #003 tetap `PENDING_MANUAL` | [work doc #003](./2026-12-12-003-slint-prerequisites.md) | docs checkpoint |
 | `#008` | `2026-12-14` | `slint-migration` / `settings` | `BUGFIX` / `LITE` | Pusatkan toggle vertikal pada baris Settings Slint | `COMPLETED` — `cargo check --locked -p ethra-app` PASS; verifikasi visual setelah build belum dilakukan | [komponen toggle](../ui/components/settings_controls.slint) | menunggu checkpoint |
+| `#009` | `2026-12-15` | `slint-migration` / `ethra-overlay` | `REFACTOR` / `FULL` | Diagnosis launch Overlay Slint tanpa window terdeteksi | `COMPLETED` — HWND terlihat/aktif; CUA tidak menginventarisasikannya; #003 tetap `PENDING_MANUAL` | [plan #009](../implementation_plan-009-overlay-launch-diagnosis.md), [work doc #009](./2026-12-15-009-overlay-launch-diagnosis.md) | menunggu checkpoint docs |
 
 ---
 
@@ -141,3 +142,11 @@
 - **Rencana LITE:** 1) periksa layout komponen toggle bersama, 2) pusatkan track toggle terhadap tinggi baris, 3) jalankan pemeriksaan build dan catat hasil.
 - Membungkus track dalam area kontrol setinggi baris dan menempatkannya di tengah; label, deskripsi, ukuran track, dan aksi toggle tidak berubah.
 - `cargo check --locked -p ethra-app` PASS; pemeriksaan visual Settings setelah perubahan belum dilakukan.
+
+### `#009` — `[2026-12-15]` Diagnosis launch Overlay Slint
+
+- **Status:** `COMPLETED` untuk diagnosis; gate manual #003 tetap `PENDING_MANUAL`.
+- **Plan:** 1) audit startup dan mode `--perf-smoke`, 2) amati proses/HWND/style native selama setup, 3) sinkronkan kesimpulan dan blocker.
+- `cargo run --locked -p ethra-overlay -- --perf-smoke` keluar dengan kode `0`. Probe Windows melihat HWND berjudul `ETHRA Overlay`, `Responding=True`, visible setelah setup native, dan bounds monitor `48,0`–`1920,1200`.
+- Pada detik 1/2, bit `WS_EX_TOOLWINDOW`, `WS_EX_NOACTIVATE`, dan `WS_EX_TOPMOST` aktif. `cua.listWindows()` tidak menampilkan window tersebut, sehingga laporan lama “HWND tidak ditemukan” dikoreksi menjadi keterbatasan inventaris CUA; penyebab filter CUA tidak dapat dipastikan dari API yang tersedia.
+- Tidak ada kode produksi yang diubah. Visual/interaksi, click-through, DWM, hooks, taskbar/AppBar, tray dan smoke domain native belum terverifikasi; Notch #002 tetap tertahan.

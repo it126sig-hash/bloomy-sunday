@@ -24,6 +24,7 @@ Migrasikan Bloom dari Tauri + React ke host Slint secara bertahap, sambil menjag
 
 ## Change Log
 
+- 2026-12-15: #009 membuktikan proses `ethra-overlay --perf-smoke` membuat HWND Windows yang terlihat dan responsif setelah setup; CUA tidak memasukkannya ke inventaris window. Koreksi ini mengubah diagnosis “tidak ada HWND” menjadi masalah observabilitas, tetapi bukan visual smoke PASS. Prasyarat #003 tetap `PENDING_MANUAL`; Notch belum boleh dimulai.
 - 2026-12-14: #008 mengubah `SettingsToggleRow` agar track toggle dipusatkan vertikal terhadap tinggi baris, baik dengan maupun tanpa deskripsi. `cargo check --locked -p ethra-app` lulus; visual smoke belum dilakukan.
 - 2026-12-13: C2b memetakan 40 `ShellEvent`; C3 menambahkan adapter EventSink dan WindowController untuk PoC; D1 memindahkan `MediaSessionItem` ke core; D2 memindahkan logger diagnostik dengan wrapper Tauri kompatibel. Detail verifikasi ada di [work doc #003](../../2026-12-12-003-slint-prerequisites.md).
 - 2026-12-13: D3 menyatukan `AudioSessionInfo` ke `ethra-core::audio`, menambahkan serialisasi, dan menjaga export Tauri lama.
