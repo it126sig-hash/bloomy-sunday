@@ -16,9 +16,9 @@ Memperbaiki `bun run tauri dev` saat `ETHRA_SLINT_OVERLAY=1` memicu quit Tauri k
 
 | Fase | Lingkup | Status | Checkpoint | Catatan |
 |---|---|---|---|---|
-| A | Ubah disposal window overlay hybrid tanpa `CloseRequested` Quit | `DONE` | `bloom fix` | `.close()` diganti `.destroy()` di `src-tauri/src/main.rs`. |
+| A | Ubah disposal window overlay hybrid tanpa `CloseRequested` Quit | `DONE` | `0060fa6` | `.close()` diganti `.destroy()` di `src-tauri/src/main.rs`. |
 | B | QA check/Clippy dan caller/lifecycle audit | `DONE` | `QA PASS` | Check, Clippy, CodeGraph audit, dan diff-check lulus. |
-| C | Smoke runtime hybrid dan finalisasi docs | `DONE` | menunggu commit docs | Bloom dan sidecar hidup tanpa startup error; Ctrl+C memulihkan taskbar dan menghentikan sidecar. Visual/interaksi masih pending. |
+| C | Smoke runtime hybrid dan finalisasi docs | `DONE` | `docs checkpoint` | Bloom dan sidecar hidup tanpa startup error; Ctrl+C memulihkan taskbar dan menghentikan sidecar. Visual/interaksi masih pending. |
 
 ## 3. RCA Awal
 

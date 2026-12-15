@@ -25,6 +25,7 @@ Overlay legacy memakai webview Tauri `overlay` (`src/Overlay.tsx`); hybrid Slint
 
 ## Change log
 
+- [2026-12-15] [BUGFIX] Hybrid startup mengganti disposal overlay WebView dari `close()` menjadi `destroy()` agar `CloseRequested` handler tidak menganggap pergantian ke sidecar Slint sebagai Quit. QA check/Clippy PASS; hybrid smoke membuktikan Bloom+sidecar hidup dan Ctrl+C mengembalikan taskbar. Visual/interaksi Overlay tetap pending (#010).
 - [2026-12-14] [UI_POLISH] Kontur bersama pada panel Alt+Tab dan controls, border sisi terpasang dibuka; QA statis PASS. Verifikasi visual dan 60 fps belum dilakukan (`f21a574`, plan #004).
 - [2026-12-14] [UI_POLISH] Tambah mode `--perf-smoke` tanpa hooks; profiling release menunjukkan 62–65 fps hitungan Slint. QA workspace PASS (112 tes); validasi visual dan DWM tetap pending (`a72be3a`, plan #004).
 - [2026-12-14] [UI_POLISH] Mode `--perf-smoke` keluar otomatis setelah 30 detik agar pengukuran tak memerlukan penutupan proses manual; build release lulus (plan #004).

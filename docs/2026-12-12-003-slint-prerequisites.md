@@ -373,6 +373,12 @@
 - Sampel pada detik 1 dan 2 menunjukkan `WS_EX_TOOLWINDOW`, `WS_EX_NOACTIVATE`, dan `WS_EX_TOPMOST` aktif. Jendela tetap tidak muncul pada `cua.listWindows()`; bukti ini mengoreksi interpretasi percobaan sebelumnya: CUA tidak menemukan HWND, tetapi OS memang membuatnya.
 - Ini belum membuktikan tampilan visual atau interaksi Overlay. Smoke visual, click-through, hooks, taskbar/AppBar, tray, dan domain native tetap pending; status #003 tetap `PENDING_MANUAL` dan Notch #002 belum boleh dimulai.
 
+### 2026-12-15 — Perbaikan startup hybrid Tauri/Slint (#010)
+
+- RCA: penutupan window Tauri `overlay` dengan `.close()` menjalankan `CloseRequested` handler yang memanggil jalur Quit; penghentian Bluetooth watcher lalu berlomba dengan startup async dan menghasilkan pesan `Bluetooth service is stopped`.
+- Fix `src-tauri/src/main.rs` mengganti `.close()` dengan `.destroy()` saat hybrid sidecar mengganti WebView. QA check/Clippy/CodeGraph/diff-check PASS. Hybrid smoke sesudah fix mempertahankan Bloom dan sidecar tanpa pesan Bluetooth; Ctrl+C menghentikan keduanya dan memulihkan taskbar (visible, marker tidak ada).
+- Smoke visual/interaksi, tray, AppBar pada seluruh exit path, dan domain native tetap pending; #003 belum ditutup.
+
 ## 4. Ringkasan File Final
 
 - **Fase C:** `DONE`. EventSink, producer Alt+Tab/mouse, settings lock/path, hook shutdown, dan lifecycle WindowController siap sebagai fondasi migrasi fitur.

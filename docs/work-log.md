@@ -18,6 +18,7 @@
 | `#007` | `2026-12-14` | `slint-migration` / `ethra-app` / `ethra-overlay` | `SMOKE` / `LITE` | Jalankan host Slint mandiri tanpa Tauri | `COMPLETED` — Bloom Settings tampil; Overlay perf smoke exit 0, tetapi HWND tidak tertangkap; #003 tetap `PENDING_MANUAL` | [work doc #003](./2026-12-12-003-slint-prerequisites.md) | docs checkpoint |
 | `#008` | `2026-12-14` | `slint-migration` / `settings` | `BUGFIX` / `LITE` | Pusatkan toggle vertikal pada baris Settings Slint | `COMPLETED` — `cargo check --locked -p ethra-app` PASS; verifikasi visual setelah build belum dilakukan | [komponen toggle](../ui/components/settings_controls.slint) | menunggu checkpoint |
 | `#009` | `2026-12-15` | `slint-migration` / `ethra-overlay` | `REFACTOR` / `FULL` | Diagnosis launch Overlay Slint tanpa window terdeteksi | `COMPLETED` — HWND terlihat/aktif; CUA tidak menginventarisasikannya; #003 tetap `PENDING_MANUAL` | [plan #009](../implementation_plan-009-overlay-launch-diagnosis.md), [work doc #009](./2026-12-15-009-overlay-launch-diagnosis.md) | menunggu checkpoint docs |
+| `#010` | `2026-12-15` | `overlay` / `Tauri startup` | `BUGFIX` / `FULL` | Perbaiki startup Overlay Slint hybrid | `COMPLETED` — hybrid hidup dengan sidecar; Bluetooth error hilang; taskbar pulih saat Ctrl+C; smoke visual/domain #003 tetap pending | [plan #010](../implementation_plan-010-hybrid-overlay-startup.md), [work doc #010](./2026-12-15-010-hybrid-overlay-startup.md) | kode `0060fa6`; docs checkpoint |
 
 ---
 
@@ -150,3 +151,12 @@
 - `cargo run --locked -p ethra-overlay -- --perf-smoke` keluar dengan kode `0`. Probe Windows melihat HWND berjudul `ETHRA Overlay`, `Responding=True`, visible setelah setup native, dan bounds monitor `48,0`–`1920,1200`.
 - Pada detik 1/2, bit `WS_EX_TOOLWINDOW`, `WS_EX_NOACTIVATE`, dan `WS_EX_TOPMOST` aktif. `cua.listWindows()` tidak menampilkan window tersebut, sehingga laporan lama “HWND tidak ditemukan” dikoreksi menjadi keterbatasan inventaris CUA; penyebab filter CUA tidak dapat dipastikan dari API yang tersedia.
 - Tidak ada kode produksi yang diubah. Visual/interaksi, click-through, DWM, hooks, taskbar/AppBar, tray dan smoke domain native belum terverifikasi; Notch #002 tetap tertahan.
+
+### `#010` — `[2026-12-15]` Perbaiki startup Overlay Slint hybrid
+
+- **Status:** `COMPLETED` untuk bug startup; gate manual #003 tetap `PENDING_MANUAL`.
+- **Plan:** 1) telusuri CloseRequested/sidecar/Bluetooth startup race, 2) ganti disposal overlay dari `.close()` ke `.destroy()`, 3) jalankan check/Clippy/caller audit, 4) smoke runtime hybrid dan verifikasi cleanup.
+- RCA: hanya hybrid yang menutup window Tauri `overlay`; `CloseRequested` memanggil `restore_taskbar_and_exit()`, menghentikan Bluetooth service saat watcher async memulai.
+- Perbaikan satu baris di `src-tauri/src/main.rs`: `ov.destroy()` tidak memicu Quit saat sidecar mengambil alih. `cargo check --locked`, `cargo clippy --locked --all-targets`, CodeGraph, dan `git diff --check` PASS; ada 7 warning Clippy pre-existing di file lain. Test suite tidak dijalankan.
+- Runtime hybrid menampilkan Bloom `Bloom Dock` dan proses sidecar `ethra-overlay.exe` tanpa pesan Bluetooth. Ctrl+C menghentikan proses; native taskbar kembali visible dan marker hilang. Script berhenti dengan kode 130 karena dihentikan manual.
+- Visual/interaksi Overlay, semua taskbar/AppBar exit path, tray, dan smoke perangkat/domain native masih pending; Notch #002 belum siap.
