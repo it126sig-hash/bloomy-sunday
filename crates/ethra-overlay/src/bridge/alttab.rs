@@ -1,4 +1,9 @@
-use crate::bridge::{sync_overlay_click_through, sync_overlay_window_bounds};
+mod loader;
+use loader::{LoadRequest, LoaderMailbox, WindowLoader};
+
+use crate::bridge::{
+    focus_overlay_for_search, sync_overlay_click_through, sync_overlay_window_bounds,
+};
 use crate::models::rgba_to_slint_image;
 use crate::{AltTabRow, EthraTheme, OverlayWindow};
 use ethra_core::alttab::{
@@ -8,31 +13,33 @@ use ethra_core::alttab::{
 use ethra_core::events::{EventSink, EventSinkError, ShellEvent};
 use ethra_core::settings::EthraSettings;
 use ethra_win32::alttab::{
-    close_window, get_alttab_windows, launch_new_instance, set_alttab_active,
-    set_alttab_hook_config, start_keyboard_hook, switch_to_window, HookThreadError,
-    HookThreadHandle,
+    close_window, launch_new_instance, set_alttab_active, set_alttab_hook_config,
+    start_keyboard_hook, switch_to_window, HookThreadError, HookThreadHandle,
 };
-use ethra_win32::icon::get_window_icon_rgba;
 use ethra_win32::mouse::{set_edge_trigger_config, start_mouse_hook};
 use ethra_win32::peek::{peek_window, unpeek_window};
 use ethra_win32::window::{hwnd_from_handle, re_assert_topmost};
-use slint::{ComponentHandle, Image, ModelRc, SharedString, Timer, TimerMode, VecModel, Weak};
-use std::cell::RefCell;
+use slint::{ComponentHandle, ModelRc, SharedString, Timer, TimerMode, VecModel, Weak};
+use std::cell::{Cell, RefCell};
+use std::collections::HashMap;
 use std::rc::Rc;
+use std::sync::atomic::Ordering;
 use std::sync::Arc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 type AltTabUiDispatcher = Arc<dyn Fn(AltTabEvent) -> Result<(), String> + Send + Sync>;
 
 pub struct AltTabHookSet {
     keyboard: HookThreadHandle,
     mouse: HookThreadHandle,
+    loader: WindowLoader,
 }
 
 impl AltTabHookSet {
     pub fn shutdown(&mut self) -> Result<(), HookThreadError> {
         let keyboard_result = self.keyboard.shutdown();
         let mouse_result = self.mouse.shutdown();
+        self.loader.shutdown();
         match (keyboard_result, mouse_result) {
             (Ok(()), Ok(())) => Ok(()),
             (Err(error), Ok(())) | (Ok(()), Err(error)) => Err(error),
@@ -57,11 +64,20 @@ impl EventSink for AltTabUiEventSink {
 #[derive(Default)]
 struct AltTabUiState {
     all_windows: Vec<AltTabWindowInfo>,
+    rows: HashMap<isize, AltTabRow>,
+    loader: Option<Arc<LoaderMailbox>>,
+    generation: u64,
+    loading: bool,
+    pending_cycles: i32,
+    pending_confirm: bool,
+    search_edited: bool,
+    perf_smoke: bool,
     filtered_windows: Vec<AltTabWindowInfo>,
     selected_index: usize,
     context_index: Option<usize>,
     is_open: bool,
     is_pinned: bool,
+    previous_foreground: Option<isize>,
     current_peek_hwnd: Option<isize>,
     peek_timer: Option<Timer>,
     topmost_timer: Option<Timer>,
@@ -122,6 +138,9 @@ pub fn init_alttab_bridge(
             };
             let target_hwnd = {
                 let mut st = state_ref.borrow_mut();
+                if st.context_index.is_some() {
+                    return;
+                }
                 let i = idx as usize;
                 if i < st.filtered_windows.len() {
                     st.selected_index = i;
@@ -157,15 +176,7 @@ pub fn init_alttab_bridge(
             let Some(ui) = ui_weak.upgrade() else {
                 return;
             };
-            let filtered = {
-                let mut st = state_ref.borrow_mut();
-                let filtered = filter_windows(&st.all_windows, query.as_str());
-                st.filtered_windows = filtered.clone();
-                st.selected_index = 0;
-                filtered
-            };
-            rebuild_rows(&ui, &filtered);
-            ui.set_alttab_selected_index(0);
+            update_search(&ui, &state_ref, query.as_str());
         });
     }
 
@@ -213,8 +224,8 @@ pub fn init_alttab_bridge(
                     None
                 }
             };
-            if let Some(hwnd) = target_hwnd {
-                schedule_peek(&ui, &state_ref, hwnd);
+            if target_hwnd.is_some() {
+                cancel_peek(&ui, &state_ref);
                 ui.set_alttab_context_menu_x(mx);
                 ui.set_alttab_context_menu_y(my);
                 ui.set_alttab_context_menu_open(true);
@@ -279,7 +290,8 @@ pub fn init_alttab_bridge(
                     st.all_windows.retain(|w| w.hwnd != hwnd);
                     st.filtered_windows.retain(|w| w.hwnd != hwnd);
                     st.context_index = None;
-                    if st.selected_index >= st.filtered_windows.len() && !st.filtered_windows.is_empty()
+                    if st.selected_index >= st.filtered_windows.len()
+                        && !st.filtered_windows.is_empty()
                     {
                         st.selected_index = st.filtered_windows.len() - 1;
                     }
@@ -288,7 +300,7 @@ pub fn init_alttab_bridge(
                 if remaining.is_empty() {
                     close_panel(&ui, &state_ref);
                 } else {
-                    rebuild_rows(&ui, &remaining);
+                    rebuild_rows(&ui, &state_ref, &remaining);
                     let idx = state_ref.borrow().selected_index as i32;
                     ui.set_alttab_selected_index(idx);
                 }
@@ -312,7 +324,110 @@ pub fn init_alttab_bridge(
             };
         }
     };
-    Ok(AltTabHookSet { keyboard, mouse })
+    let loader = WindowLoader::start(ui.as_weak())?;
+    state.borrow_mut().loader = Some(Arc::clone(&loader.mailbox));
+    Ok(AltTabHookSet {
+        keyboard,
+        mouse,
+        loader,
+    })
+}
+
+fn update_search(ui: &OverlayWindow, state: &Rc<RefCell<AltTabUiState>>, query: &str) {
+    let filtered = {
+        let mut state = state.borrow_mut();
+        let filtered = filter_windows(&state.all_windows, query);
+        state.filtered_windows = filtered.clone();
+        state.selected_index = 0;
+        state.search_edited = true;
+        state.pending_cycles = 0;
+        state.context_index = None;
+        filtered
+    };
+    cancel_peek(ui, state);
+    ui.set_alttab_context_menu_open(false);
+    rebuild_rows(ui, state, &filtered);
+    ui.set_alttab_selected_index(0);
+}
+
+pub struct AltTabPerformanceSmoke {
+    _loader: WindowLoader,
+    _toggle: Timer,
+    _heartbeat: Timer,
+    max_timer_gap: Rc<Cell<Duration>>,
+}
+
+impl Drop for AltTabPerformanceSmoke {
+    fn drop(&mut self) {
+        eprintln!(
+            "Populated perf smoke: maximum UI timer gap {:.2} ms (not DWM frame time)",
+            self.max_timer_gap.get().as_secs_f64() * 1000.0
+        );
+    }
+}
+
+/// Exercise the real list/worker/cache without installing hooks or activating a window.
+pub fn init_performance_smoke(
+    ui: &OverlayWindow,
+    settings: &EthraSettings,
+) -> Result<AltTabPerformanceSmoke, HookThreadError> {
+    let state = Rc::new(RefCell::new(AltTabUiState {
+        perf_smoke: true,
+        ..Default::default()
+    }));
+    UI_STATE.with(|cell| *cell.borrow_mut() = Some(Rc::clone(&state)));
+    apply_settings_to_ui(ui, settings);
+    let loader = WindowLoader::start(ui.as_weak())?;
+    state.borrow_mut().loader = Some(Arc::clone(&loader.mailbox));
+    let payload = AltTabOpenPayload {
+        direction: 0,
+        mode: AltTabMode::All,
+        active_hwnd: 0,
+        pinned: false,
+        source: AltTabSource::Edge,
+    };
+    open_panel(ui, &state, payload.clone());
+    let weak = ui.as_weak();
+    let toggle = Timer::default();
+    let mut ticks = 0usize;
+    // Both panel transitions exceed 160 ms, so a populated panel remains in
+    // motion throughout measurement instead of averaging long idle periods.
+    toggle.start(TimerMode::Repeated, Duration::from_millis(160), move || {
+        if let Some(ui) = weak.upgrade() {
+            // Allow the one cold native load to finish before frame sampling.
+            if state.borrow().loading { return; }
+            if ticks == 0 {
+                eprintln!("Populated perf smoke: continuous animation started, {} cached rows, 160 ms transitions", state.borrow().all_windows.len());
+            }
+            ticks += 1;
+            // Periodically exercise cached search without native re-enumeration
+            // or replacing icons. The final frame retains the complete list.
+            if ticks.is_multiple_of(8) {
+                let query = state.borrow().all_windows.first().map(|window| window.app_name.clone()).unwrap_or_default();
+                ui.set_alttab_search_query(query.as_str().into());
+                update_search(&ui, &state, &query);
+                ui.set_alttab_search_query("".into());
+                update_search(&ui, &state, "");
+            }
+            ui.set_alttab_open(!ui.get_alttab_open());
+            sync_overlay_click_through(&ui);
+        }
+    });
+    let max_timer_gap = Rc::new(Cell::new(Duration::ZERO));
+    let max_gap = Rc::clone(&max_timer_gap);
+    let mut last_tick = Instant::now();
+    let heartbeat = Timer::default();
+    heartbeat.start(TimerMode::Repeated, Duration::from_millis(16), move || {
+        let now = Instant::now();
+        max_gap.set(max_gap.get().max(now.duration_since(last_tick)));
+        last_tick = now;
+    });
+    Ok(AltTabPerformanceSmoke {
+        _loader: loader,
+        _toggle: toggle,
+        _heartbeat: heartbeat,
+        max_timer_gap,
+    })
 }
 
 fn make_ui_dispatcher(weak: Weak<OverlayWindow>) -> AltTabUiDispatcher {
@@ -361,6 +476,13 @@ fn cycle_selection(
 ) {
     let target_hwnd = {
         let mut st = state_ref.borrow_mut();
+        if st.context_index.is_some() {
+            return;
+        }
+        if st.loading {
+            st.pending_cycles = st.pending_cycles.saturating_add(dir);
+            return;
+        }
         if st.filtered_windows.is_empty() {
             return;
         }
@@ -379,6 +501,10 @@ fn confirm_at_index(
     state_ref: &Rc<RefCell<AltTabUiState>>,
     explicit_idx: Option<usize>,
 ) {
+    if state_ref.borrow().loading {
+        state_ref.borrow_mut().pending_confirm = true;
+        return;
+    }
     cancel_peek(ui, state_ref);
     let target_hwnd = {
         let st = state_ref.borrow();
@@ -396,8 +522,79 @@ fn open_panel(
     state_ref: &Rc<RefCell<AltTabUiState>>,
     payload: AltTabOpenPayload,
 ) {
-    let mut list = get_alttab_windows();
+    cancel_peek(ui, state_ref);
+    let foreground = unsafe { windows::Win32::UI::WindowsAndMessaging::GetForegroundWindow() };
+    let overlay = hwnd_from_handle(&ui.window().window_handle());
+    {
+        let mut st = state_ref.borrow_mut();
+        if !st.is_open && !foreground.0.is_null() && overlay != Some(foreground) {
+            st.previous_foreground = Some(foreground.0 as isize);
+        }
+        let Some(loader) = st.loader.clone() else {
+            return;
+        };
+        st.generation = loader.generation.fetch_add(1, Ordering::AcqRel) + 1;
+        st.loading = true;
+        st.pending_confirm = false;
+        st.pending_cycles = 0;
+        st.search_edited = false;
+        st.all_windows.clear();
+        st.filtered_windows.clear();
+        st.rows.clear();
+        st.context_index = None;
+        st.is_open = true;
+        st.is_pinned = payload.pinned;
+        let request = LoadRequest {
+            generation: st.generation,
+            payload: payload.clone(),
+        };
+        loader
+            .state
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .pending = Some(request);
+        loader.changed.notify_one();
+    }
+    set_alttab_active(true, payload.pinned);
+    ui.set_alttab_rows(ModelRc::from(Rc::new(VecModel::from(
+        Vec::<AltTabRow>::new(),
+    ))));
+    ui.set_alttab_search_query(SharedString::default());
+    ui.set_alttab_context_menu_open(false);
+    ui.set_alttab_empty_message("Loading windows...".into());
+    ui.set_alttab_pinned(payload.pinned);
+    ui.set_alttab_selected_index(0);
+    ui.set_alttab_open(true);
+    sync_overlay_click_through(ui);
+    keep_topmost_while_open(ui, state_ref);
+    if payload.pinned {
+        focus_overlay_for_search(ui);
+        ui.invoke_focus_alttab_search();
+    }
+}
 
+fn finish_load(
+    ui: &OverlayWindow,
+    state_ref: &Rc<RefCell<AltTabUiState>>,
+    request: LoadRequest,
+    mut list: Vec<AltTabWindowInfo>,
+    icons: HashMap<isize, Option<ethra_core::types::RgbaImageData>>,
+) {
+    {
+        let state = state_ref.borrow();
+        if !state.is_open || state.generation != request.generation {
+            return;
+        }
+    }
+    if state_ref.borrow().perf_smoke {
+        eprintln!(
+            "Populated perf smoke: loaded {} real window rows",
+            list.len()
+        );
+    }
+    let payload = request.payload;
+    ui.set_alttab_search_placeholder("Search windows...".into());
+    ui.set_alttab_empty_message("No windows found".into());
     if payload.mode == AltTabMode::SameApp && payload.active_hwnd != 0 {
         if let Some(active_win) = list.iter().find(|w| w.hwnd == payload.active_hwnd).cloned() {
             ui.set_alttab_search_placeholder(SharedString::from(format!(
@@ -420,72 +617,109 @@ fn open_panel(
 
     let zero_start = payload.source == AltTabSource::Edge || payload.direction == 0;
     let initial_idx = compute_initial_index(list.len(), payload.direction, zero_start);
-
-    {
+    let (confirm, filtered, selected) = {
         let mut st = state_ref.borrow_mut();
-        st.all_windows = list.clone();
-        st.filtered_windows = list.clone();
-        st.selected_index = initial_idx;
-        st.context_index = None;
-        st.is_open = true;
-        st.is_pinned = payload.pinned;
+        st.all_windows = list;
+        st.rows = st
+            .all_windows
+            .iter()
+            .map(|window| {
+                let image = icons.get(&window.hwnd).and_then(|icon| icon.as_ref());
+                (window.hwnd, make_row(window, image))
+            })
+            .collect();
+        st.filtered_windows =
+            filter_windows(&st.all_windows, ui.get_alttab_search_query().as_str());
+        st.selected_index = loaded_selection_index(
+            st.filtered_windows.len(),
+            initial_idx,
+            st.pending_cycles,
+            st.search_edited,
+        );
+        st.loading = false;
+        (
+            st.pending_confirm,
+            st.filtered_windows.clone(),
+            st.selected_index,
+        )
+    };
+    rebuild_rows(ui, state_ref, &filtered);
+    ui.set_alttab_selected_index(selected as i32);
+    if confirm {
+        confirm_at_index(ui, state_ref, None);
     }
+}
 
-    set_alttab_active(true, payload.pinned);
-    rebuild_rows(ui, &list);
-    ui.set_alttab_search_query(SharedString::default());
-    ui.set_alttab_context_menu_open(false);
-    ui.set_alttab_pinned(payload.pinned);
-    ui.set_alttab_selected_index(initial_idx as i32);
-    ui.set_alttab_open(true);
-    sync_overlay_click_through(ui);
-    keep_topmost_while_open(ui, state_ref);
-
-    if payload.pinned {
-        ui.invoke_focus_alttab_search();
+fn loaded_selection_index(count: usize, initial: usize, cycles: i32, search_edited: bool) -> usize {
+    if count == 0 {
+        return 0;
     }
+    wrap_index(if search_edited { 0 } else { initial }, cycles, count)
 }
 
 fn close_panel(ui: &OverlayWindow, state_ref: &Rc<RefCell<AltTabUiState>>) {
     cancel_peek(ui, state_ref);
-    {
+    let previous_foreground = {
         let mut st = state_ref.borrow_mut();
+        if let Some(loader) = &st.loader {
+            st.generation = loader.generation.fetch_add(1, Ordering::AcqRel) + 1;
+        }
+        st.loading = false;
+        st.pending_confirm = false;
         st.topmost_timer = None;
         st.is_open = false;
         st.is_pinned = false;
         st.context_index = None;
-    }
+        st.previous_foreground.take()
+    };
     set_alttab_active(false, false);
     ui.set_alttab_context_menu_open(false);
     ui.set_alttab_search_query(SharedString::default());
     ui.set_alttab_open(false);
     sync_overlay_click_through(ui);
+    // Restore focus only when dismissal still owns it. A confirmed target or
+    // application activated by the user must retain the foreground.
+    if let (Some(previous), Some(overlay)) = (
+        previous_foreground,
+        hwnd_from_handle(&ui.window().window_handle()),
+    ) {
+        unsafe {
+            use windows::Win32::UI::WindowsAndMessaging::{
+                GetForegroundWindow, IsWindow, SetForegroundWindow,
+            };
+            let previous = windows::Win32::Foundation::HWND(previous as *mut _);
+            if GetForegroundWindow() == overlay && IsWindow(Some(previous)).as_bool() {
+                let _ = SetForegroundWindow(previous);
+            }
+        }
+    }
 }
 
-fn rebuild_rows(ui: &OverlayWindow, list: &[AltTabWindowInfo]) {
+fn make_row(
+    window: &AltTabWindowInfo,
+    rgba: Option<&ethra_core::types::RgbaImageData>,
+) -> AltTabRow {
+    AltTabRow {
+        title: window.title.as_str().into(),
+        app_name: window.app_name.as_str().into(),
+        initial: window
+            .app_name
+            .chars()
+            .next()
+            .map(|c| c.to_uppercase().to_string())
+            .unwrap_or_else(|| "?".into())
+            .into(),
+        count: window.count as i32,
+        icon: rgba.map(rgba_to_slint_image).unwrap_or_default(),
+        has_icon: rgba.is_some(),
+    }
+}
+
+fn rebuild_rows(ui: &OverlayWindow, state: &Rc<RefCell<AltTabUiState>>, list: &[AltTabWindowInfo]) {
+    let state = state.borrow();
     let rows: Vec<AltTabRow> = list
         .iter()
-        .map(|w| {
-            let icon_data = get_window_icon_rgba(w.hwnd, &w.path);
-            let (icon, has_icon) = match icon_data {
-                Some(ref rgba) => (rgba_to_slint_image(rgba), true),
-                None => (Image::default(), false),
-            };
-            let initial = w
-                .app_name
-                .chars()
-                .next()
-                .map(|c| c.to_uppercase().to_string())
-                .unwrap_or_else(|| "?".to_string());
-            AltTabRow {
-                title: SharedString::from(w.title.as_str()),
-                app_name: SharedString::from(w.app_name.as_str()),
-                initial: SharedString::from(initial),
-                count: w.count as i32,
-                icon,
-                has_icon,
-            }
-        })
+        .filter_map(|window| state.rows.get(&window.hwnd).cloned())
         .collect();
     ui.set_alttab_rows(ModelRc::from(Rc::new(VecModel::from(rows))));
 }
@@ -501,7 +735,10 @@ fn schedule_peek(ui: &OverlayWindow, state_ref: &Rc<RefCell<AltTabUiState>>, tar
         Duration::from_millis(60),
         move || {
             let mut st = state_weak.borrow_mut();
-            if !st.is_open || st.current_peek_hwnd == Some(target_hwnd) {
+            if !st.is_open
+                || st.context_index.is_some()
+                || st.current_peek_hwnd == Some(target_hwnd)
+            {
                 return;
             }
             st.current_peek_hwnd = Some(target_hwnd);
@@ -536,5 +773,26 @@ fn cancel_peek(ui: &OverlayWindow, state_ref: &Rc<RefCell<AltTabUiState>>) {
             .map(|h| h.0 as isize)
             .unwrap_or(0);
         unpeek_window(overlay_hwnd);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::loaded_selection_index;
+
+    #[test]
+    fn search_before_load_selects_first_match_even_after_search_was_cleared() {
+        // Alt+Tab initially selects the previous window (1). A typed or cleared
+        // search resets selection to its first result, including pending Return.
+        assert_eq!(loaded_selection_index(3, 1, 0, true), 0);
+        assert_eq!(loaded_selection_index(3, 1, 0, false), 1);
+        assert_eq!(loaded_selection_index(3, 1, 1, true), 1);
+    }
+
+    #[test]
+    fn cycles_during_load_wrap_in_both_directions_and_allow_empty_results() {
+        assert_eq!(loaded_selection_index(3, 1, 2, false), 0);
+        assert_eq!(loaded_selection_index(3, 0, -1, false), 2);
+        assert_eq!(loaded_selection_index(0, 1, 2, true), 0);
     }
 }

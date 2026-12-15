@@ -53,20 +53,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     // Isolated rendering benchmark: this mode deliberately skips keyboard and mouse
     // hooks so it can profile the panel while another Bloom instance is running.
     if std::env::args().any(|arg| arg == "--perf-smoke") {
-        ui.set_alttab_position(SharedString::from(initial_settings.alttab_position.as_str()));
-        ui.set_alttab_empty_message(SharedString::from("Rendering performance profile"));
-        ui.set_alttab_open(true);
-        bridge::sync_overlay_click_through(&ui);
-
-        let weak = ui.as_weak();
-        let timer = Timer::default();
-        timer.start(TimerMode::Repeated, Duration::from_millis(200), move || {
-            if let Some(ui) = weak.upgrade() {
-                ui.set_alttab_open(!ui.get_alttab_open());
-                bridge::sync_overlay_click_through(&ui);
-            }
-        });
-        std::mem::forget(timer);
+        let _perf = bridge::alttab::init_performance_smoke(&ui, &initial_settings)?;
 
         let exit_timer = Timer::default();
         exit_timer.start(TimerMode::SingleShot, Duration::from_secs(30), || {
@@ -86,11 +73,15 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         ui.set_splash_visible(true);
         let weak_splash = ui.as_weak();
         let timer = Timer::default();
-        timer.start(TimerMode::SingleShot, Duration::from_millis(1800), move || {
-            if let Some(ui) = weak_splash.upgrade() {
-                ui.set_splash_visible(false);
-            }
-        });
+        timer.start(
+            TimerMode::SingleShot,
+            Duration::from_millis(1800),
+            move || {
+                if let Some(ui) = weak_splash.upgrade() {
+                    ui.set_splash_visible(false);
+                }
+            },
+        );
         std::mem::forget(timer);
     }
 
