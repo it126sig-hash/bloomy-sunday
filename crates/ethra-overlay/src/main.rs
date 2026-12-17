@@ -10,19 +10,9 @@ use std::time::Duration;
 
 slint::include_modules!();
 
-fn main() -> Result<(), Box<dyn std::error::Error>> {
-    // Ensure STA/OLE is initialized on the main thread before Slint/winit creates windows.
-    unsafe {
-        let _ = windows::Win32::System::Ole::OleInitialize(None);
-    }
-
-    // Keep software rendering as the compatibility default. Windows' Winit software
-    // presentation can stutter, so allow testing the Direct3D-backed WGPU renderer too.
-    // OpenGL loses per-pixel alpha after resize; WGPU must use Direct3D for transparency.
-    let renderer = std::env::var("ETHRA_OVERLAY_RENDERER")
-        .unwrap_or_else(|_| "software".to_owned());
+fn select_overlay_renderer(renderer: &str) -> Result<(), Box<dyn std::error::Error>> {
     let backend = slint::BackendSelector::new().backend_name("winit".into());
-    match renderer.as_str() {
+    match renderer {
         "software" => backend.renderer_name("software".into()).select()?,
         "femtovg-wgpu" => backend
             .renderer_name("femtovg-wgpu".into())
@@ -30,6 +20,33 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             .select()?,
         other => return Err(format!("unsupported ETHRA_OVERLAY_RENDERER: {other}").into()),
     }
+    Ok(())
+}
+
+fn main() -> Result<(), Box<dyn std::error::Error>> {
+    // Ensure STA/OLE is initialized on the main thread before Slint/winit creates windows.
+    unsafe {
+        let _ = windows::Win32::System::Ole::OleInitialize(None);
+    }
+
+    // Prefer the Direct3D-backed WGPU renderer for smooth Windows presentation.
+    // WGPU must use Direct3D for transparent windows. Keep software as a fallback
+    // for systems without a usable Direct3D adapter and as an explicit override.
+    let renderer_override = std::env::var("ETHRA_OVERLAY_RENDERER").ok();
+    let renderer = match renderer_override.as_deref() {
+        Some(renderer) => {
+            select_overlay_renderer(renderer)?;
+            renderer
+        }
+        None => match select_overlay_renderer("femtovg-wgpu") {
+            Ok(()) => "femtovg-wgpu",
+            Err(error) => {
+                eprintln!("Direct3D WGPU renderer unavailable ({error}); falling back to software");
+                select_overlay_renderer("software")?;
+                "software"
+            }
+        },
+    };
     eprintln!("Overlay renderer: winit-{renderer}");
 
     let ui = OverlayWindow::new()?;
