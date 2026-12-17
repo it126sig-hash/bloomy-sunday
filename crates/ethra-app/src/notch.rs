@@ -1462,9 +1462,6 @@ pub fn run() -> Result<(), Box<dyn Error>> {
                 render_shelf(&window, &state);
             }
         }));
-    let drop_target_owner = Rc::new(RefCell::new(
-        None::<ethra_win32::shelf::ShelfDropTargetRegistration>,
-    ));
     let time_is_24_hour = settings
         .get(TIME_FORMAT_KEY)
         .is_some_and(|value| value.eq_ignore_ascii_case("true"));
@@ -1561,58 +1558,17 @@ pub fn run() -> Result<(), Box<dyn Error>> {
     } else {
         None
     };
-    if let Some(hwnd) = hwnd_from_handle(&window.window().window_handle()) {
-        match ethra_win32::shelf::register_drop_targets(hwnd, Arc::clone(&shelf_event_sink)) {
-            Ok(owner) => {
-                for error in owner.registration_errors() {
-                    eprintln!("Partial Shelf OLE registration: {error}");
+    let mut drop_target_owner =
+        hwnd_from_handle(&window.window().window_handle()).and_then(|hwnd| {
+            match ethra_win32::shelf::replace_notch_drop_target(hwnd, Arc::clone(&shelf_event_sink))
+            {
+                Ok(owner) => Some(owner),
+                Err(error) => {
+                    eprintln!("Notch Shelf drop target setup failed: {error}");
+                    None
                 }
-                *drop_target_owner.borrow_mut() = Some(owner);
             }
-            Err(error) => eprintln!("Shelf OLE registration will retry: {error}"),
-        }
-    }
-    let shelf_registration_timer = Rc::new(RefCell::new(Timer::default()));
-    if drop_target_owner.borrow().is_none() {
-        let owner = Rc::clone(&drop_target_owner);
-        let timer = Rc::clone(&shelf_registration_timer);
-        let weak = window.as_weak();
-        let sink = Arc::clone(&shelf_event_sink);
-        let mut attempts = 0u8;
-        shelf_registration_timer.borrow().start(
-            TimerMode::Repeated,
-            Duration::from_millis(500),
-            move || {
-                if owner.borrow().is_some() {
-                    timer.borrow().stop();
-                    return;
-                }
-                attempts = attempts.saturating_add(1);
-                if attempts > 20 {
-                    eprintln!("Shelf OLE registration retries exhausted");
-                    timer.borrow().stop();
-                    return;
-                }
-                let Some(window) = weak.upgrade() else {
-                    timer.borrow().stop();
-                    return;
-                };
-                let Some(hwnd) = hwnd_from_handle(&window.window().window_handle()) else {
-                    return;
-                };
-                match ethra_win32::shelf::register_drop_targets(hwnd, Arc::clone(&sink)) {
-                    Ok(registration) => {
-                        for error in registration.registration_errors() {
-                            eprintln!("Partial Shelf OLE registration: {error}");
-                        }
-                        *owner.borrow_mut() = Some(registration);
-                        timer.borrow().stop();
-                    }
-                    Err(error) => eprintln!("Shelf OLE registration retry failed: {error}"),
-                }
-            },
-        );
-    }
+        });
 
     let (media_command_tx, media_command_rx) = sync_channel::<MediaCommand>(16);
     spawn_media_worker(media_command_rx, window.as_weak());
@@ -2074,10 +2030,9 @@ pub fn run() -> Result<(), Box<dyn Error>> {
     });
 
     let result = slint::run_event_loop();
-    shelf_registration_timer.borrow().stop();
-    if let Some(mut owner) = drop_target_owner.borrow_mut().take() {
+    if let Some(owner) = drop_target_owner.as_mut() {
         if let Err(error) = owner.stop() {
-            eprintln!("Could not revoke Shelf OLE drop targets: {error}");
+            eprintln!("Could not revoke Notch Shelf drop target: {error}");
         }
     }
     let _ = shelf_commands_tx.send(ShelfCommand::Stop);

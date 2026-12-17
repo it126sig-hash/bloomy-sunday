@@ -11,8 +11,8 @@ use ethra_core::events::{
     ShelfDragText, ShelfPosition, ShellEvent,
 };
 use windows::Win32::Foundation::{
-    DRAGDROP_S_CANCEL, DRAGDROP_S_DROP, DRAGDROP_S_USEDEFAULTCURSORS, HWND, LPARAM, POINT, POINTL,
-    S_OK,
+    DRAGDROP_E_NOTREGISTERED, DRAGDROP_S_CANCEL, DRAGDROP_S_DROP, DRAGDROP_S_USEDEFAULTCURSORS,
+    HWND, LPARAM, POINT, POINTL, S_OK,
 };
 use windows::Win32::Graphics::Gdi::ScreenToClient;
 use windows::Win32::System::Com::{
@@ -41,8 +41,15 @@ struct RegisteredTarget {
     target: IDropTarget,
 }
 
-fn should_retain_registration(hwnd_is_window: bool, revoke_succeeded: bool) -> bool {
-    hwnd_is_window && !revoke_succeeded
+fn should_retain_registration(
+    hwnd_is_window: bool,
+    revoke_succeeded: bool,
+    revoke_error: Option<windows::core::HRESULT>,
+    accept_not_registered_revoke: bool,
+) -> bool {
+    hwnd_is_window
+        && !revoke_succeeded
+        && !(accept_not_registered_revoke && revoke_error.is_some_and(is_not_registered_error))
 }
 
 /// Owns OLE registrations for one STA thread. Keep this value on the thread
@@ -51,6 +58,7 @@ fn should_retain_registration(hwnd_is_window: bool, revoke_succeeded: bool) -> b
 pub struct ShelfDropTargetRegistration {
     owner_thread: ThreadId,
     ole_initialized: bool,
+    accept_not_registered_revoke: bool,
     targets: Vec<RegisteredTarget>,
     registration_errors: Vec<String>,
     _not_send_or_sync: PhantomData<Rc<()>>,
@@ -81,7 +89,14 @@ impl ShelfDropTargetRegistration {
                 continue;
             }
             let revoke = unsafe { RevokeDragDrop(registered.hwnd) };
-            if should_retain_registration(hwnd_is_window, revoke.is_ok()) {
+            let revoke_succeeded = revoke.is_ok();
+            let revoke_error = revoke.as_ref().err().map(|error| error.code());
+            if should_retain_registration(
+                hwnd_is_window,
+                revoke_succeeded,
+                revoke_error,
+                self.accept_not_registered_revoke,
+            ) {
                 if let Err(error) = revoke {
                     failures.push(format!("revoke {:?}: {error}", registered.hwnd));
                     retained.push(registered);
@@ -130,6 +145,7 @@ pub fn register_drop_targets(
     let mut owner = ShelfDropTargetRegistration {
         owner_thread: thread::current().id(),
         ole_initialized: true,
+        accept_not_registered_revoke: false,
         targets: Vec::new(),
         registration_errors: Vec::new(),
         _not_send_or_sync: PhantomData,
@@ -169,6 +185,51 @@ pub fn register_drop_targets(
         return Err(errors);
     }
     Ok(owner)
+}
+
+/// Take over the top-level Notch HWND from the Slint winit backend and install
+/// the Shelf target there. Winit registers an OLE target during window creation,
+/// so this must run on the same UI STA after the native window exists.
+pub fn replace_notch_drop_target(
+    hwnd: HWND,
+    sink: Arc<dyn EventSink>,
+) -> Result<ShelfDropTargetRegistration, String> {
+    if hwnd.0.is_null() {
+        return Err("Cannot replace Shelf drop target for a null HWND".into());
+    }
+
+    unsafe { OleInitialize(None) }.map_err(|error| format!("initialize OLE STA: {error}"))?;
+
+    let mut owner = ShelfDropTargetRegistration {
+        owner_thread: thread::current().id(),
+        ole_initialized: true,
+        accept_not_registered_revoke: true,
+        targets: Vec::new(),
+        registration_errors: Vec::new(),
+        _not_send_or_sync: PhantomData,
+    };
+
+    match unsafe { RevokeDragDrop(hwnd) } {
+        Ok(()) => {}
+        Err(error) if is_not_registered_error(error.code()) => {}
+        Err(error) => {
+            let message = format!("revoke winit Shelf drop target: {error}");
+            let _ = owner.stop();
+            return Err(message);
+        }
+    }
+
+    owner.try_register(hwnd, sink);
+    if owner.targets.is_empty() {
+        let errors = owner.registration_errors.join("; ");
+        let _ = owner.stop();
+        return Err(errors);
+    }
+    Ok(owner)
+}
+
+fn is_not_registered_error(code: windows::core::HRESULT) -> bool {
+    code == DRAGDROP_E_NOTREGISTERED
 }
 
 struct OwnedPidl(*mut ITEMIDLIST);
@@ -553,8 +614,32 @@ mod tests {
 
     #[test]
     fn destroyed_hwnds_are_considered_revoked_but_live_failures_are_retained() {
-        assert!(!should_retain_registration(false, false));
-        assert!(!should_retain_registration(true, true));
-        assert!(should_retain_registration(true, false));
+        assert!(!should_retain_registration(false, false, None, false));
+        assert!(!should_retain_registration(true, true, None, false));
+        assert!(should_retain_registration(true, false, None, false));
+    }
+
+    #[test]
+    fn only_notch_replacement_treats_winit_auto_revoke_as_released() {
+        assert!(!is_not_registered_error(S_OK));
+        assert!(is_not_registered_error(DRAGDROP_E_NOTREGISTERED));
+        assert!(should_retain_registration(
+            true,
+            false,
+            Some(DRAGDROP_E_NOTREGISTERED),
+            false,
+        ));
+        assert!(!should_retain_registration(
+            true,
+            false,
+            Some(DRAGDROP_E_NOTREGISTERED),
+            true,
+        ));
+        assert!(should_retain_registration(
+            true,
+            false,
+            Some(windows::core::HRESULT(0x80004005u32 as _)),
+            true,
+        ));
     }
 }
