@@ -27,6 +27,45 @@ const WINDOWS_NOTIFICATION_HISTORY_KEY = "bloom-windows-notification-history";
 const WINDOWS_NOTIFICATION_UNREAD_KEY = "bloom-windows-notification-unread";
 const WINDOWS_NOTIFICATION_HISTORY_LIMIT = 100;
 
+async function migrateLegacyNotchStorage(
+	settings: Record<string, unknown>,
+	windowLabel: string
+): Promise<Record<string, unknown>> {
+	if (windowLabel !== "main") return settings;
+	const migrated = { ...settings };
+
+	const copyIfMissing = async (settingKey: string, storageKey: string, jsonArray = false) => {
+		if (migrated[settingKey] !== undefined && migrated[settingKey] !== null) return;
+		let value: string | null;
+		try {
+			value = localStorage.getItem(storageKey);
+		} catch {
+			return;
+		}
+		if (value === null) return;
+		if (jsonArray) {
+			try {
+				if (!Array.isArray(JSON.parse(value))) return;
+			} catch {
+				return;
+			}
+		}
+		try {
+			await invoke("save_setting", { key: settingKey, value });
+			migrated[settingKey] = value;
+		} catch (error) {
+			console.warn(`Could not migrate legacy notch storage for ${settingKey}`, error);
+		}
+	};
+
+	await copyIfMissing("bloom-notch-todos", "bloom-notch-todos", true);
+	await copyIfMissing("bloom-shelf-persist", "bloom-shelf-persist");
+	if (String(migrated["bloom-shelf-persist"] ?? "false") === "true") {
+		await copyIfMissing("bloom-notch-shelf-items", "bloom-shelf-items", true);
+	}
+	return migrated;
+}
+
 function mergeWindowsNotifications(
 	current: WindowsToastNotification[],
 	incoming: WindowsToastNotification[]
@@ -684,8 +723,10 @@ function App() {
 			.then(async (settings: any) => {
 				if (await reloadIfMirrorWasStale(settings)) return;
 				if (cancelled) return;
+				const resolvedSettings = await migrateLegacyNotchStorage(settings, windowLabel);
+				if (cancelled) return;
 				const getVal = (key: string, fallback: string | null = null) => {
-					const val = settings[key];
+					const val = resolvedSettings[key];
 					if (val !== undefined && val !== null) return String(val);
 					const local = localStorage.getItem(key);
 					if (local !== null) return local;
