@@ -15,6 +15,13 @@ export component NotchWindow inherits Window {
     in property <string> calendar-month-label;
     in property <string> calendar-clock-label;
     in property <string> calendar-date-label;
+    in property <string> weather-temperature;
+    in property <string> weather-condition;
+    in property <string> weather-city;
+    in property <string> weather-icon;
+    in property <string> weather-status;
+    in property <bool> weather-loading;
+    in property <bool> weather-enabled;
     in property <[TodoEntry]> calendar-todos;
     in property <int> calendar-selected-day;
     in property <string> calendar-holiday-label;
@@ -27,6 +34,7 @@ export component NotchWindow inherits Window {
     callback add-calendar-todo(string);
     callback toggle-calendar-todo(string);
     callback delete-calendar-todo(string);
+    callback refresh-weather();
 
     Rectangle {
         x: 0px;

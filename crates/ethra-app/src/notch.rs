@@ -6,6 +6,8 @@ use std::collections::HashMap;
 use std::cell::RefCell;
 use std::error::Error;
 use std::rc::Rc;
+use std::sync::mpsc::{sync_channel, Receiver};
+use std::thread;
 use std::time::Duration;
 use windows::Win32::System::SystemInformation::GetLocalTime;
 use ethra_core::settings::{load_default_raw_settings, update_default_raw_settings, RawSettings};
@@ -367,6 +369,87 @@ fn notch_window_height(expanded: bool, selected_tab: i32) -> u32 {
     }
 }
 
+struct WeatherUiUpdate {
+    temperature: Option<String>,
+    condition: Option<String>,
+    city: Option<String>,
+    icon: Option<String>,
+    status: String,
+}
+
+fn weather_icon(condition: &str, is_day: bool) -> &'static str {
+    match condition {
+        "Clear" => if is_day { "sun" } else { "moon" },
+        "Mostly Clear" | "Partly Cloudy" | "Overcast" => "cloud",
+        "Foggy" => "fog",
+        "Drizzle" | "Freezing Drizzle" => "drizzle",
+        "Rainy" | "Rain Showers" | "Freezing Rain" => "rain",
+        "Snowy" | "Snow Showers" => "snow",
+        "Stormy" => "storm",
+        _ => "thermometer",
+    }
+}
+
+fn format_weather_temperature(temperature: i32, unit: Option<&str>) -> String {
+    let suffix = if unit.is_some_and(|value| value.eq_ignore_ascii_case("fahrenheit")) { "°F" } else { "°C" };
+    format!("{temperature}{suffix}")
+}
+
+fn weather_enabled(settings: &RawSettings) -> bool {
+    settings.get("bloom-weather-enabled").is_none_or(|value| !value.eq_ignore_ascii_case("false"))
+}
+
+fn weather_city_label(city: &str) -> String {
+    if city.trim().is_empty() { "Indonesia".into() } else { city.to_owned() }
+}
+
+fn apply_weather_update(window: &NotchWindow, update: WeatherUiUpdate) {
+    if let Some(value) = update.temperature { window.set_weather_temperature(value.into()); }
+    if let Some(value) = update.condition { window.set_weather_condition(value.into()); }
+    if let Some(value) = update.city { window.set_weather_city(value.into()); }
+    if let Some(value) = update.icon { window.set_weather_icon(value.into()); }
+    window.set_weather_status(update.status.into());
+    window.set_weather_loading(false);
+}
+
+fn spawn_weather_worker(refreshes: Receiver<()>, weak_window: slint::Weak<NotchWindow>) {
+    thread::spawn(move || loop {
+        let update = match load_default_raw_settings() {
+            Ok(settings) if !weather_enabled(&settings) => WeatherUiUpdate { temperature: None, condition: None, city: None, icon: None, status: "Weather disabled".into() },
+            Ok(settings) => match crate::weather::fetch(&settings) {
+                Ok(weather) => {
+                    let temperature = format_weather_temperature(weather.temperature, settings.get("bloom-temp-unit").map(String::as_str));
+                    let condition = weather.condition.clone();
+                    let city = weather_city_label(&weather.city);
+                    let icon = weather_icon(&condition, weather.is_day).to_owned();
+                    let save_result = update_default_raw_settings(|settings| {
+                        settings.insert("bloom-weather-cached-temp".into(), weather.temperature.to_string());
+                        settings.insert("bloom-weather-cached-condition".into(), condition.clone());
+                        settings.insert("bloom-weather-city".into(), city.clone());
+                    });
+                    WeatherUiUpdate {
+                        temperature: Some(temperature),
+                        condition: Some(condition),
+                        city: Some(city),
+                        icon: Some(icon),
+                        status: if save_result.is_ok() { "Updated".into() } else { "Updated; cache not saved".into() },
+                    }
+                }
+                Err(error) => WeatherUiUpdate { temperature: None, condition: None, city: None, icon: None, status: format!("Weather unavailable: {error}") },
+            },
+            Err(error) => WeatherUiUpdate { temperature: None, condition: None, city: None, icon: None, status: format!("Settings unavailable: {error}") },
+        };
+        let weak = weak_window.clone();
+        if slint::invoke_from_event_loop(move || {
+            if let Some(window) = weak.upgrade() { apply_weather_update(&window, update); }
+        }).is_err() { break; }
+        match refreshes.recv_timeout(Duration::from_secs(30 * 60)) {
+            Ok(()) | Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {}
+            Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => break,
+        }
+    });
+}
+
 pub fn run() -> Result<(), Box<dyn Error>> {
     let window = NotchWindow::new()?;
     let settings = load_default_raw_settings().unwrap_or_else(|error| {
@@ -376,6 +459,26 @@ pub fn run() -> Result<(), Box<dyn Error>> {
     let time_is_24_hour = settings
         .get(TIME_FORMAT_KEY)
         .is_some_and(|value| value.eq_ignore_ascii_case("true"));
+    let cached_temperature = settings
+        .get("bloom-weather-cached-temp")
+        .and_then(|value| value.parse::<i32>().ok())
+        .map(|temperature| {
+            format_weather_temperature(
+                temperature,
+                settings.get("bloom-temp-unit").map(String::as_str),
+            )
+        });
+    let cached_condition = settings.get("bloom-weather-cached-condition").cloned().unwrap_or_default();
+    let cached_city = settings.get("bloom-weather-city").cloned().unwrap_or_default();
+    let initial_weather_enabled = weather_enabled(&settings);
+    let cached_icon = weather_icon(&cached_condition, true);
+    window.set_weather_temperature(cached_temperature.unwrap_or_default().into());
+    window.set_weather_condition(cached_condition.into());
+    window.set_weather_city(weather_city_label(&cached_city).into());
+    window.set_weather_icon(cached_icon.into());
+    window.set_weather_enabled(initial_weather_enabled);
+    window.set_weather_status(if !initial_weather_enabled { "Weather disabled" } else if settings.contains_key("bloom-weather-cached-temp") { "Cached" } else { "Loading" }.into());
+    window.set_weather_loading(initial_weather_enabled);
     window.set_selected_tab(initial_tab(&settings));
     let (year, month, day) = current_local_date();
     let calendar_date = Rc::new(RefCell::new(CalendarDate { year, month, day }));
@@ -420,6 +523,21 @@ pub fn run() -> Result<(), Box<dyn Error>> {
                     let height = notch_window_height(true, tab);
                     window.window().set_size(slint::PhysicalSize::new(720, height));
                 }
+            }
+        }
+    });
+
+    let (weather_refresh_tx, weather_refresh_rx) = sync_channel::<()>(1);
+    spawn_weather_worker(weather_refresh_rx, window.as_weak());
+    window.on_refresh_weather({
+        let refresh = weather_refresh_tx.clone();
+        let weak = window.as_weak();
+        move || {
+            if let Some(window) = weak.upgrade() {
+                if !window.get_weather_enabled() { return; }
+                window.set_weather_loading(true);
+                window.set_weather_status("Refreshing".into());
+                let _ = refresh.try_send(());
             }
         }
     });
@@ -684,5 +802,15 @@ mod calendar_tests {
         assert!(items[0].done);
         assert!(delete_todo(&mut items, &id));
         assert!(items.is_empty());
+    }
+
+    #[test]
+    fn weather_display_keeps_units_enabled_default_and_location_label() {
+        assert_eq!(format_weather_temperature(21, Some("celsius")), "21°C");
+        assert_eq!(format_weather_temperature(72, Some("fahrenheit")), "72°F");
+        assert!(weather_enabled(&RawSettings::new()));
+        assert!(!weather_enabled(&RawSettings::from([("bloom-weather-enabled".into(), "false".into())])));
+        assert_eq!(weather_city_label(""), "Indonesia");
+        assert_eq!(weather_city_label("Jakarta"), "Jakarta");
     }
 }
