@@ -4,9 +4,10 @@ use ethra_core::events::WindowsNotificationPayload;
 use ethra_core::settings::{RawSettings, load_default_raw_settings, update_default_raw_settings};
 use ethra_core::types::{MediaSessionItem, RgbaImageData};
 use ethra_win32::audio::LoopbackAudioCapture;
+use ethra_win32::appbar::NotchAppBar;
 use ethra_win32::media::{MediaSessionClient, MediaSnapshot};
 use ethra_win32::notifications::WindowsNotificationService;
-use ethra_win32::window::{apply_overlay_styles, get_monitor_rect, hwnd_from_handle};
+use ethra_win32::window::{apply_overlay_styles, get_target_monitor_rect, hwnd_from_handle};
 use serde_json::{Value, json};
 use slint::winit_030::WinitWindowAccessor;
 use slint::{
@@ -1511,11 +1512,19 @@ pub fn run() -> Result<(), Box<dyn Error>> {
     )));
     set_calendar(&window, year, month, day);
     set_visible_todos(&window, &todos.borrow(), CalendarDate { year, month, day });
-    let bounds = get_monitor_rect(None);
+    let bounds = get_target_monitor_rect(settings.get("bloom-notch-display").map(String::as_str));
     let width = window.window().size().width as i32;
+    let height = window.window().size().height as i32;
+    let bottom = settings
+        .get("bloom-notch-position")
+        .is_some_and(|value| value.eq_ignore_ascii_case("bottom"));
     window.window().set_position(PhysicalPosition::new(
         bounds.x + (bounds.width - width) / 2,
-        bounds.y,
+        if bottom {
+            bounds.y + bounds.height - height
+        } else {
+            bounds.y
+        },
     ));
 
     window.window().with_winit_window(|native_window| {
@@ -1529,9 +1538,29 @@ pub fn run() -> Result<(), Box<dyn Error>> {
         Arc::clone(&shelf_state),
         window.as_weak(),
     );
-    if let Some(hwnd) = hwnd_from_handle(&window.window().window_handle()) {
+    let appbar = if let Some(hwnd) = hwnd_from_handle(&window.window().window_handle()) {
         apply_overlay_styles(hwnd);
-    }
+        let monitor = windows::Win32::Foundation::RECT {
+            left: bounds.x,
+            top: bounds.y,
+            right: bounds.x + bounds.width,
+            bottom: bounds.y + bounds.height,
+        };
+        match NotchAppBar::register(
+            hwnd,
+            monitor,
+            bottom,
+            0,
+        ) {
+            Ok(owner) => Some(owner),
+            Err(error) => {
+                eprintln!("Notch AppBar setup failed; keeping fallback window bounds: {error}");
+                None
+            }
+        }
+    } else {
+        None
+    };
     if let Some(hwnd) = hwnd_from_handle(&window.window().window_handle()) {
         match ethra_win32::shelf::register_drop_targets(hwnd, Arc::clone(&shelf_event_sink)) {
             Ok(owner) => {
@@ -2062,6 +2091,7 @@ pub fn run() -> Result<(), Box<dyn Error>> {
     if let Err(error) = notification_service.stop_listener() {
         eprintln!("Could not stop Windows notification listener: {error}");
     }
+    drop(appbar);
     result?;
     Ok(())
 }

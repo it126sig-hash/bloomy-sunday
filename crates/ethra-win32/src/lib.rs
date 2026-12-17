@@ -1,4 +1,5 @@
 pub mod alttab;
+pub mod appbar;
 pub mod autostart;
 pub mod audio;
 pub mod bluetooth;

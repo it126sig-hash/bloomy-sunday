@@ -203,6 +203,84 @@ pub fn get_monitor_rect(target_name: Option<&str>) -> ScreenRect {
     }
 }
 
+/// Select a monitor using the legacy Bloom notch display-setting semantics.
+/// Device names and zero-based indices are supported; unrecognized values fall
+/// back to the primary monitor.
+pub fn get_target_monitor_rect(target: Option<&str>) -> ScreenRect {
+    struct MonitorEntry {
+        name: String,
+        rect: ScreenRect,
+        primary: bool,
+    }
+
+    unsafe extern "system" fn enum_proc(
+        hmonitor: HMONITOR,
+        _hdc: HDC,
+        _rect: *mut RECT,
+        lparam: LPARAM,
+    ) -> BOOL {
+        let monitors = &mut *(lparam.0 as *mut Vec<MonitorEntry>);
+        let mut info = MONITORINFOEXW::default();
+        info.monitorInfo.cbSize = std::mem::size_of::<MONITORINFOEXW>() as u32;
+        if GetMonitorInfoW(hmonitor, &mut info as *mut _ as *mut _).as_bool() {
+            let name_len = info
+                .szDevice
+                .iter()
+                .position(|&c| c == 0)
+                .unwrap_or(info.szDevice.len());
+            let rc = info.monitorInfo.rcMonitor;
+            monitors.push(MonitorEntry {
+                name: String::from_utf16_lossy(&info.szDevice[..name_len]),
+                rect: ScreenRect {
+                    x: rc.left,
+                    y: rc.top,
+                    width: rc.right - rc.left,
+                    height: rc.bottom - rc.top,
+                },
+                primary: info.monitorInfo.dwFlags & 1 != 0,
+            });
+        }
+        BOOL(1)
+    }
+
+    let mut monitors: Vec<MonitorEntry> = Vec::new();
+    unsafe {
+        let _ = EnumDisplayMonitors(
+            None,
+            None,
+            Some(enum_proc),
+            LPARAM(&mut monitors as *mut _ as isize),
+        );
+    }
+    let primary = monitors.iter().find(|monitor| monitor.primary);
+    let selected = match target.map(str::trim) {
+        None | Some("") => primary,
+        Some(value)
+            if value.eq_ignore_ascii_case("primary") || value.eq_ignore_ascii_case("default") =>
+        {
+            primary
+        }
+        Some(value)
+            if value.eq_ignore_ascii_case("other") || value.eq_ignore_ascii_case("secondary") =>
+        {
+            monitors.iter().find(|monitor| !monitor.primary)
+        }
+        Some(value) => monitors
+            .iter()
+            .find(|monitor| monitor.name.eq_ignore_ascii_case(value))
+            .or_else(|| {
+                value.parse::<usize>().ok().and_then(|index| {
+                    monitors
+                        .get(index)
+                        .or_else(|| index.checked_sub(1).and_then(|index| monitors.get(index)))
+                })
+            }),
+    };
+    selected
+        .map(|monitor| monitor.rect)
+        .unwrap_or_else(|| get_monitor_rect(None))
+}
+
 /// Work area (monitor bounds minus the taskbar / AppBars) of the target monitor.
 pub fn get_work_area_rect(target_name: Option<&str>) -> ScreenRect {
     let full = get_monitor_rect(target_name);
