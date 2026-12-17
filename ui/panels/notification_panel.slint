@@ -1,4 +1,5 @@
 import { ScrollView } from "std-widgets.slint";
+import { EthraTheme } from "../theme/tokens.slint";
 
 export struct NotificationEntry {
     id: string,
@@ -21,8 +22,7 @@ export component NotificationPanel inherits Rectangle {
     callback open-app(string);
     callback mark-read();
 
-    background: #ffffff08;
-    border-radius: 16px;
+    background: transparent;
 
     VerticalLayout {
         padding: 14px;
@@ -33,25 +33,38 @@ export component NotificationPanel inherits Rectangle {
             spacing: 8px;
             Text {
                 text: "Notifications";
-                color: #f1f5fb;
+                color: EthraTheme.text-primary;
                 font-family: "Syne";
                 font-size: 17px;
                 font-weight: 700;
                 vertical-alignment: center;
             }
+            if root.unread-count > 0: Rectangle {
+                min-width: 22px;
+                height: 20px;
+                border-radius: 10px;
+                background: EthraTheme.accent;
+                Text {
+                    text: root.unread-count > 99 ? "99+" : root.unread-count;
+                    color: EthraTheme.text-primary;
+                    font-size: 10px;
+                    horizontal-alignment: center;
+                    vertical-alignment: center;
+                }
+            }
             Text {
                 text: root.unread-count > 0 ? "Unread notifications" : "Recent notifications";
-                color: #9eabc0;
+                color: EthraTheme.text-muted;
                 font-size: 11px;
                 vertical-alignment: center;
                 horizontal-stretch: 1;
             }
             Rectangle {
-                width: 58px;
+                width: 68px;
                 height: 26px;
-                border-radius: 8px;
-                background: #ffffff12;
-                Text { text: "Clear"; color: #cbd4e1; font-size: 11px; horizontal-alignment: center; vertical-alignment: center; }
+                background: EthraTheme.group-bg;
+                border-radius: 13px;
+                Text { text: "Clear all"; color: EthraTheme.text-secondary; font-size: 10px; horizontal-alignment: center; vertical-alignment: center; }
                 TouchArea { clicked => { root.clear-all(); } }
             }
         }
@@ -61,7 +74,7 @@ export component NotificationPanel inherits Rectangle {
             spacing: 8px;
             Text {
                 text: root.access-status == "denied" ? "Notification access is denied in Windows settings." : "Allow Bloom to read Windows notifications.";
-                color: #b7c2d1;
+                color: EthraTheme.text-secondary;
                 font-size: 11px;
                 wrap: word-wrap;
                 horizontal-stretch: 1;
@@ -71,15 +84,15 @@ export component NotificationPanel inherits Rectangle {
                 width: 62px;
                 height: 28px;
                 border-radius: 8px;
-                background: #8b9dff;
-                Text { text: "Allow"; color: #111722; font-size: 11px; horizontal-alignment: center; vertical-alignment: center; }
+                background: EthraTheme.accent;
+                Text { text: "Allow"; color: EthraTheme.text-primary; font-size: 11px; horizontal-alignment: center; vertical-alignment: center; }
                 TouchArea { clicked => { root.request-access(); } }
             }
         }
 
         if root.notifications.length == 0: Text {
             text: root.access-status == "allowed" ? "No recent notifications" : "Notification history will appear here";
-            color: #8f9bad;
+            color: EthraTheme.text-muted;
             font-size: 12px;
             horizontal-alignment: center;
             vertical-alignment: center;
@@ -94,8 +107,11 @@ export component NotificationPanel inherits Rectangle {
                 for item in root.notifications: Rectangle {
                     min-height: 58px;
                     border-radius: 10px;
-                    background: #ffffff0b;
-                    TouchArea { clicked => { root.mark-read(); } }
+                    background: row-touch.has-hover ? EthraTheme.group-bg-hover : EthraTheme.group-bg;
+                    border-width: 1px;
+                    border-color: EthraTheme.surface-border;
+                    animate background { duration: 120ms; }
+                    row-touch := TouchArea { clicked => { root.mark-read(); } }
                     HorizontalLayout {
                         padding: 8px;
                         spacing: 8px;
@@ -104,20 +120,20 @@ export component NotificationPanel inherits Rectangle {
                             horizontal-stretch: 1;
                             Text {
                                 text: item.app-name + " · " + item.timestamp;
-                                color: #929fb1;
+                                color: EthraTheme.text-muted;
                                 font-size: 9px;
                                 overflow: elide;
                             }
                             Text {
                                 text: item.title;
-                                color: #e5ebf3;
+                                color: EthraTheme.text-primary;
                                 font-size: 12px;
                                 font-weight: 600;
                                 overflow: elide;
                             }
                             Text {
                                 text: item.body;
-                                color: #abb6c5;
+                                color: EthraTheme.text-secondary;
                                 font-size: 10px;
                                 wrap: word-wrap;
                                 max-height: 30px;
@@ -128,8 +144,8 @@ export component NotificationPanel inherits Rectangle {
                             width: 28px;
                             height: 26px;
                             border-radius: 7px;
-                            background: #ffffff10;
-                            Text { text: "↗"; color: #cbd5e3; horizontal-alignment: center; vertical-alignment: center; }
+                            background: EthraTheme.group-bg-hover;
+                            Text { text: "↗"; color: EthraTheme.text-secondary; horizontal-alignment: center; vertical-alignment: center; }
                             TouchArea { clicked => { root.open-app(item.app-id); } }
                         }
                         Rectangle {
@@ -137,7 +153,7 @@ export component NotificationPanel inherits Rectangle {
                             height: 26px;
                             border-radius: 7px;
                             background: transparent;
-                            Text { text: "×"; color: #98a4b4; font-size: 16px; horizontal-alignment: center; vertical-alignment: center; }
+                            Text { text: "×"; color: EthraTheme.text-muted; font-size: 16px; horizontal-alignment: center; vertical-alignment: center; }
                             TouchArea { clicked => { root.remove-notification(item.windows-id); } }
                         }
                     }

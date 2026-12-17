@@ -3,18 +3,21 @@ import { CalendarPanel, TodoEntry } from "../panels/calendar_panel.slint";
 import { MediaWidget, MediaSourceEntry } from "../panels/media_widget.slint";
 import { NotificationPanel, NotificationEntry } from "../panels/notification_panel.slint";
 import { ShelfPanel, ShelfEntry } from "../panels/shelf_panel.slint";
+import { EthraTheme } from "../theme/tokens.slint";
 
 export component NotchWindow inherits Window {
     title: "Bloom Notch";
     no-frame: true;
     always-on-top: true;
     background: transparent;
-    preferred-width: 720px;
-    preferred-height: root.expanded ? 380px : 76px;
+    preferred-width: root.expanded || root.hover-active ? 460px : 200px;
+    preferred-height: root.expanded || root.hover-active ? (root.selected-tab == 3 ? 560px : 220px) : 40px;
 
     in-out property <bool> expanded: false;
+    in-out property <bool> hover-active: false;
     in-out property <int> selected-tab: 0;
     in property <[int]> calendar-days;
+    in property <string> idle-date-label;
     in property <string> calendar-month-label;
     in property <string> calendar-clock-label;
     in property <string> calendar-date-label;
@@ -50,6 +53,7 @@ export component NotchWindow inherits Window {
     in property <string> calendar-holiday-label;
 
     callback toggle-expanded();
+    callback hover-changed(bool);
     callback select-tab(int);
     callback previous-month();
     callback next-month();
@@ -79,42 +83,79 @@ export component NotchWindow inherits Window {
         x: 0px;
         y: 0px;
         width: parent.width;
-        height: root.expanded ? parent.height : 68px;
-        border-radius: root.expanded ? 24px : 20px;
-        background: #111722f2;
+        height: root.expanded || root.hover-active ? parent.height : 40px;
+        border-radius: root.expanded || root.hover-active ? 24px : 20px;
+        background: EthraTheme.surface-bg;
         border-width: 1px;
-        border-color: #ffffff28;
+        border-color: EthraTheme.surface-border;
+        animate width { duration: 220ms; easing: cubic-bezier(0.32, 0.72, 0, 1); }
+        animate height { duration: 220ms; easing: cubic-bezier(0.32, 0.72, 0, 1); }
+        animate border-radius { duration: 220ms; easing: cubic-bezier(0.32, 0.72, 0, 1); }
+
+        TouchArea {
+            x: 0px; y: 0px; width: parent.width; height: parent.height;
+            changed has-hover => {
+                if self.has-hover != root.hover-active {
+                    root.hover-active = self.has-hover;
+                    root.hover-changed(self.has-hover);
+                }
+            }
+        }
 
         VerticalLayout {
-            padding: 10px;
+            padding: root.expanded || root.hover-active ? 10px : 3px;
             spacing: 8px;
 
             HorizontalLayout {
-                height: 48px;
+                height: root.expanded || root.hover-active ? 48px : 34px;
                 spacing: 10px;
 
-                Text {
-                    text: "BLOOM";
-                    color: #f1f5fb;
-                    font-family: "Syne";
-                    font-size: 15px;
-                    font-weight: 800;
+                if !root.expanded && !root.hover-active: Text {
+                    text: root.idle-date-label + "  •  " + root.calendar-clock-label;
+                    color: EthraTheme.text-secondary;
+                    font-size: 11px;
+                    horizontal-alignment: right;
+                    vertical-alignment: center;
+                    horizontal-stretch: 1;
+                }
+
+                if !root.expanded && !root.hover-active: Text {
+                    text: "🔔";
+                    color: EthraTheme.text-secondary;
+                    font-size: 12px;
                     vertical-alignment: center;
                 }
 
-                Rectangle { horizontal-stretch: 1; background: transparent; }
-
-                for tab[index] in ["Notifications", "Control", "Media", "Calendar", "Shelf"]: Rectangle {
-                    width: 82px;
-                    height: 32px;
-                    border-radius: 12px;
-                    background: root.selected-tab == index ? #ffffff20 : transparent;
-
+                if !root.expanded && !root.hover-active && root.notification-unread-count > 0: Rectangle {
+                    min-width: 18px;
+                    height: 18px;
+                    border-radius: 9px;
+                    background: EthraTheme.accent;
                     Text {
-                        text: tab;
-                        color: root.selected-tab == index ? #ffffff : #aeb9c8;
+                        text: root.notification-unread-count > 99 ? "99+" : root.notification-unread-count;
+                        color: EthraTheme.text-primary;
+                        font-size: 9px;
                         horizontal-alignment: center;
                         vertical-alignment: center;
+                    }
+                }
+
+                for tab[index] in ["Notifications", "Control", "Media", "Calendar", "Shelf"]: Rectangle {
+                    width: !(root.expanded || root.hover-active) ? 0px : root.selected-tab == index ? 112px : 34px;
+                    height: 32px;
+                    border-radius: 16px;
+                    background: root.selected-tab == index ? EthraTheme.item-selected-bg : transparent;
+                    border-width: root.selected-tab == index ? 1px : 0px;
+                    border-color: EthraTheme.item-selected-border;
+                    animate width { duration: 220ms; easing: cubic-bezier(0.32, 0.72, 0, 1); }
+                    animate background { duration: 120ms; }
+
+                    Text {
+                        text: (root.expanded || root.hover-active) && root.selected-tab == index ? tab : (index == 0 ? "🔔" : index == 1 ? "☷" : index == 2 ? "▷" : index == 3 ? "▦" : "▱");
+                        color: root.selected-tab == index ? EthraTheme.text-primary : EthraTheme.text-muted;
+                        horizontal-alignment: center;
+                        vertical-alignment: center;
+                        font-size: 12px;
                     }
 
                     if index == 0 && root.notification-unread-count > 0: Rectangle {
@@ -123,7 +164,7 @@ export component NotchWindow inherits Window {
                         width: 8px;
                         height: 8px;
                         border-radius: 4px;
-                        background: #ff6b7a;
+                        background: EthraTheme.accent;
                     }
 
                     TouchArea {
@@ -138,14 +179,16 @@ export component NotchWindow inherits Window {
                     }
                 }
 
+                Rectangle { horizontal-stretch: 1; background: transparent; }
+
                 Rectangle {
                     width: 34px;
                     height: 34px;
                     border-radius: 17px;
-                    background: #ffffff18;
+                    background: EthraTheme.group-bg;
                     Text {
-                        text: root.expanded ? "−" : "+";
-                        color: #ffffff;
+                        text: root.expanded ? "×" : "+";
+                        color: EthraTheme.text-primary;
                         font-size: 20px;
                         horizontal-alignment: center;
                         vertical-alignment: center;
@@ -159,11 +202,11 @@ export component NotchWindow inherits Window {
                 }
             }
 
-            if root.expanded: Rectangle {
+            if root.expanded || root.hover-active: Rectangle {
                 width: parent.width;
                 height: parent.height - 68px;
                 border-radius: 16px;
-                background: #ffffff08;
+                background: transparent;
 
                 if root.selected-tab == 2: MediaWidget {
                     x: 8px;
@@ -258,17 +301,6 @@ export component NotchWindow inherits Window {
                     font-size: 18px;
                     font-weight: 700;
                 }
-            }
-        }
-
-        TouchArea {
-            x: 0px;
-            y: 0px;
-            width: 145px;
-            height: 48px;
-            clicked => {
-                root.expanded = !root.expanded;
-                root.toggle-expanded();
             }
         }
     }

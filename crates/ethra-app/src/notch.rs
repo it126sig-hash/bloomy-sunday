@@ -946,6 +946,25 @@ fn format_clock(is_24_hour: bool) -> String {
     }
 }
 
+fn format_idle_date(weekday: u16, day: u16, month: u16) -> String {
+    const WEEKDAYS: [&str; 7] = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+    const MONTHS: [&str; 12] = [
+        "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov",
+        "Dec",
+    ];
+    let weekday = WEEKDAYS.get(usize::from(weekday)).copied().unwrap_or("?");
+    let month = MONTHS.get(usize::from(month.saturating_sub(1)))
+        .copied()
+        .filter(|_| (1..=12).contains(&month))
+        .unwrap_or("?");
+    format!("{weekday}, {day} {month}")
+}
+
+fn local_idle_date() -> String {
+    let local_time = unsafe { GetLocalTime() };
+    format_idle_date(local_time.wDayOfWeek, local_time.wDay, local_time.wMonth)
+}
+
 fn persist_last_tab(tab: i32) {
     if let Err(error) = update_default_raw_settings(|settings| {
         settings.insert(LAST_TAB_KEY.into(), tab.to_string());
@@ -954,14 +973,37 @@ fn persist_last_tab(tab: i32) {
     }
 }
 
-fn notch_window_height(expanded: bool, selected_tab: i32) -> u32 {
+type NotchWindowSize = (u32, u32);
+type NotchMorphTransition = Option<(NotchWindowSize, NotchWindowSize, Instant)>;
+
+fn notch_window_size(expanded: bool, selected_tab: i32) -> NotchWindowSize {
     if !expanded {
-        76
+        (200, 40)
     } else if selected_tab == 3 {
-        560
+        (460, 560)
     } else {
-        380
+        (460, 220)
     }
+}
+
+fn should_visualizer_be_active(expanded: bool, hovered: bool, selected_tab: i32) -> bool {
+    (expanded || hovered) && selected_tab == 2
+}
+
+fn begin_notch_morph(
+    window: &NotchWindow,
+    transition: &Rc<RefCell<NotchMorphTransition>>,
+    expanded: bool,
+    selected_tab: i32,
+) {
+    let target = notch_window_size(expanded, selected_tab);
+    let size = window.window().size();
+    let current = (size.width, size.height);
+    if current == target {
+        *transition.borrow_mut() = None;
+        return;
+    }
+    *transition.borrow_mut() = Some((current, target, Instant::now()));
 }
 
 fn notch_window_position(bounds: ScreenRect, width: i32, height: i32, bottom: bool) -> (i32, i32) {
@@ -1585,21 +1627,76 @@ pub fn run() -> Result<(), Box<dyn Error>> {
 
     let (media_command_tx, media_command_rx) = sync_channel::<MediaCommand>(16);
     spawn_media_worker(media_command_rx, window.as_weak());
+    let morph_transition: Rc<RefCell<NotchMorphTransition>> = Rc::new(RefCell::new(None));
+    let morph_timer = Timer::default();
+    {
+        let transition = Rc::clone(&morph_transition);
+        let weak = window.as_weak();
+        morph_timer.start(TimerMode::Repeated, Duration::from_millis(16), move || {
+            let Some((start, target, started)) = *transition.borrow() else {
+                return;
+            };
+            let Some(window) = weak.upgrade() else {
+                return;
+            };
+            let progress = (started.elapsed().as_secs_f32() / 0.22_f32).clamp(0.0, 1.0);
+            let eased = 1.0_f32 - (1.0_f32 - progress).powi(3);
+            let interpolate = |from: u32, to: u32| {
+                (from as f32 + (to as f32 - from as f32) * eased).round() as u32
+            };
+            let (width, height) = (interpolate(start.0, target.0), interpolate(start.1, target.1));
+            window
+                .window()
+                .set_size(slint::PhysicalSize::new(width, height));
+            position_notch_window(&window, bounds, bottom);
+            if progress >= 1.0 {
+                *transition.borrow_mut() = None;
+            }
+        });
+    }
+    let _morph_timer = morph_timer;
+    let hover_transition = Rc::clone(&morph_transition);
+    let hover_weak = window.as_weak();
+    let hover_commands = media_command_tx.clone();
+    window.on_hover_changed(move |hovered| {
+        if let Some(window) = hover_weak.upgrade() {
+            begin_notch_morph(
+                &window,
+                &hover_transition,
+                hovered || window.get_expanded(),
+                window.get_selected_tab(),
+            );
+            send_media_command(
+                &hover_commands,
+                MediaCommand::SetVisualizerActive(should_visualizer_be_active(
+                    window.get_expanded(),
+                    hovered,
+                    window.get_selected_tab(),
+                )),
+            );
+        }
+    });
     window.on_toggle_expanded({
         let commands = media_command_tx.clone();
         let weak = window.as_weak();
         let notification_state = Arc::clone(&notification_state);
+        let transition = Rc::clone(&morph_transition);
         move || {
             if let Some(window) = weak.upgrade() {
-                let height = notch_window_height(window.get_expanded(), window.get_selected_tab());
-                window
-                    .window()
-                    .set_size(slint::PhysicalSize::new(720, height));
-                position_notch_window(&window, bounds, bottom);
+                begin_notch_morph(
+                    &window,
+                    &transition,
+                    window.get_expanded() || window.get_hover_active(),
+                    window.get_selected_tab(),
+                );
                 send_media_command(
                     &commands,
                     MediaCommand::SetVisualizerActive(
-                        window.get_expanded() && window.get_selected_tab() == 2,
+                        should_visualizer_be_active(
+                            window.get_expanded(),
+                            window.get_hover_active(),
+                            window.get_selected_tab(),
+                        ),
                     ),
                 );
                 if window.get_expanded() && window.get_selected_tab() == 0 {
@@ -1617,19 +1714,23 @@ pub fn run() -> Result<(), Box<dyn Error>> {
         let commands = media_command_tx.clone();
         let weak = window.as_weak();
         let notification_state = Arc::clone(&notification_state);
+        let transition = Rc::clone(&morph_transition);
         move |tab| {
             persist_last_tab(tab);
             if let Some(window) = weak.upgrade() {
-                if window.get_expanded() {
-                    let height = notch_window_height(true, tab);
-                    window
-                        .window()
-                        .set_size(slint::PhysicalSize::new(720, height));
-                    position_notch_window(&window, bounds, bottom);
-                }
+                begin_notch_morph(
+                    &window,
+                    &transition,
+                    window.get_expanded() || window.get_hover_active(),
+                    tab,
+                );
                 send_media_command(
                     &commands,
-                    MediaCommand::SetVisualizerActive(window.get_expanded() && tab == 2),
+                    MediaCommand::SetVisualizerActive(should_visualizer_be_active(
+                        window.get_expanded(),
+                        window.get_hover_active(),
+                        tab,
+                    )),
                 );
                 if window.get_expanded() && tab == 0 {
                     let mut state = notification_state
@@ -2036,11 +2137,13 @@ pub fn run() -> Result<(), Box<dyn Error>> {
     });
 
     window.set_calendar_clock_label(format_clock(time_is_24_hour).into());
+    window.set_idle_date_label(local_idle_date().into());
     let clock = Timer::default();
     let weak = window.as_weak();
     clock.start(TimerMode::Repeated, Duration::from_secs(1), move || {
         if let Some(window) = weak.upgrade() {
             window.set_calendar_clock_label(format_clock(time_is_24_hour).into());
+            window.set_idle_date_label(local_idle_date().into());
         }
     });
 
@@ -2078,6 +2181,21 @@ fn current_local_date() -> (i32, u32, i32) {
 #[cfg(test)]
 mod calendar_tests {
     use super::*;
+
+    #[test]
+    fn idle_date_uses_compact_english_weekday_and_month_names() {
+        assert_eq!(format_idle_date(4, 17, 12), "Thu, 17 Dec");
+        assert_eq!(format_idle_date(0, 1, 1), "Sun, 1 Jan");
+        assert_eq!(format_idle_date(7, 1, 13), "?, 1 ?");
+    }
+
+    #[test]
+    fn visualizer_follows_media_tab_visibility() {
+        assert!(!should_visualizer_be_active(false, false, 2));
+        assert!(should_visualizer_be_active(false, true, 2));
+        assert!(should_visualizer_be_active(true, false, 2));
+        assert!(!should_visualizer_be_active(false, true, 1));
+    }
 
     #[test]
     fn february_obeys_gregorian_leap_year_rules() {
@@ -2184,11 +2302,11 @@ mod calendar_tests {
     }
 
     #[test]
-    fn expanded_calendar_uses_tall_window_height() {
-        assert_eq!(notch_window_height(false, 3), 76);
-        assert_eq!(notch_window_height(true, 3), 560);
-        assert_eq!(notch_window_height(true, 0), 380);
-        assert_eq!(notch_window_height(true, 4), 380);
+    fn notch_window_size_matches_idle_and_expanded_tabs() {
+        assert_eq!(notch_window_size(false, 3), (200, 40));
+        assert_eq!(notch_window_size(true, 3), (460, 560));
+        assert_eq!(notch_window_size(true, 0), (460, 220));
+        assert_eq!(notch_window_size(true, 4), (460, 220));
     }
 
     #[test]
