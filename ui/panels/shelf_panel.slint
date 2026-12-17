@@ -17,15 +17,19 @@ export component ShelfPanel inherits Rectangle {
     in property <[ShelfEntry]> items;
     in property <bool> persist;
     in property <string> status;
+    in property <bool> drag-hovering;
 
     callback toggle-persist();
     callback open-item(string);
     callback remove-item(string);
     callback clear-all();
     callback prune-missing();
+    callback begin-drag(string);
 
-    background: #ffffff08;
+    background: root.drag-hovering ? #7287ff20 : #ffffff08;
     border-radius: 16px;
+    border-width: root.drag-hovering ? 1px : 0px;
+    border-color: #91a1ff;
 
     VerticalLayout {
         padding: 14px;
@@ -106,6 +110,28 @@ export component ShelfPanel inherits Rectangle {
                     min-height: 68px;
                     border-radius: 10px;
                     background: #ffffff0b;
+                    TouchArea {
+                        private property <bool> drag-fired: false;
+                        private property <length> down-x: 0px;
+                        private property <length> down-y: 0px;
+                        pointer-event(ev) => {
+                            if (ev.kind == PointerEventKind.down && ev.button == PointerEventButton.left) {
+                                self.drag-fired = false;
+                                self.down-x = self.mouse-x;
+                                self.down-y = self.mouse-y;
+                            }
+                            if (ev.kind == PointerEventKind.up || ev.kind == PointerEventKind.cancel) {
+                                self.drag-fired = false;
+                            }
+                        }
+                        moved => {
+                            if (self.pressed && !self.drag-fired && item.kind == "file" &&
+                                (abs(self.mouse-x - self.down-x) > 6px || abs(self.mouse-y - self.down-y) > 6px)) {
+                                self.drag-fired = true;
+                                root.begin-drag(item.id);
+                            }
+                        }
+                    }
                     HorizontalLayout {
                         padding: 7px;
                         spacing: 8px;

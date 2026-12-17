@@ -45,6 +45,7 @@ export component NotchWindow inherits Window {
     in property <[ShelfEntry]> shelf-items;
     in property <bool> shelf-persist;
     in property <string> shelf-status;
+    in property <bool> shelf-drag-hovering;
     in property <int> calendar-selected-day;
     in property <string> calendar-holiday-label;
 
@@ -72,6 +73,7 @@ export component NotchWindow inherits Window {
     callback remove-shelf-item(string);
     callback clear-shelf();
     callback prune-shelf();
+    callback begin-shelf-drag(string);
 
     Rectangle {
         x: 0px;
@@ -238,11 +240,13 @@ export component NotchWindow inherits Window {
                     items: root.shelf-items;
                     persist: root.shelf-persist;
                     status: root.shelf-status;
+                    drag-hovering: root.shelf-drag-hovering;
                     toggle-persist => { root.toggle-shelf-persist(); }
                     open-item(id) => { root.open-shelf-item(id); }
                     remove-item(id) => { root.remove-shelf-item(id); }
                     clear-all => { root.clear-shelf(); }
                     prune-missing => { root.prune-shelf(); }
+                    begin-drag(id) => { root.begin-shelf-drag(id); }
                 }
 
                 if root.selected-tab != 4 && root.selected-tab != 3 && root.selected-tab != 2 && root.selected-tab != 0: Text {

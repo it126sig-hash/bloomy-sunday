@@ -10,19 +10,27 @@ use ethra_core::events::{
     EventSink, ShelfDragContent, ShelfDragDropPayload, ShelfDragEnterPayload, ShelfDragPaths,
     ShelfDragText, ShelfPosition, ShellEvent,
 };
-use windows::core::{implement, Ref, BOOL};
-use windows::Win32::Foundation::{HWND, LPARAM, POINT, POINTL};
+use windows::Win32::Foundation::{
+    DRAGDROP_S_CANCEL, DRAGDROP_S_DROP, DRAGDROP_S_USEDEFAULTCURSORS, HWND, LPARAM, POINT, POINTL,
+    S_OK,
+};
 use windows::Win32::Graphics::Gdi::ScreenToClient;
-use windows::Win32::System::Com::{IDataObject, DVASPECT_CONTENT, FORMATETC, TYMED_HGLOBAL};
+use windows::Win32::System::Com::{
+    CoTaskMemFree, DVASPECT_CONTENT, FORMATETC, IDataObject, TYMED_HGLOBAL,
+};
 use windows::Win32::System::Memory::{GlobalLock, GlobalSize, GlobalUnlock};
 use windows::Win32::System::Ole::{
-    IDropTarget, IDropTarget_Impl, OleInitialize, OleUninitialize, RegisterDragDrop,
-    ReleaseStgMedium, RevokeDragDrop, CF_HDROP, CF_UNICODETEXT, DROPEFFECT, DROPEFFECT_COPY,
-    DROPEFFECT_NONE,
+    CF_HDROP, CF_UNICODETEXT, DROPEFFECT, DROPEFFECT_COPY, DROPEFFECT_MOVE, DROPEFFECT_NONE,
+    IDropSource, IDropSource_Impl, IDropTarget, IDropTarget_Impl, OleInitialize, OleUninitialize,
+    RegisterDragDrop, ReleaseStgMedium, RevokeDragDrop,
 };
 use windows::Win32::System::SystemServices::MODIFIERKEYS_FLAGS;
-use windows::Win32::UI::Shell::{DragQueryFileW, HDROP};
+use windows::Win32::UI::Shell::Common::ITEMIDLIST;
+use windows::Win32::UI::Shell::{
+    DragQueryFileW, HDROP, SHCreateDataObject, SHDoDragDrop, SHParseDisplayName,
+};
 use windows::Win32::UI::WindowsAndMessaging::{EnumChildWindows, IsWindow};
+use windows::core::{BOOL, HRESULT, PCWSTR, Ref, implement};
 
 /// Maximum accepted CF_UNICODETEXT content (~128K UTF-16 code units).
 const MAX_TEXT_UNITS: usize = 1 << 17;
@@ -161,6 +169,89 @@ pub fn register_drop_targets(
         return Err(errors);
     }
     Ok(owner)
+}
+
+struct OwnedPidl(*mut ITEMIDLIST);
+
+impl Drop for OwnedPidl {
+    fn drop(&mut self) {
+        unsafe { CoTaskMemFree(Some(self.0.cast())) };
+    }
+}
+
+struct DragOleApartment;
+
+impl Drop for DragOleApartment {
+    fn drop(&mut self) {
+        unsafe { OleUninitialize() };
+    }
+}
+
+#[implement(IDropSource)]
+struct ShelfDragSource;
+
+#[allow(non_snake_case)]
+impl IDropSource_Impl for ShelfDragSource_Impl {
+    fn QueryContinueDrag(&self, escape_pressed: BOOL, key_state: MODIFIERKEYS_FLAGS) -> HRESULT {
+        if escape_pressed.as_bool() {
+            DRAGDROP_S_CANCEL
+        } else if key_state.0 & 1 == 0 {
+            DRAGDROP_S_DROP
+        } else {
+            S_OK
+        }
+    }
+
+    fn GiveFeedback(&self, _effect: DROPEFFECT) -> HRESULT {
+        DRAGDROP_S_USEDEFAULTCURSORS
+    }
+}
+
+/// Start a native shell drag for one or more filesystem paths on the current
+/// OLE STA. The Shell data object exposes CF_HDROP for Explorer and applications.
+pub fn start_file_drag(hwnd: HWND, paths: &[String]) -> Result<DROPEFFECT, String> {
+    if hwnd.0.is_null() || paths.is_empty() {
+        return Err("Shelf drag needs a window and at least one file path".into());
+    }
+    unsafe { OleInitialize(None) }
+        .map_err(|error| format!("initialize Shelf drag OLE STA: {error}"))?;
+    let _ole = DragOleApartment;
+
+    let mut owned_pidls = Vec::with_capacity(paths.len());
+    for path in paths {
+        let path_wide = path
+            .encode_utf16()
+            .chain(std::iter::once(0))
+            .collect::<Vec<_>>();
+        let mut pidl = std::ptr::null_mut();
+        unsafe {
+            SHParseDisplayName(PCWSTR(path_wide.as_ptr()), None, &mut pidl, 0, None)
+                .map_err(|error| format!("Could not prepare Shelf drag path: {error}"))?;
+        }
+        if pidl.is_null() {
+            return Err("Windows returned an empty Shelf drag path".into());
+        }
+        owned_pidls.push(OwnedPidl(pidl));
+    }
+
+    let pidls = owned_pidls
+        .iter()
+        .map(|pidl| pidl.0.cast_const())
+        .collect::<Vec<_>>();
+    let data: IDataObject = unsafe {
+        SHCreateDataObject::<_, IDataObject>(None, Some(&pidls), None::<&IDataObject>)
+            .map_err(|error| format!("Could not create Shelf drag data: {error}"))?
+    };
+    let source: IDropSource = ShelfDragSource.into();
+    unsafe {
+        SHDoDragDrop(
+            Some(hwnd),
+            &data,
+            &source,
+            DROPEFFECT_COPY | DROPEFFECT_MOVE,
+        )
+        .map_err(|error| format!("Shelf drag failed: {error}"))
+    }
 }
 
 impl ShelfDropTargetRegistration {

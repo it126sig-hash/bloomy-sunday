@@ -224,6 +224,7 @@ struct ShelfUiState {
     previews: HashMap<String, ethra_win32::shelf_preview::ShelfPreviewData>,
     persist: bool,
     status: String,
+    drag_hovering: bool,
 }
 
 fn decode_shelf_items(raw: Option<&str>) -> Vec<ShelfItem> {
@@ -325,6 +326,84 @@ fn render_shelf(window: &NotchWindow, state: &ShelfUiState) {
     window.set_shelf_items(ModelRc::from(Rc::new(VecModel::from(entries))));
     window.set_shelf_persist(state.persist);
     window.set_shelf_status(state.status.clone().into());
+    window.set_shelf_drag_hovering(state.drag_hovering);
+}
+
+fn insert_dropped_paths(state: &mut ShelfUiState, paths: &[String]) -> Vec<String> {
+    let mut seen = state
+        .items
+        .iter()
+        .filter_map(|item| item.path.as_ref())
+        .map(|path| path.to_lowercase())
+        .collect::<HashSet<_>>();
+    let timestamp = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|duration| duration.as_millis() as i64)
+        .unwrap_or_default();
+    let mut added = Vec::new();
+    for path in paths {
+        let key = path.to_lowercase();
+        if key.is_empty() || !seen.insert(key) {
+            continue;
+        }
+        let suffix = added.len();
+        let name = path
+            .rsplit(['\\', '/'])
+            .next()
+            .filter(|name| !name.is_empty())
+            .unwrap_or(path);
+        added.push(ShelfItem {
+            id: format!("{timestamp}-{suffix}"),
+            kind: "file".into(),
+            name: name.to_owned(),
+            path: Some(path.clone()),
+            text: None,
+            timestamp,
+        });
+    }
+    let room = SHELF_MAX_ITEMS.saturating_sub(state.items.len());
+    if added.len() > room {
+        state.status = format!("Shelf limit: added {room} of {} files", added.len());
+    } else if !added.is_empty() {
+        state.status.clear();
+    }
+    let added = added.into_iter().take(room).collect::<Vec<_>>();
+    let preview_paths = added.iter().filter_map(|item| item.path.clone()).collect();
+    state.items.splice(0..0, added);
+    preview_paths
+}
+
+fn insert_dropped_text(state: &mut ShelfUiState, text: &str) {
+    if text.trim().is_empty()
+        || state
+            .items
+            .iter()
+            .any(|item| item.kind == "text" && item.text.as_deref() == Some(text))
+    {
+        return;
+    }
+    if state.items.len() >= SHELF_MAX_ITEMS {
+        state.status = "Shelf limit reached; remove an item first".into();
+        return;
+    }
+    let timestamp = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|duration| duration.as_millis() as i64)
+        .unwrap_or_default();
+    let name = text.split_whitespace().collect::<Vec<_>>().join(" ");
+    let name = name.chars().take(48).collect::<String>();
+    state.items.insert(
+        0,
+        ShelfItem {
+            id: format!("{timestamp}-text"),
+            kind: "text".into(),
+            name,
+            path: None,
+            text: Some(text.to_owned()),
+            timestamp,
+        },
+    );
+    state.status.clear();
 }
 
 fn persist_shelf_state(state: &ShelfUiState) {
@@ -1302,6 +1381,7 @@ pub fn run() -> Result<(), Box<dyn Error>> {
         previews: HashMap::new(),
         persist: shelf_persist,
         status: String::new(),
+        drag_hovering: false,
     }));
     {
         let state = shelf_state
@@ -1317,11 +1397,6 @@ pub fn run() -> Result<(), Box<dyn Error>> {
         }
     }
     let (shelf_commands_tx, shelf_commands_rx) = sync_channel(16);
-    let shelf_worker = spawn_shelf_worker(
-        shelf_commands_rx,
-        Arc::clone(&shelf_state),
-        window.as_weak(),
-    );
     {
         let state = shelf_state
             .lock()
@@ -1343,6 +1418,52 @@ pub fn run() -> Result<(), Box<dyn Error>> {
             let _ = shelf_commands_tx.try_send(ShelfCommand::Preview(path.clone()));
         }
     }
+    let drop_state = Arc::clone(&shelf_state);
+    let drop_commands = shelf_commands_tx.clone();
+    let drop_window = window.as_weak();
+    let shelf_event_sink: Arc<dyn ethra_core::events::EventSink> =
+        Arc::new(SlintEventSink::new(move |event_name, payload| {
+            let mut state = drop_state
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner());
+            let mut preview_paths = Vec::new();
+            let mut changed = false;
+            match event_name.as_str() {
+                "shelf-drag-enter" => state.drag_hovering = true,
+                "shelf-drag-leave" => state.drag_hovering = false,
+                "shelf-drag-drop" => {
+                    state.drag_hovering = false;
+                    if let Some(paths) = payload.get("paths").and_then(Value::as_array) {
+                        let paths = paths
+                            .iter()
+                            .filter_map(Value::as_str)
+                            .map(str::to_owned)
+                            .collect::<Vec<_>>();
+                        preview_paths = insert_dropped_paths(&mut state, &paths);
+                        changed = !preview_paths.is_empty();
+                    } else if let Some(text) = payload.get("text").and_then(Value::as_str) {
+                        let old_len = state.items.len();
+                        insert_dropped_text(&mut state, text);
+                        changed = state.items.len() != old_len;
+                    }
+                }
+                _ => return,
+            }
+            if changed {
+                persist_shelf_state(&state);
+            }
+            for path in preview_paths {
+                if drop_commands.try_send(ShelfCommand::Preview(path)).is_err() {
+                    state.status = "Shelf preview queue is full".into();
+                }
+            }
+            if let Some(window) = drop_window.upgrade() {
+                render_shelf(&window, &state);
+            }
+        }));
+    let drop_target_owner = Rc::new(RefCell::new(
+        None::<ethra_win32::shelf::ShelfDropTargetRegistration>,
+    ));
     let time_is_24_hour = settings
         .get(TIME_FORMAT_KEY)
         .is_some_and(|value| value.eq_ignore_ascii_case("true"));
@@ -1403,8 +1524,65 @@ pub fn run() -> Result<(), Box<dyn Error>> {
     });
 
     window.show()?;
+    let shelf_worker = spawn_shelf_worker(
+        shelf_commands_rx,
+        Arc::clone(&shelf_state),
+        window.as_weak(),
+    );
     if let Some(hwnd) = hwnd_from_handle(&window.window().window_handle()) {
         apply_overlay_styles(hwnd);
+    }
+    if let Some(hwnd) = hwnd_from_handle(&window.window().window_handle()) {
+        match ethra_win32::shelf::register_drop_targets(hwnd, Arc::clone(&shelf_event_sink)) {
+            Ok(owner) => {
+                for error in owner.registration_errors() {
+                    eprintln!("Partial Shelf OLE registration: {error}");
+                }
+                *drop_target_owner.borrow_mut() = Some(owner);
+            }
+            Err(error) => eprintln!("Shelf OLE registration will retry: {error}"),
+        }
+    }
+    let shelf_registration_timer = Rc::new(RefCell::new(Timer::default()));
+    if drop_target_owner.borrow().is_none() {
+        let owner = Rc::clone(&drop_target_owner);
+        let timer = Rc::clone(&shelf_registration_timer);
+        let weak = window.as_weak();
+        let sink = Arc::clone(&shelf_event_sink);
+        let mut attempts = 0u8;
+        shelf_registration_timer.borrow().start(
+            TimerMode::Repeated,
+            Duration::from_millis(500),
+            move || {
+                if owner.borrow().is_some() {
+                    timer.borrow().stop();
+                    return;
+                }
+                attempts = attempts.saturating_add(1);
+                if attempts > 20 {
+                    eprintln!("Shelf OLE registration retries exhausted");
+                    timer.borrow().stop();
+                    return;
+                }
+                let Some(window) = weak.upgrade() else {
+                    timer.borrow().stop();
+                    return;
+                };
+                let Some(hwnd) = hwnd_from_handle(&window.window().window_handle()) else {
+                    return;
+                };
+                match ethra_win32::shelf::register_drop_targets(hwnd, Arc::clone(&sink)) {
+                    Ok(registration) => {
+                        for error in registration.registration_errors() {
+                            eprintln!("Partial Shelf OLE registration: {error}");
+                        }
+                        *owner.borrow_mut() = Some(registration);
+                        timer.borrow().stop();
+                    }
+                    Err(error) => eprintln!("Shelf OLE registration retry failed: {error}"),
+                }
+            },
+        );
     }
 
     let (media_command_tx, media_command_rx) = sync_channel::<MediaCommand>(16);
@@ -1684,6 +1862,32 @@ pub fn run() -> Result<(), Box<dyn Error>> {
             }
         }
     });
+    window.on_begin_shelf_drag({
+        let state = Arc::clone(&shelf_state);
+        let weak = window.as_weak();
+        move |id| {
+            let path = state
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner())
+                .items
+                .iter()
+                .find(|item| item.id == id.as_str() && item.kind == "file")
+                .and_then(|item| item.path.clone());
+            let Some(path) = path else { return };
+            let Some(window) = weak.upgrade() else { return };
+            let result = hwnd_from_handle(&window.window().window_handle())
+                .ok_or_else(|| "Notch window handle is unavailable".to_owned())
+                .and_then(|hwnd| ethra_win32::shelf::start_file_drag(hwnd, &[path]));
+            let mut state = state
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner());
+            match result {
+                Ok(_) => state.status.clear(),
+                Err(error) => state.status = format!("Could not start file drag: {error}"),
+            }
+            render_shelf(&window, &state);
+        }
+    });
 
     let (weather_refresh_tx, weather_refresh_rx) = sync_channel::<()>(1);
     spawn_weather_worker(weather_refresh_rx, window.as_weak());
@@ -1841,6 +2045,12 @@ pub fn run() -> Result<(), Box<dyn Error>> {
     });
 
     let result = slint::run_event_loop();
+    shelf_registration_timer.borrow().stop();
+    if let Some(mut owner) = drop_target_owner.borrow_mut().take() {
+        if let Err(error) = owner.stop() {
+            eprintln!("Could not revoke Shelf OLE drop targets: {error}");
+        }
+    }
     let _ = shelf_commands_tx.send(ShelfCommand::Stop);
     if shelf_worker.join().is_err() {
         eprintln!("Shelf worker panicked");
