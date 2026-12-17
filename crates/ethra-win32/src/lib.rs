@@ -6,6 +6,7 @@ pub mod brightness;
 pub mod dock_extras;
 pub mod icon;
 pub mod mouse;
+pub mod media;
 pub mod notifications;
 pub mod peek;
 pub mod radio;
