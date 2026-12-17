@@ -29,7 +29,13 @@
 User mengonfirmasi edge trigger, search, dan menu klik kanan sudah berfungsi. Animasi terasa sekitar 30 fps meski profiler Slint mencatat 63–65 render fps. Hal ini menunjukkan pengukuran render internal sebelumnya tidak mewakili cadence yang dipresentasikan desktop.
 
 1. Audit jalur presentasi Windows pinned ke Slint 1.19.1. `refresh_lazy` menghitung frame yang dirender saat UI berubah; backend Overlay saat ini memaksa software renderer dan animasi mengubah posisi panel fullscreen.
-2. Siapkan eksperimen renderer Direct3D (`femtovg-wgpu`) sebagai opt-in `ETHRA_OVERLAY_RENDERER=femtovg-wgpu`; default software tetap dipertahankan untuk kompatibilitas dan rollback. WGPU pada Windows memakai D3D agar alpha transparan didukung.
+2. Uji renderer Direct3D (`femtovg-wgpu`) lewat `ETHRA_OVERLAY_RENDERER=femtovg-wgpu`. Setelah user mengonfirmasi animasi lebih halus pada dev hybrid, jadikan FemtoVG-WGPU default produksi. Jika tidak ada env override dan inisialisasi WGPU gagal, fallback ke software; override eksplisit `software` atau `femtovg-wgpu` tetap didukung.
 3. QA check/Clippy/release build dan jalankan perf smoke kedua mode bila memungkinkan. Minta verifikasi visual animasi dan transparansi di build baru; jangan menandai gate 60 fps selesai hanya dari internal Slint counter.
 
 Diagnosis berkeyakinan tinggi tetapi belum dikonfirmasi sebagai DWM present-rate: laporan upstream Slint #15023 pada software renderer Windows 1.19 menyebut GDI `BitBlt` dan timer frame berbasis milidetik sebagai penyebab tearing/stutter. Uji manual pengguna mengonfirmasi dampak aktual. Keputusan renderer produksi mengikuti uji WGPU pada desktop pengguna.
+
+### Hasil addendum 2026-12-17
+
+- Manual PASS dari user: edge trigger, search, menu klik kanan, serta kelancaran visual pada dev hybrid dengan `ETHRA_OVERLAY_RENDERER=femtovg-wgpu`; transparansi tidak dilaporkan bermasalah.
+- Eksperimen renderer `092dd4a` dilanjutkan default produksi `9e940ca`: `crates/ethra-overlay/src/main.rs` memakai FemtoVG-WGPU/Direct3D dengan fallback software saat inisialisasi default gagal. `crates/ethra-overlay/Cargo.toml` dan `Cargo.lock` memuat dukungan renderer; env override mempertahankan pilihan eksplisit.
+- Check, Clippy seluruh target Overlay, build debug/release, dan QA independen ulang PASS. Cadence/present-rate DWM tepat 60 Hz belum diukur; kelulusan visual berasal dari konfirmasi pengguna. Gate manual yang lebih luas pada #003 tetap PENDING_MANUAL.

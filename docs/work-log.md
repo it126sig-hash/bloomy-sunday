@@ -19,7 +19,7 @@
 | `#008` | `2026-12-14` | `slint-migration` / `settings` | `BUGFIX` / `LITE` | Pusatkan toggle vertikal pada baris Settings Slint | `COMPLETED` — `cargo check --locked -p ethra-app` PASS; verifikasi visual setelah build belum dilakukan | [komponen toggle](../ui/components/settings_controls.slint) | menunggu checkpoint |
 | `#009` | `2026-12-15` | `slint-migration` / `ethra-overlay` | `REFACTOR` / `FULL` | Diagnosis launch Overlay Slint tanpa window terdeteksi | `COMPLETED` — HWND terlihat/aktif; CUA tidak menginventarisasikannya; #003 tetap `PENDING_MANUAL` | [plan #009](../implementation_plan-009-overlay-launch-diagnosis.md), [work doc #009](./2026-12-15-009-overlay-launch-diagnosis.md) | menunggu checkpoint docs |
 | `#010` | `2026-12-15` | `overlay` / `Tauri startup` | `BUGFIX` / `FULL` | Perbaiki startup Overlay Slint hybrid | `COMPLETED` — hybrid hidup dengan sidecar; Bluetooth error hilang; taskbar pulih saat Ctrl+C; smoke visual/domain #003 tetap pending | [plan #010](../implementation_plan-010-hybrid-overlay-startup.md), [work doc #010](./2026-12-15-010-hybrid-overlay-startup.md) | kode `0060fa6`; docs checkpoint |
-| `#011` | `2026-12-15` | `overlay` / `input` / `performance` | `BUGFIX` / `FULL` | Perbaiki edge trigger, pencarian, menu konteks dan kelancaran Overlay | `SOFTWARE COMPLETE` — QA 131 tes PASS; profil release sembilan row nyata 63–65 render fps; visual/DWM tetap pending pada #003 | [plan #011](../implementation_plan-011-overlay-input-performance.md), [work doc #011](./2026-12-15-011-overlay-input-performance.md) | A `b066af6`, B `054fa58`, C `cc23e3a`; docs checkpoint |
+| `#011` | `2026-12-15` | `overlay` / `input` / `performance` | `BUGFIX` / `FULL` | Perbaiki edge trigger, pencarian, menu konteks dan kelancaran Overlay | `COMPLETED` — QA software PASS; user konfirmasi edge/search/menu dan kelancaran WGPU PASS; exact DWM cadence belum diukur; gate luas #003 tetap pending | [plan #011](../implementation_plan-011-overlay-input-performance.md), [work doc #011](./2026-12-15-011-overlay-input-performance.md) | A `b066af6`, B `054fa58`, C `cc23e3a`, kandidat `092dd4a`, default WGPU `9e940ca`; docs checkpoint |
 
 ---
 
@@ -164,9 +164,14 @@
 
 ### `#011` — `[2026-12-15; finalisasi 2026-12-17]` Perbaikan input dan animasi Overlay
 
-- **Status:** `SOFTWARE COMPLETE`; validasi visual/interaksi Windows dan presentasi DWM tetap pending pada #003.
+- **Status:** `COMPLETED`; edge/search/menu dan kelancaran visual WGPU dikonfirmasi PASS oleh user. Exact DWM cadence belum diukur; checklist manual luas #003 tetap PENDING_MANUAL.
 - **Apa saja yang dikerjakan:** timer dwell 16 ms pada thread hook dengan cleanup TLS, config generation dan cache geometri memungkinkan cursor diam pada physical/work-area edge memicu panel (`b066af6`).
 - Fokus native pencarian, penerusan tombol edit ke Slint dan gesture left/right release dipisahkan; menu mengikuti row saat scroll dan membatalkan Peek (`054fa58`).
 - Satu worker mailbox latest-request memuat daftar/ikon; UI memakai cache row/Image, generation guard membuang completion lama, dan cycle/confirm saat loading diantrikan (`cc23e3a`). QA juga memperbaiki race pemilihan hasil kedua saat mengetik sebelum load selesai serta pemulihan foreground saat panel ditutup.
 - QA independen PASS: workspace check/Clippy seluruh target tanpa warning, 131 tes (15 app, 58 core, 2 overlay, 56 Win32), Tauri compatibility check dan diff-check. Check/Clippy Overlay dan dua regresi kembali PASS setelah penyesuaian benchmark.
 - Profil release final `--perf-smoke` exit 0 setelah 30 detik dengan sembilan row window nyata mencatat 63–65 Slint render fps pada animasi berkelanjutan; maximum UI timer gap 76.84 ms bukan waktu frame DWM. Profil awal 30–31 fps mencakup idle antar animasi dan tidak menjadi pembanding untuk frame rate animasi aktif.
+- Kontrak setting/IPC/event tetap; #003 tidak ditutup lewat hasil render FPS ini.
+
+- **Pembaruan 2026-12-17:** setelah software renderer masih terasa sekitar 30 fps, user menguji dev hybrid dengan `ETHRA_OVERLAY_RENDERER=femtovg-wgpu` dan mengonfirmasi animasi lebih halus/oke; transparansi tidak dilaporkan bermasalah. Konfirmasi visual ini terpisah dari pengukuran present-rate DWM, yang belum dilakukan.
+- Kandidat renderer `092dd4a` dilanjutkan default produksi FemtoVG-WGPU/Direct3D (`9e940ca`). Bila inisialisasi default gagal tanpa env override, startup fallback ke software; override eksplisit `software`/`femtovg-wgpu` tetap didukung.
+- Check/Clippy Overlay seluruh target, build debug/release dan QA independen ulang PASS. Manual edge trigger, pencarian dan menu klik kanan sebelumnya juga PASS; sisa gate #003 tetap PENDING_MANUAL.
