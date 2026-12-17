@@ -95,10 +95,7 @@ export component NotchWindow inherits Window {
         TouchArea {
             x: 0px; y: 0px; width: parent.width; height: parent.height;
             changed has-hover => {
-                if self.has-hover != root.hover-active {
-                    root.hover-active = self.has-hover;
-                    root.hover-changed(self.has-hover);
-                }
+                root.hover-changed(self.has-hover);
             }
         }
 

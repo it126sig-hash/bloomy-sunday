@@ -26,6 +26,8 @@ use std::thread;
 use std::time::{Duration, Instant};
 use windows::Win32::System::Com::{COINIT_MULTITHREADED, CoInitializeEx, CoUninitialize};
 use windows::Win32::System::SystemInformation::GetLocalTime;
+use windows::Win32::Foundation::{POINT, RECT};
+use windows::Win32::UI::WindowsAndMessaging::{GetCursorPos, GetWindowRect};
 
 #[derive(Default)]
 struct NotificationUiState {
@@ -990,6 +992,54 @@ fn should_visualizer_be_active(expanded: bool, hovered: bool, selected_tab: i32)
     (expanded || hovered) && selected_tab == 2
 }
 
+fn point_is_within_rect(x: i32, y: i32, left: i32, top: i32, right: i32, bottom: i32) -> bool {
+    x >= left && x < right && y >= top && y < bottom
+}
+
+fn point_is_within_any_rect(x: i32, y: i32, rects: &[(i32, i32, i32, i32)]) -> bool {
+    rects
+        .iter()
+        .any(|&(left, top, right, bottom)| point_is_within_rect(x, y, left, top, right, bottom))
+}
+
+fn cursor_is_within_notch(window: &NotchWindow, bounds: ScreenRect, bottom: bool) -> bool {
+    let handle = window.window().window_handle();
+    let Some(hwnd) = hwnd_from_handle(&handle) else {
+        return false;
+    };
+    let mut cursor = POINT::default();
+    let mut current_rect = RECT::default();
+    let (target_width, target_height) = notch_window_size(true, window.get_selected_tab());
+    let (target_left, target_top) = notch_window_position(
+        bounds,
+        target_width as i32,
+        target_height as i32,
+        bottom,
+    );
+    unsafe {
+        GetCursorPos(&mut cursor).is_ok()
+            && GetWindowRect(hwnd, &mut current_rect).is_ok()
+            && point_is_within_any_rect(
+                cursor.x,
+                cursor.y,
+                &[
+                    (
+                        current_rect.left,
+                        current_rect.top,
+                        current_rect.right,
+                        current_rect.bottom,
+                    ),
+                    (
+                        target_left,
+                        target_top,
+                        target_left + target_width as i32,
+                        target_top + target_height as i32,
+                    ),
+                ],
+            )
+    }
+}
+
 fn begin_notch_morph(
     window: &NotchWindow,
     transition: &Rc<RefCell<NotchMorphTransition>>,
@@ -1658,21 +1708,58 @@ pub fn run() -> Result<(), Box<dyn Error>> {
     let hover_transition = Rc::clone(&morph_transition);
     let hover_weak = window.as_weak();
     let hover_commands = media_command_tx.clone();
+    let hover_leave_timer = Rc::new(Timer::default());
+    let callback_leave_timer = Rc::clone(&hover_leave_timer);
+    let callback_transition = Rc::clone(&morph_transition);
+    let callback_commands = media_command_tx.clone();
+    let callback_weak = window.as_weak();
     window.on_hover_changed(move |hovered| {
-        if let Some(window) = hover_weak.upgrade() {
-            begin_notch_morph(
-                &window,
-                &hover_transition,
-                hovered || window.get_expanded(),
-                window.get_selected_tab(),
-            );
-            send_media_command(
-                &hover_commands,
-                MediaCommand::SetVisualizerActive(should_visualizer_be_active(
-                    window.get_expanded(),
-                    hovered,
+        if hovered {
+            callback_leave_timer.stop();
+            if let Some(window) = callback_weak.upgrade() {
+                window.set_hover_active(true);
+                begin_notch_morph(
+                    &window,
+                    &callback_transition,
+                    true,
                     window.get_selected_tab(),
-                )),
+                );
+                send_media_command(
+                    &callback_commands,
+                    MediaCommand::SetVisualizerActive(should_visualizer_be_active(
+                        window.get_expanded(),
+                        true,
+                        window.get_selected_tab(),
+                    )),
+                );
+            }
+        } else {
+            let weak = hover_weak.clone();
+            let transition = Rc::clone(&hover_transition);
+            let commands = hover_commands.clone();
+            callback_leave_timer.start(
+                TimerMode::SingleShot,
+                Duration::from_millis(140),
+                move || {
+                    if let Some(window) = weak.upgrade() {
+                        let still_inside = cursor_is_within_notch(&window, bounds, bottom);
+                        window.set_hover_active(still_inside);
+                        begin_notch_morph(
+                            &window,
+                            &transition,
+                            still_inside || window.get_expanded(),
+                            window.get_selected_tab(),
+                        );
+                        send_media_command(
+                            &commands,
+                            MediaCommand::SetVisualizerActive(should_visualizer_be_active(
+                                window.get_expanded(),
+                                still_inside,
+                                window.get_selected_tab(),
+                            )),
+                        );
+                    }
+                },
             );
         }
     });
@@ -2195,6 +2282,23 @@ mod calendar_tests {
         assert!(should_visualizer_be_active(false, true, 2));
         assert!(should_visualizer_be_active(true, false, 2));
         assert!(!should_visualizer_be_active(false, true, 1));
+    }
+
+    #[test]
+    fn cursor_containment_uses_half_open_window_bounds() {
+        assert!(point_is_within_rect(10, 20, 10, 20, 30, 40));
+        assert!(point_is_within_rect(29, 39, 10, 20, 30, 40));
+        assert!(!point_is_within_rect(30, 30, 10, 20, 30, 40));
+        assert!(!point_is_within_rect(9, 30, 10, 20, 30, 40));
+    }
+
+    #[test]
+    fn cursor_in_expanding_panel_target_remains_inside_during_morph() {
+        let idle = (400, 0, 600, 40);
+        let open = (270, 0, 730, 220);
+        assert!(point_is_within_any_rect(300, 120, &[idle, open]));
+        assert!(point_is_within_any_rect(500, 20, &[idle, open]));
+        assert!(!point_is_within_any_rect(250, 120, &[idle, open]));
     }
 
     #[test]

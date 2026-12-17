@@ -18,7 +18,7 @@
 
 | Fase | Lingkup | Agen | Status | Checkpoint Commit | Catatan |
 |---|---|---|---|---|---|
-| A | Host mengendalikan hover dan debounce leave | `bloom-frontend` + `bloom-rust` | `TODO` | `-` | Jangan balikkan tween pada hover transient saat resize/hit testing. |
+| A | Host mengendalikan hover dan debounce leave | `bloom-frontend` + `bloom-rust` | `PASS` | `pending` | Leave menunggu 140 ms; pointer di current atau target-open rect menjaga panel tetap terbuka. 39 tes lulus. |
 | B | Surface idle kecil bergaya Alt+Tab | `bloom-frontend` + `bloom-rust` | `TODO` | `-` | Idle target 280×56, panel sudut, bukan kapsul. |
 | C | QA independen | `bloom-qa` | `TODO` | `-` | Tambahkan reproducer dan checklist smoke Windows. |
 | D | Docs/finalisasi | `bloom-docs` | `TODO` | `-` | Pertahankan perubahan docs lain yang sudah ada. |
@@ -30,6 +30,12 @@
 - **File:** `ui/windows/notch.slint`, `crates/ethra-app/src/notch.rs`, referensi `ui/panels/alttab.slint`.
 - **RCA awal:** `hover-changed(false)` langsung memulai tween balik sementara timer native mengubah size/position tiap 16 ms. Perubahan hit testing saat pointer berpindah ke daftar tab bisa membalik morph berulang.
 - **Verifikasi:** CodeGraph sebelum pencarian teks; pre-read inventory, roadmap, work log, dan module Notch selesai. Tidak ada file kode diubah.
+
+### 2026-12-17 — Fase A — Stabilkan hover leave
+
+- **File:** `ui/windows/notch.slint`, `crates/ethra-app/src/notch.rs`.
+- **Perubahan:** hover state kini dikelola Rust. Leave menunggu 140 ms dan membatalkan close bila pointer berada dalam union rect native saat ini dan target panel terbuka; arah morph tidak berubah saat pointer melintasi deretan tab.
+- **Verifikasi:** `cargo check --locked -p ethra-app`, 39 tes, Clippy, dan `git diff --check` PASS. Clippy masih melaporkan dua warning lama pada `audio.rs` dan `weather.rs`.
 
 ## 4. Ringkasan File Final
 
