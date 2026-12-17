@@ -21,6 +21,7 @@
 | `#010` | `2026-12-15` | `overlay` / `Tauri startup` | `BUGFIX` / `FULL` | Perbaiki startup Overlay Slint hybrid | `COMPLETED` — hybrid hidup dengan sidecar; Bluetooth error hilang; taskbar pulih saat Ctrl+C; smoke visual/domain #003 tetap pending | [plan #010](../implementation_plan-010-hybrid-overlay-startup.md), [work doc #010](./2026-12-15-010-hybrid-overlay-startup.md) | kode `0060fa6`; docs checkpoint |
 | `#011` | `2026-12-15` | `overlay` / `input` / `performance` | `BUGFIX` / `FULL` | Perbaiki edge trigger, pencarian, menu konteks dan kelancaran Overlay | `COMPLETED` — QA software PASS; user konfirmasi edge/search/menu dan kelancaran WGPU PASS; exact DWM cadence belum diukur; #003 selesai | [plan #011](../implementation_plan-011-overlay-input-performance.md), [work doc #011](./2026-12-15-011-overlay-input-performance.md) | A `b066af6`, B `054fa58`, C `cc23e3a`, kandidat `092dd4a`, default WGPU `9e940ca`; docs checkpoint |
 | `#013` | `2026-12-17` | `slint-migration` / `overlay` / `native-smoke` | `SMOKE` / `LITE` | Tutup smoke manual prasyarat Slint #003 | `COMPLETED` — user mengonfirmasi tiga kelompok smoke PASS; cadence DWM tetap terpisah di #004 | [work doc #003](./2026-12-12-003-slint-prerequisites.md) | docs closeout |
+| `#015` | `2026-12-17` | `notch` / `Slint` | `UI_POLISH` / `FULL` | Redesign idle Notch dan morph hover sesuai referensi | `COMPLETED` — QA software PASS; smoke visual manual Windows pending | [plan #015](./2026-12-17-015-notch-visual-plan.md), [work doc #015](./2026-12-17-015-notch-visual.md) | `d173651`, `be6ee0d`; docs checkpoint pending |
 
 ---
 
@@ -182,3 +183,10 @@
 - **Pembaruan 2026-12-17:** setelah software renderer masih terasa sekitar 30 fps, user menguji dev hybrid dengan `ETHRA_OVERLAY_RENDERER=femtovg-wgpu` dan mengonfirmasi animasi lebih halus/oke; transparansi tidak dilaporkan bermasalah. Konfirmasi visual ini terpisah dari pengukuran present-rate DWM, yang belum dilakukan.
 - Kandidat renderer `092dd4a` dilanjutkan default produksi FemtoVG-WGPU/Direct3D (`9e940ca`). Bila inisialisasi default gagal tanpa env override, startup fallback ke software; override eksplisit `software`/`femtovg-wgpu` tetap didukung.
 - Check/Clippy Overlay seluruh target, build debug/release dan QA independen ulang PASS. Manual edge trigger, pencarian dan menu klik kanan sebelumnya juga PASS; sisa gate #003 tetap PENDING_MANUAL.
+
+### `#015` — `[2026-12-17]` Redesign idle Notch dan morph hover
+
+- **Rencana:** 1) terapkan posisi startup setelah event loop aktif; 2) samakan surface dengan Alt+Tab, hapus wordmark, tampilkan tanggal/jam/badge saat idle dan label tab aktif saja; 3) animasikan morph UI dan native window saat hover/pin; 4) jalankan QA independen dan sinkronkan docs.
+- **Hasil:** startup top-center, idle pill 200×40, Notifications 460×220, Calendar 460×560; transisi native 220 ms. Visualizer Media mengikuti hover maupun pin. Tidak ada IPC/event/setting baru.
+- **QA:** check PASS, 37 tes PASS, Clippy PASS dengan dua warning lama di `audio.rs` dan `weather.rs`, CodeGraph caller audit dan diff-check PASS. Tes visual manual Windows masih pending.
+- **Checkpoint kode:** `d173651` (posisi startup), `be6ee0d` (desain dan morph). Smoke manual: jalankan `cargo run --locked -p ethra-app -- --notch`, uji posisi idle, hover in/out, tab aktif, badge/jam, Media hover/pin, Calendar/Shelf dan posisi monitor.
