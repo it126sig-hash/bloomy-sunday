@@ -1,3 +1,5 @@
+import { WeatherWidget } from "./weather_widget.slint";
+
 export struct TodoEntry {
     id: string,
     text: string,
@@ -11,12 +13,20 @@ export component CalendarPanel inherits Rectangle {
     in property <string> date-label;
     in property <int> selected-day;
     in property <string> holiday-label;
+    in property <string> weather-temperature;
+    in property <string> weather-condition;
+    in property <string> weather-city;
+    in property <string> weather-icon;
+    in property <string> weather-status;
+    in property <bool> weather-loading;
+    in property <bool> weather-enabled;
     in property <[TodoEntry]> todos;
     in-out property <string> todo-input;
 
     callback previous-month();
     callback next-month();
     callback select-day(int);
+    callback refresh-weather();
     callback add-todo(string);
     callback toggle-todo(string);
     callback delete-todo(string);
@@ -47,6 +57,17 @@ export component CalendarPanel inherits Rectangle {
                 horizontal-stretch: 1;
                 horizontal-alignment: right;
             }
+        }
+
+        if root.weather-enabled: WeatherWidget {
+            width: parent.width;
+            temperature: root.weather-temperature;
+            condition: root.weather-condition;
+            city: root.weather-city;
+            icon: root.weather-icon;
+            status: root.weather-status;
+            loading: root.weather-loading;
+            refresh => { root.refresh-weather(); }
         }
 
         HorizontalLayout {

@@ -126,12 +126,20 @@ export component NotchWindow inherits Window {
                     month-label: root.calendar-month-label;
                     clock-label: root.calendar-clock-label;
                     date-label: root.calendar-date-label;
+                    weather-temperature: root.weather-temperature;
+                    weather-condition: root.weather-condition;
+                    weather-city: root.weather-city;
+                    weather-icon: root.weather-icon;
+                    weather-status: root.weather-status;
+                    weather-loading: root.weather-loading;
+                    weather-enabled: root.weather-enabled;
                     todos: root.calendar-todos;
                     selected-day: root.calendar-selected-day;
                     holiday-label: root.calendar-holiday-label;
                     previous-month => { root.previous-month(); }
                     next-month => { root.next-month(); }
                     select-day(day) => { root.select-calendar-day(day); }
+                    refresh-weather => { root.refresh-weather(); }
                     add-todo(text) => { root.add-calendar-todo(text); }
                     toggle-todo(id) => { root.toggle-calendar-todo(id); }
                     delete-todo(id) => { root.delete-calendar-todo(id); }
