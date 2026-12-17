@@ -18,8 +18,8 @@
 
 | Fase | Lingkup | Agen | Status | Checkpoint Commit | Catatan |
 |---|---|---|---|---|---|
-| A | Host mengendalikan hover dan debounce leave | `bloom-frontend` + `bloom-rust` | `PASS` | `pending` | Leave menunggu 140 ms; pointer di current atau target-open rect menjaga panel tetap terbuka. 39 tes lulus. |
-| B | Surface idle kecil bergaya Alt+Tab | `bloom-frontend` + `bloom-rust` | `TODO` | `-` | Idle target 280×56, panel sudut, bukan kapsul. |
+| A | Host mengendalikan hover dan debounce leave | `bloom-frontend` + `bloom-rust` | `DONE` | `c70ef6e` | Leave menunggu 140 ms; pointer di current atau target-open rect menjaga panel tetap terbuka. 39 tes lulus. |
+| B | Surface idle kecil bergaya Alt+Tab | `bloom-frontend` + `bloom-rust` | `PASS` | `pending` | Idle target 280×56, sudut 14 px, panel Alt+Tab-style; expanded 460×220, Calendar 460×560. |
 | C | QA independen | `bloom-qa` | `TODO` | `-` | Tambahkan reproducer dan checklist smoke Windows. |
 | D | Docs/finalisasi | `bloom-docs` | `TODO` | `-` | Pertahankan perubahan docs lain yang sudah ada. |
 
@@ -36,6 +36,12 @@
 - **File:** `ui/windows/notch.slint`, `crates/ethra-app/src/notch.rs`.
 - **Perubahan:** hover state kini dikelola Rust. Leave menunggu 140 ms dan membatalkan close bila pointer berada dalam union rect native saat ini dan target panel terbuka; arah morph tidak berubah saat pointer melintasi deretan tab.
 - **Verifikasi:** `cargo check --locked -p ethra-app`, 39 tes, Clippy, dan `git diff --check` PASS. Clippy masih melaporkan dua warning lama pada `audio.rs` dan `weather.rs`.
+
+### 2026-12-17 — Fase B — Panel idle Alt+Tab-style
+
+- **File:** `ui/windows/notch.slint`, `crates/ethra-app/src/notch.rs`.
+- **Perubahan:** idle native/Slint berukuran 280×56 dengan sudut 14 px, full-height surface, dan kontrol plus bersudut; ukuran panel hover/pin serta posisi edge tetap.
+- **Verifikasi:** `cargo check --locked -p ethra-app`, 39 tes, Clippy, dan `git diff --check` PASS. Clippy hanya memberi dua warning lama pada `audio.rs` dan `weather.rs`.
 
 ## 4. Ringkasan File Final
 

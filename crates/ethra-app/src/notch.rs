@@ -980,7 +980,7 @@ type NotchMorphTransition = Option<(NotchWindowSize, NotchWindowSize, Instant)>;
 
 fn notch_window_size(expanded: bool, selected_tab: i32) -> NotchWindowSize {
     if !expanded {
-        (200, 40)
+        (280, 56)
     } else if selected_tab == 3 {
         (460, 560)
     } else {
@@ -2407,7 +2407,7 @@ mod calendar_tests {
 
     #[test]
     fn notch_window_size_matches_idle_and_expanded_tabs() {
-        assert_eq!(notch_window_size(false, 3), (200, 40));
+        assert_eq!(notch_window_size(false, 3), (280, 56));
         assert_eq!(notch_window_size(true, 3), (460, 560));
         assert_eq!(notch_window_size(true, 0), (460, 220));
         assert_eq!(notch_window_size(true, 4), (460, 220));
