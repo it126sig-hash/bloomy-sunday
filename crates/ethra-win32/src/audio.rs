@@ -3,21 +3,226 @@ use std::collections::HashSet;
 use std::path::Path;
 use std::sync::Arc;
 use std::time::Duration;
+use windows::core::{Interface, PCSTR, PWSTR};
 use windows::Win32::Foundation::{CloseHandle, S_OK};
 use windows::Win32::Media::Audio::Endpoints::IAudioEndpointVolume;
 use windows::Win32::Media::Audio::{
-    AudioSessionStateActive, AudioSessionStateExpired, DEVICE_STATE_ACTIVE, IAudioSessionControl2,
+    eMultimedia, eRender, AudioSessionStateActive, AudioSessionStateExpired, IAudioSessionControl2,
     IAudioSessionManager2, IMMDeviceEnumerator, ISimpleAudioVolume, MMDeviceEnumerator,
-    eMultimedia, eRender,
+    DEVICE_STATE_ACTIVE,
 };
+use windows::Win32::Media::Audio::{IAudioCaptureClient, IAudioClient};
 use windows::Win32::System::Com::{
-    CLSCTX_ALL, COINIT_MULTITHREADED, CoCreateInstance, CoInitializeEx, CoUninitialize,
+    CoCreateInstance, CoInitializeEx, CoUninitialize, CLSCTX_ALL, COINIT_MULTITHREADED,
 };
 use windows::Win32::System::Threading::{
-    OpenProcess, PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION, QueryFullProcessImageNameW,
+    OpenProcess, QueryFullProcessImageNameW, PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION,
 };
-use windows::Win32::UI::WindowsAndMessaging::{FindWindowA, IsWindowVisible, SW_HIDE, ShowWindow};
-use windows::core::{Interface, PCSTR, PWSTR};
+use windows::Win32::UI::WindowsAndMessaging::{FindWindowA, IsWindowVisible, ShowWindow, SW_HIDE};
+
+const VISUALIZER_FFT_SIZE: usize = 512;
+
+/// Calculate eight logarithmic frequency-band levels from normalized mono samples.
+/// The input is windowed and transformed with an in-place radix-2 FFT.
+pub fn visualizer_fft_bands(samples: &[f32]) -> [f32; 8] {
+    if samples.len() < VISUALIZER_FFT_SIZE {
+        return [0.0; 8];
+    }
+    let mut real = [0.0f32; VISUALIZER_FFT_SIZE];
+    let mut imag = [0.0f32; VISUALIZER_FFT_SIZE];
+    for i in 0..VISUALIZER_FFT_SIZE {
+        let hann = 0.5
+            * (1.0
+                - (2.0 * std::f32::consts::PI * i as f32 / (VISUALIZER_FFT_SIZE - 1) as f32).cos());
+        real[i] = samples[i].clamp(-1.0, 1.0) * hann;
+    }
+    let mut j = 0usize;
+    for i in 1..VISUALIZER_FFT_SIZE {
+        let mut bit = VISUALIZER_FFT_SIZE >> 1;
+        while j & bit != 0 {
+            j ^= bit;
+            bit >>= 1;
+        }
+        j ^= bit;
+        if i < j {
+            real.swap(i, j);
+            imag.swap(i, j);
+        }
+    }
+    let mut size = 2;
+    while size <= VISUALIZER_FFT_SIZE {
+        let angle = -2.0 * std::f32::consts::PI / size as f32;
+        let (step_real, step_imag) = (angle.cos(), angle.sin());
+        for start in (0..VISUALIZER_FFT_SIZE).step_by(size) {
+            let (mut twiddle_real, mut twiddle_imag) = (1.0f32, 0.0f32);
+            for offset in 0..size / 2 {
+                let even = start + offset;
+                let odd = even + size / 2;
+                let odd_real = real[odd] * twiddle_real - imag[odd] * twiddle_imag;
+                let odd_imag = real[odd] * twiddle_imag + imag[odd] * twiddle_real;
+                real[odd] = real[even] - odd_real;
+                imag[odd] = imag[even] - odd_imag;
+                real[even] += odd_real;
+                imag[even] += odd_imag;
+                (twiddle_real, twiddle_imag) = (
+                    twiddle_real * step_real - twiddle_imag * step_imag,
+                    twiddle_real * step_imag + twiddle_imag * step_real,
+                );
+            }
+        }
+        size <<= 1;
+    }
+    let ranges = [
+        (1, 2),
+        (2, 4),
+        (4, 8),
+        (8, 16),
+        (16, 32),
+        (32, 64),
+        (64, 128),
+        (128, 256),
+    ];
+    let mut output = [0.0; 8];
+    for (band, (start, end)) in ranges.into_iter().enumerate() {
+        let mean = (start..end)
+            .map(|bin| (real[bin] * real[bin] + imag[bin] * imag[bin]).sqrt())
+            .sum::<f32>()
+            / (end - start) as f32;
+        output[band] = (mean * 0.12).sqrt().clamp(0.0, 1.0);
+    }
+    output
+}
+
+/// WASAPI loopback capture. Construct, poll, and drop on the same MTA worker thread.
+pub struct LoopbackAudioCapture {
+    audio_client: IAudioClient,
+    capture_client: IAudioCaptureClient,
+    channels: usize,
+    bytes_per_sample: usize,
+    is_float: bool,
+    samples: [f32; VISUALIZER_FFT_SIZE],
+    sample_index: usize,
+}
+
+impl LoopbackAudioCapture {
+    pub fn new() -> Result<Self, String> {
+        use windows::Win32::Media::Audio::{
+            eConsole, eRender, IAudioCaptureClient, IAudioClient, IMMDevice, IMMDeviceEnumerator,
+            MMDeviceEnumerator, AUDCLNT_SHAREMODE_SHARED, AUDCLNT_STREAMFLAGS_LOOPBACK,
+            WAVEFORMATEXTENSIBLE,
+        };
+        use windows::Win32::System::Com::{CoCreateInstance, CLSCTX_ALL};
+        unsafe {
+            let enumerator: IMMDeviceEnumerator =
+                CoCreateInstance(&MMDeviceEnumerator, None, CLSCTX_ALL)
+                    .map_err(|e| e.to_string())?;
+            let device: IMMDevice = enumerator
+                .GetDefaultAudioEndpoint(eRender, eConsole)
+                .map_err(|e| e.to_string())?;
+            let audio_client: IAudioClient = device
+                .Activate(CLSCTX_ALL, None)
+                .map_err(|e| e.to_string())?;
+            let format = audio_client.GetMixFormat().map_err(|e| e.to_string())?;
+            let channels = (*format).nChannels as usize;
+            let bytes_per_sample = ((*format).wBitsPerSample / 8) as usize;
+            let is_float = if (*format).wFormatTag == 0xfffe {
+                (*(format as *const WAVEFORMATEXTENSIBLE)).SubFormat.data1 == 3
+            } else {
+                (*format).wFormatTag == 3
+            };
+            let init = audio_client.Initialize(
+                AUDCLNT_SHAREMODE_SHARED,
+                AUDCLNT_STREAMFLAGS_LOOPBACK,
+                1_000_000,
+                0,
+                format,
+                Some(std::ptr::null()),
+            );
+            windows::Win32::System::Com::CoTaskMemFree(Some(format as *const _));
+            init.map_err(|e| e.to_string())?;
+            if channels == 0 || !matches!(bytes_per_sample, 2 | 3 | 4) {
+                return Err("unsupported loopback audio format".into());
+            }
+            let capture_client: IAudioCaptureClient =
+                audio_client.GetService().map_err(|e| e.to_string())?;
+            audio_client.Start().map_err(|e| e.to_string())?;
+            Ok(Self {
+                audio_client,
+                capture_client,
+                channels,
+                bytes_per_sample,
+                is_float,
+                samples: [0.0; VISUALIZER_FFT_SIZE],
+                sample_index: 0,
+            })
+        }
+    }
+
+    pub fn sample_bands(&mut self) -> Result<[f32; 8], String> {
+        unsafe {
+            use windows::Win32::Media::Audio::AUDCLNT_BUFFERFLAGS_SILENT;
+            loop {
+                let frames = self
+                    .capture_client
+                    .GetNextPacketSize()
+                    .map_err(|e| e.to_string())?;
+                if frames == 0 {
+                    break;
+                }
+                let (mut data, mut count, mut flags) = (std::ptr::null_mut(), 0u32, 0u32);
+                self.capture_client
+                    .GetBuffer(&mut data, &mut count, &mut flags, None, None)
+                    .map_err(|e| e.to_string())?;
+                if flags & AUDCLNT_BUFFERFLAGS_SILENT.0 as u32 != 0 || data.is_null() {
+                    for _ in 0..count {
+                        self.samples[self.sample_index] = 0.0;
+                        self.sample_index = (self.sample_index + 1) % VISUALIZER_FFT_SIZE;
+                    }
+                } else {
+                    for frame in 0..count as usize {
+                        let offset = frame * self.channels * self.bytes_per_sample;
+                        let mut sum = 0.0f32;
+                        for channel in 0..self.channels {
+                            let ptr = data.add(offset + channel * self.bytes_per_sample);
+                            let value = match (self.bytes_per_sample, self.is_float) {
+                                (4, true) => *(ptr as *const f32),
+                                (2, _) => *(ptr as *const i16) as f32 / 32768.0,
+                                (3, _) => {
+                                    let raw = *ptr as i32
+                                        | ((*ptr.add(1) as i32) << 8)
+                                        | ((*ptr.add(2) as i32) << 16);
+                                    ((raw << 8) >> 8) as f32 / 8_388_608.0
+                                }
+                                (4, false) => *(ptr as *const i32) as f32 / 2_147_483_648.0,
+                                _ => 0.0,
+                            };
+                            sum += value;
+                        }
+                        self.samples[self.sample_index] =
+                            (sum / self.channels as f32).clamp(-1.0, 1.0);
+                        self.sample_index = (self.sample_index + 1) % VISUALIZER_FFT_SIZE;
+                    }
+                }
+                self.capture_client
+                    .ReleaseBuffer(count)
+                    .map_err(|e| e.to_string())?;
+            }
+            let mut ordered = [0.0; VISUALIZER_FFT_SIZE];
+            for (index, sample) in ordered.iter_mut().enumerate() {
+                *sample = self.samples[(self.sample_index + index) % VISUALIZER_FFT_SIZE];
+            }
+            Ok(visualizer_fft_bands(&ordered))
+        }
+    }
+}
+
+impl Drop for LoopbackAudioCapture {
+    fn drop(&mut self) {
+        unsafe {
+            let _ = self.audio_client.Stop();
+        }
+    }
+}
 
 /// Hide the native Windows volume/brightness OSD flyout (`NativeHWNDHost`).
 pub fn hide_native_osd() {
@@ -101,7 +306,7 @@ unsafe fn process_image_path(pid: u32) -> Option<String> {
 unsafe fn for_each_active_render_session<F: FnMut(&IAudioSessionControl2)>(
     mut f: F,
 ) -> Result<(), String> {
-    use windows::Win32::System::Com::{CLSCTX_ALL, CoCreateInstance};
+    use windows::Win32::System::Com::{CoCreateInstance, CLSCTX_ALL};
 
     let com_initialized = CoInitializeEx(None, COINIT_MULTITHREADED).is_ok();
     let result = (|| -> Result<(), String> {
@@ -271,4 +476,41 @@ pub fn start_volume_poll_worker(on_event: Arc<dyn Fn(OverlayHudEvent) + Send + S
             }
         })
         .ok();
+}
+
+#[cfg(test)]
+mod visualizer_tests {
+    use super::visualizer_fft_bands;
+
+    #[test]
+    fn fft_returns_eight_finite_normalized_bands() {
+        let samples: Vec<f32> = (0..512).map(|i| (i as f32 * 0.17).sin() * 0.6).collect();
+        let bands = visualizer_fft_bands(&samples);
+        assert_eq!(bands.len(), 8);
+        assert!(bands
+            .iter()
+            .all(|value| value.is_finite() && (0.0..=1.0).contains(value)));
+        assert!(bands.iter().any(|value| *value > 0.0));
+    }
+
+    #[test]
+    fn fft_silence_and_short_input_return_zero_levels() {
+        assert_eq!(visualizer_fft_bands(&[0.0; 512]), [0.0; 8]);
+        assert_eq!(visualizer_fft_bands(&[1.0; 12]), [0.0; 8]);
+    }
+
+    #[test]
+    fn fft_places_a_tone_in_its_frequency_band() {
+        let samples: Vec<f32> = (0..512)
+            .map(|i| (2.0 * std::f32::consts::PI * 20.0 * i as f32 / 512.0).sin())
+            .collect();
+        let bands = visualizer_fft_bands(&samples);
+        let peak = bands
+            .iter()
+            .enumerate()
+            .max_by(|a, b| a.1.total_cmp(b.1))
+            .map(|(index, _)| index)
+            .unwrap();
+        assert_eq!(peak, 4);
+    }
 }

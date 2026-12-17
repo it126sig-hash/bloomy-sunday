@@ -1,23 +1,34 @@
 use crate::{MediaSourceEntry, NotchWindow, TodoEntry};
+use ethra_core::settings::{load_default_raw_settings, update_default_raw_settings, RawSettings};
 use ethra_core::types::MediaSessionItem;
+use ethra_win32::audio::LoopbackAudioCapture;
 use ethra_win32::media::{MediaSessionClient, MediaSnapshot};
 use ethra_win32::window::{apply_overlay_styles, get_monitor_rect, hwnd_from_handle};
+use serde_json::{json, Value};
 use slint::winit_030::WinitWindowAccessor;
 use slint::{ComponentHandle, ModelRc, PhysicalPosition, Timer, TimerMode, VecModel};
-use std::collections::HashMap;
 use std::cell::RefCell;
+use std::collections::HashMap;
 use std::error::Error;
 use std::rc::Rc;
 use std::sync::mpsc::{sync_channel, Receiver, SyncSender};
 use std::thread;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 use windows::Win32::System::SystemInformation::GetLocalTime;
-use ethra_core::settings::{load_default_raw_settings, update_default_raw_settings, RawSettings};
-use serde_json::{json, Value};
 
 const MONTHS: [&str; 12] = [
-    "Januari", "Februari", "Maret", "April", "Mei", "Juni", "Juli", "Agustus", "September",
-    "Oktober", "November", "Desember",
+    "Januari",
+    "Februari",
+    "Maret",
+    "April",
+    "Mei",
+    "Juni",
+    "Juli",
+    "Agustus",
+    "September",
+    "Oktober",
+    "November",
+    "Desember",
 ];
 
 const HOLIDAYS: &[(&str, &str)] = &[
@@ -135,7 +146,9 @@ fn month_label(year: i32, month: u32) -> String {
 }
 
 fn set_calendar(window: &NotchWindow, year: i32, month: u32, day: i32) {
-    window.set_calendar_days(ModelRc::from(Rc::new(VecModel::from(month_grid(year, month)))));
+    window.set_calendar_days(ModelRc::from(Rc::new(VecModel::from(month_grid(
+        year, month,
+    )))));
     window.set_calendar_month_label(month_label(year, month).into());
     window.set_calendar_date_label(format!("{day} {} {year}", MONTHS[(month - 1) as usize]).into());
     window.set_calendar_selected_day(day);
@@ -167,7 +180,10 @@ fn add_todo(items: &mut Vec<TodoItem>, text: &str, date: CalendarDate) -> bool {
         id,
         text: text.to_owned(),
         done: false,
-        date_key: Some(format!("{:04}-{:02}-{:02}", date.year, date.month, date.day)),
+        date_key: Some(format!(
+            "{:04}-{:02}-{:02}",
+            date.year, date.month, date.day
+        )),
     });
     true
 }
@@ -298,7 +314,11 @@ fn visible_todos(items: &[TodoItem], date: CalendarDate) -> Vec<TodoEntry> {
     let selected_date = format!("{:04}-{:02}-{:02}", date.year, date.month, date.day);
     items
         .iter()
-        .filter(|item| item.date_key.as_deref().is_none_or(|key| key == selected_date))
+        .filter(|item| {
+            item.date_key
+                .as_deref()
+                .is_none_or(|key| key == selected_date)
+        })
         .map(|item| TodoEntry {
             id: item.id.clone().into(),
             text: item.text.clone().into(),
@@ -349,7 +369,11 @@ fn format_clock(is_24_hour: bool) -> String {
     if is_24_hour {
         format!("{hour:02}:{minute:02}")
     } else {
-        format!("{}:{minute:02} {}", (hour % 12).max(1), if hour < 12 { "AM" } else { "PM" })
+        format!(
+            "{}:{minute:02} {}",
+            (hour % 12).max(1),
+            if hour < 12 { "AM" } else { "PM" }
+        )
     }
 }
 
@@ -418,7 +442,14 @@ fn apply_media_snapshot(window: &NotchWindow, snapshot: MediaSnapshot) {
     window.set_media_duration_ms(snapshot.duration_ms.clamp(0, i64::from(i32::MAX)) as i32);
     window.set_media_is_playing(snapshot.is_playing);
     window.set_media_seek_enabled(snapshot.seek_enabled && snapshot.duration_ms > 0);
-    window.set_media_seek_fraction(media_seek_fraction(snapshot.position_ms, snapshot.duration_ms));
+    window.set_media_seek_fraction(media_seek_fraction(
+        snapshot.position_ms,
+        snapshot.duration_ms,
+    ));
+}
+
+fn apply_visualizer_levels(window: &NotchWindow, levels: [f32; 8]) {
+    window.set_media_visualizer_levels(ModelRc::from(Rc::new(VecModel::from(levels.to_vec()))));
 }
 
 #[derive(Debug)]
@@ -428,6 +459,7 @@ enum MediaCommand {
     Next,
     SeekTo(i64),
     SelectSource(String),
+    SetVisualizerActive(bool),
 }
 
 fn spawn_media_worker(commands: Receiver<MediaCommand>, weak_window: slint::Weak<NotchWindow>) {
@@ -439,34 +471,110 @@ fn spawn_media_worker(commands: Receiver<MediaCommand>, weak_window: slint::Weak
                 return;
             }
         };
-
+        let mut visualizer_active = false;
+        let mut media_playing = false;
+        let mut audio_capture: Option<LoopbackAudioCapture> = None;
+        let mut retry_capture_at = Instant::now();
+        let mut next_snapshot_at = Instant::now();
+        let mut levels_visible = false;
         loop {
-            let snapshot = match client.snapshot() {
-                Ok(snapshot) => {
-                    let delay = if snapshot.is_playing {
-                        Duration::from_millis(500)
-                    } else {
-                        Duration::from_secs(2)
-                    };
+            let now = Instant::now();
+            if visualizer_active && now >= next_snapshot_at {
+                match client.snapshot() {
+                    Ok(snapshot) => {
+                        media_playing = snapshot.is_playing;
+                        let delay = if media_playing {
+                            Duration::from_millis(500)
+                        } else {
+                            Duration::from_secs(2)
+                        };
+                        next_snapshot_at = now + delay;
+                        let weak = weak_window.clone();
+                        if slint::invoke_from_event_loop(move || {
+                            if let Some(window) = weak.upgrade() {
+                                apply_media_snapshot(&window, snapshot);
+                            }
+                        })
+                        .is_err()
+                        {
+                            break;
+                        }
+                    }
+                    Err(error) => {
+                        media_playing = false;
+                        next_snapshot_at = now + Duration::from_secs(2);
+                        eprintln!("Could not read media session: {error}");
+                    }
+                }
+            }
+
+            let capture_enabled = visualizer_active && media_playing;
+            if capture_enabled {
+                if audio_capture.is_none() && Instant::now() >= retry_capture_at {
+                    match LoopbackAudioCapture::new() {
+                        Ok(capture) => audio_capture = Some(capture),
+                        Err(error) => {
+                            eprintln!("Could not start media visualizer capture: {error}");
+                            retry_capture_at = Instant::now() + Duration::from_secs(3);
+                        }
+                    }
+                }
+                if let Some(capture) = audio_capture.as_mut() {
+                    match capture.sample_bands() {
+                        Ok(levels) => {
+                            levels_visible = true;
+                            let weak = weak_window.clone();
+                            if slint::invoke_from_event_loop(move || {
+                                if let Some(window) = weak.upgrade() {
+                                    apply_visualizer_levels(&window, levels);
+                                }
+                            })
+                            .is_err()
+                            {
+                                break;
+                            }
+                        }
+                        Err(error) => {
+                            eprintln!("Media visualizer capture stopped: {error}");
+                            audio_capture = None;
+                            retry_capture_at = Instant::now() + Duration::from_secs(3);
+                        }
+                    }
+                }
+            } else {
+                audio_capture = None;
+                if levels_visible {
+                    levels_visible = false;
                     let weak = weak_window.clone();
                     if slint::invoke_from_event_loop(move || {
                         if let Some(window) = weak.upgrade() {
-                            apply_media_snapshot(&window, snapshot);
+                            apply_visualizer_levels(&window, [0.08; 8]);
                         }
                     })
                     .is_err()
                     {
                         break;
                     }
-                    delay
                 }
-                Err(error) => {
-                    eprintln!("Could not read media session: {error}");
-                    Duration::from_secs(2)
-                }
-            };
+            }
 
-            match commands.recv_timeout(snapshot) {
+            let wait = if capture_enabled {
+                Duration::from_millis(33)
+            } else if visualizer_active {
+                next_snapshot_at
+                    .saturating_duration_since(Instant::now())
+                    .min(Duration::from_millis(500))
+            } else {
+                Duration::from_millis(500)
+            };
+            match commands.recv_timeout(wait) {
+                Ok(MediaCommand::SetVisualizerActive(active)) => {
+                    visualizer_active = active;
+                    if !active {
+                        audio_capture = None;
+                    }
+                    next_snapshot_at = Instant::now();
+                }
                 Ok(command) => {
                     let result = match command {
                         MediaCommand::PlayPause => client.play_pause(),
@@ -476,24 +584,12 @@ fn spawn_media_worker(commands: Receiver<MediaCommand>, weak_window: slint::Weak
                         MediaCommand::SelectSource(source_id) => {
                             client.select_source(Some(&source_id))
                         }
+                        MediaCommand::SetVisualizerActive(_) => Ok(()),
                     };
                     if let Err(error) = result {
                         eprintln!("Media control failed: {error}");
                     }
-                    while let Ok(command) = commands.try_recv() {
-                        let result = match command {
-                            MediaCommand::PlayPause => client.play_pause(),
-                            MediaCommand::Previous => client.previous(),
-                            MediaCommand::Next => client.next(),
-                            MediaCommand::SeekTo(position_ms) => client.seek_to_ms(position_ms),
-                            MediaCommand::SelectSource(source_id) => {
-                                client.select_source(Some(&source_id))
-                            }
-                        };
-                        if let Err(error) = result {
-                            eprintln!("Media control failed: {error}");
-                        }
-                    }
+                    next_snapshot_at = Instant::now();
                 }
                 Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {}
                 Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => break,
@@ -518,7 +614,13 @@ struct WeatherUiUpdate {
 
 fn weather_icon(condition: &str, is_day: bool) -> &'static str {
     match condition {
-        "Clear" => if is_day { "sun" } else { "moon" },
+        "Clear" => {
+            if is_day {
+                "sun"
+            } else {
+                "moon"
+            }
+        }
         "Mostly Clear" | "Partly Cloudy" | "Overcast" => "cloud",
         "Foggy" => "fog",
         "Drizzle" | "Freezing Drizzle" => "drizzle",
@@ -530,23 +632,41 @@ fn weather_icon(condition: &str, is_day: bool) -> &'static str {
 }
 
 fn format_weather_temperature(temperature: i32, unit: Option<&str>) -> String {
-    let suffix = if unit.is_some_and(|value| value.eq_ignore_ascii_case("fahrenheit")) { "°F" } else { "°C" };
+    let suffix = if unit.is_some_and(|value| value.eq_ignore_ascii_case("fahrenheit")) {
+        "°F"
+    } else {
+        "°C"
+    };
     format!("{temperature}{suffix}")
 }
 
 fn weather_enabled(settings: &RawSettings) -> bool {
-    settings.get("bloom-weather-enabled").is_none_or(|value| !value.eq_ignore_ascii_case("false"))
+    settings
+        .get("bloom-weather-enabled")
+        .is_none_or(|value| !value.eq_ignore_ascii_case("false"))
 }
 
 fn weather_city_label(city: &str) -> String {
-    if city.trim().is_empty() { "Indonesia".into() } else { city.to_owned() }
+    if city.trim().is_empty() {
+        "Indonesia".into()
+    } else {
+        city.to_owned()
+    }
 }
 
 fn apply_weather_update(window: &NotchWindow, update: WeatherUiUpdate) {
-    if let Some(value) = update.temperature { window.set_weather_temperature(value.into()); }
-    if let Some(value) = update.condition { window.set_weather_condition(value.into()); }
-    if let Some(value) = update.city { window.set_weather_city(value.into()); }
-    if let Some(value) = update.icon { window.set_weather_icon(value.into()); }
+    if let Some(value) = update.temperature {
+        window.set_weather_temperature(value.into());
+    }
+    if let Some(value) = update.condition {
+        window.set_weather_condition(value.into());
+    }
+    if let Some(value) = update.city {
+        window.set_weather_city(value.into());
+    }
+    if let Some(value) = update.icon {
+        window.set_weather_icon(value.into());
+    }
     window.set_weather_status(update.status.into());
     window.set_weather_loading(false);
 }
@@ -554,15 +674,27 @@ fn apply_weather_update(window: &NotchWindow, update: WeatherUiUpdate) {
 fn spawn_weather_worker(refreshes: Receiver<()>, weak_window: slint::Weak<NotchWindow>) {
     thread::spawn(move || loop {
         let update = match load_default_raw_settings() {
-            Ok(settings) if !weather_enabled(&settings) => WeatherUiUpdate { temperature: None, condition: None, city: None, icon: None, status: "Weather disabled".into() },
+            Ok(settings) if !weather_enabled(&settings) => WeatherUiUpdate {
+                temperature: None,
+                condition: None,
+                city: None,
+                icon: None,
+                status: "Weather disabled".into(),
+            },
             Ok(settings) => match crate::weather::fetch(&settings) {
                 Ok(weather) => {
-                    let temperature = format_weather_temperature(weather.temperature, settings.get("bloom-temp-unit").map(String::as_str));
+                    let temperature = format_weather_temperature(
+                        weather.temperature,
+                        settings.get("bloom-temp-unit").map(String::as_str),
+                    );
                     let condition = weather.condition.clone();
                     let city = weather_city_label(&weather.city);
                     let icon = weather_icon(&condition, weather.is_day).to_owned();
                     let save_result = update_default_raw_settings(|settings| {
-                        settings.insert("bloom-weather-cached-temp".into(), weather.temperature.to_string());
+                        settings.insert(
+                            "bloom-weather-cached-temp".into(),
+                            weather.temperature.to_string(),
+                        );
                         settings.insert("bloom-weather-cached-condition".into(), condition.clone());
                         settings.insert("bloom-weather-city".into(), city.clone());
                     });
@@ -571,17 +703,39 @@ fn spawn_weather_worker(refreshes: Receiver<()>, weak_window: slint::Weak<NotchW
                         condition: Some(condition),
                         city: Some(city),
                         icon: Some(icon),
-                        status: if save_result.is_ok() { "Updated".into() } else { "Updated; cache not saved".into() },
+                        status: if save_result.is_ok() {
+                            "Updated".into()
+                        } else {
+                            "Updated; cache not saved".into()
+                        },
                     }
                 }
-                Err(error) => WeatherUiUpdate { temperature: None, condition: None, city: None, icon: None, status: format!("Weather unavailable: {error}") },
+                Err(error) => WeatherUiUpdate {
+                    temperature: None,
+                    condition: None,
+                    city: None,
+                    icon: None,
+                    status: format!("Weather unavailable: {error}"),
+                },
             },
-            Err(error) => WeatherUiUpdate { temperature: None, condition: None, city: None, icon: None, status: format!("Settings unavailable: {error}") },
+            Err(error) => WeatherUiUpdate {
+                temperature: None,
+                condition: None,
+                city: None,
+                icon: None,
+                status: format!("Settings unavailable: {error}"),
+            },
         };
         let weak = weak_window.clone();
         if slint::invoke_from_event_loop(move || {
-            if let Some(window) = weak.upgrade() { apply_weather_update(&window, update); }
-        }).is_err() { break; }
+            if let Some(window) = weak.upgrade() {
+                apply_weather_update(&window, update);
+            }
+        })
+        .is_err()
+        {
+            break;
+        }
         match refreshes.recv_timeout(Duration::from_secs(30 * 60)) {
             Ok(()) | Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {}
             Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => break,
@@ -607,8 +761,14 @@ pub fn run() -> Result<(), Box<dyn Error>> {
                 settings.get("bloom-temp-unit").map(String::as_str),
             )
         });
-    let cached_condition = settings.get("bloom-weather-cached-condition").cloned().unwrap_or_default();
-    let cached_city = settings.get("bloom-weather-city").cloned().unwrap_or_default();
+    let cached_condition = settings
+        .get("bloom-weather-cached-condition")
+        .cloned()
+        .unwrap_or_default();
+    let cached_city = settings
+        .get("bloom-weather-city")
+        .cloned()
+        .unwrap_or_default();
     let initial_weather_enabled = weather_enabled(&settings);
     let cached_icon = weather_icon(&cached_condition, true);
     window.set_weather_temperature(cached_temperature.unwrap_or_default().into());
@@ -616,8 +776,18 @@ pub fn run() -> Result<(), Box<dyn Error>> {
     window.set_weather_city(weather_city_label(&cached_city).into());
     window.set_weather_icon(cached_icon.into());
     window.set_weather_enabled(initial_weather_enabled);
-    window.set_weather_status(if !initial_weather_enabled { "Weather disabled" } else if settings.contains_key("bloom-weather-cached-temp") { "Cached" } else { "Loading" }.into());
+    window.set_weather_status(
+        if !initial_weather_enabled {
+            "Weather disabled"
+        } else if settings.contains_key("bloom-weather-cached-temp") {
+            "Cached"
+        } else {
+            "Loading"
+        }
+        .into(),
+    );
     window.set_weather_loading(initial_weather_enabled);
+    apply_visualizer_levels(&window, [0.08; 8]);
     window.set_selected_tab(initial_tab(&settings));
     let (year, month, day) = current_local_date();
     let calendar_date = Rc::new(RefCell::new(CalendarDate { year, month, day }));
@@ -643,33 +813,49 @@ pub fn run() -> Result<(), Box<dyn Error>> {
         apply_overlay_styles(hwnd);
     }
 
+    let (media_command_tx, media_command_rx) = sync_channel::<MediaCommand>(16);
+    spawn_media_worker(media_command_rx, window.as_weak());
     window.on_toggle_expanded({
+        let commands = media_command_tx.clone();
         let weak = window.as_weak();
         move || {
             if let Some(window) = weak.upgrade() {
                 let height = notch_window_height(window.get_expanded(), window.get_selected_tab());
-                window.window().set_size(slint::PhysicalSize::new(720, height));
+                window
+                    .window()
+                    .set_size(slint::PhysicalSize::new(720, height));
+                send_media_command(
+                    &commands,
+                    MediaCommand::SetVisualizerActive(
+                        window.get_expanded() && window.get_selected_tab() == 2,
+                    ),
+                );
             }
         }
     });
 
     window.on_select_tab({
+        let commands = media_command_tx.clone();
         let weak = window.as_weak();
         move |tab| {
             persist_last_tab(tab);
             if let Some(window) = weak.upgrade() {
                 if window.get_expanded() {
                     let height = notch_window_height(true, tab);
-                    window.window().set_size(slint::PhysicalSize::new(720, height));
+                    window
+                        .window()
+                        .set_size(slint::PhysicalSize::new(720, height));
                 }
+                send_media_command(
+                    &commands,
+                    MediaCommand::SetVisualizerActive(window.get_expanded() && tab == 2),
+                );
             }
         }
     });
 
     let (weather_refresh_tx, weather_refresh_rx) = sync_channel::<()>(1);
     spawn_weather_worker(weather_refresh_rx, window.as_weak());
-    let (media_command_tx, media_command_rx) = sync_channel::<MediaCommand>(16);
-    spawn_media_worker(media_command_rx, window.as_weak());
     window.on_media_play_pause({
         let commands = media_command_tx.clone();
         move || send_media_command(&commands, MediaCommand::PlayPause)
@@ -688,7 +874,8 @@ pub fn run() -> Result<(), Box<dyn Error>> {
         move |fraction| {
             if let Some(window) = weak.upgrade() {
                 let duration = i64::from(window.get_media_duration_ms().max(0));
-                let position_ms = (f64::from(fraction.clamp(0.0, 1.0)) * duration as f64).round() as i64;
+                let position_ms =
+                    (f64::from(fraction.clamp(0.0, 1.0)) * duration as f64).round() as i64;
                 send_media_command(&commands, MediaCommand::SeekTo(position_ms));
             }
         }
@@ -704,7 +891,9 @@ pub fn run() -> Result<(), Box<dyn Error>> {
         let weak = window.as_weak();
         move || {
             if let Some(window) = weak.upgrade() {
-                if !window.get_weather_enabled() { return; }
+                if !window.get_weather_enabled() {
+                    return;
+                }
                 window.set_weather_loading(true);
                 window.set_weather_status("Refreshing".into());
                 let _ = refresh.try_send(());
@@ -863,9 +1052,23 @@ mod calendar_tests {
 
         date.select_day(25);
         date.shift_month(-1);
-        assert_eq!(date, CalendarDate { year: 2026, month: 11, day: 25 });
+        assert_eq!(
+            date,
+            CalendarDate {
+                year: 2026,
+                month: 11,
+                day: 25
+            }
+        );
         date.shift_month(1);
-        assert_eq!(date, CalendarDate { year: 2026, month: 12, day: 25 });
+        assert_eq!(
+            date,
+            CalendarDate {
+                year: 2026,
+                month: 12,
+                day: 25
+            }
+        );
     }
 
     #[test]
@@ -877,9 +1080,23 @@ mod calendar_tests {
         };
 
         date.shift_month(-1);
-        assert_eq!(date, CalendarDate { year: 2025, month: 12, day: 31 });
+        assert_eq!(
+            date,
+            CalendarDate {
+                year: 2025,
+                month: 12,
+                day: 31
+            }
+        );
         date.shift_month(1);
-        assert_eq!(date, CalendarDate { year: 2026, month: 1, day: 31 });
+        assert_eq!(
+            date,
+            CalendarDate {
+                year: 2026,
+                month: 1,
+                day: 31
+            }
+        );
     }
 
     #[test]
@@ -961,7 +1178,11 @@ mod calendar_tests {
 
     #[test]
     fn todo_actions_trim_add_toggle_and_delete() {
-        let date = CalendarDate { year: 2026, month: 12, day: 17 };
+        let date = CalendarDate {
+            year: 2026,
+            month: 12,
+            day: 17,
+        };
         let mut items = Vec::new();
         assert!(!add_todo(&mut items, "  ", date));
         assert!(add_todo(&mut items, "  Write tests  ", date));
@@ -979,7 +1200,10 @@ mod calendar_tests {
         assert_eq!(format_weather_temperature(21, Some("celsius")), "21°C");
         assert_eq!(format_weather_temperature(72, Some("fahrenheit")), "72°F");
         assert!(weather_enabled(&RawSettings::new()));
-        assert!(!weather_enabled(&RawSettings::from([("bloom-weather-enabled".into(), "false".into())])));
+        assert!(!weather_enabled(&RawSettings::from([(
+            "bloom-weather-enabled".into(),
+            "false".into()
+        )])));
         assert_eq!(weather_city_label(""), "Indonesia");
         assert_eq!(weather_city_label("Jakarta"), "Jakarta");
     }

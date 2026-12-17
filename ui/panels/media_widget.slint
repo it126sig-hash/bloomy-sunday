@@ -21,6 +21,7 @@ export component MediaWidget inherits Rectangle {
     in property <bool> is-playing;
     in property <bool> seek-enabled;
     in-out property <float> seek-fraction;
+    in property <[float]> visualizer-levels;
 
     callback play-pause();
     callback previous();
@@ -162,6 +163,25 @@ export component MediaWidget inherits Rectangle {
                 background: #ffffff12;
                 Text { text: "›"; color: #e4eaf2; font-size: 24px; horizontal-alignment: center; vertical-alignment: center; }
                 TouchArea { clicked => { root.next(); } }
+            }
+        }
+
+        HorizontalLayout {
+            height: 34px;
+            spacing: 5px;
+            for level in root.visualizer-levels: Rectangle {
+                width: 9px;
+                height: 32px;
+                border-radius: 5px;
+                background: #ffffff08;
+                Rectangle {
+                    x: 0px;
+                    y: parent.height - (3px + 28px * level);
+                    width: parent.width;
+                    height: 3px + 28px * level;
+                    border-radius: 5px;
+                    background: #8b9dff;
+                }
             }
         }
     }

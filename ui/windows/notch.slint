@@ -35,6 +35,7 @@ export component NotchWindow inherits Window {
     in property <bool> media-is-playing;
     in property <bool> media-seek-enabled;
     in-out property <float> media-seek-fraction;
+    in property <[float]> media-visualizer-levels;
     in property <[TodoEntry]> calendar-todos;
     in property <int> calendar-selected-day;
     in property <string> calendar-holiday-label;
@@ -150,6 +151,7 @@ export component NotchWindow inherits Window {
                     duration-label: root.media-duration-label;
                     is-playing: root.media-is-playing;
                     seek-enabled: root.media-seek-enabled;
+                    visualizer-levels: root.media-visualizer-levels;
                     seek-fraction <=> root.media-seek-fraction;
                     play-pause => { root.media-play-pause(); }
                     previous => { root.media-previous(); }
