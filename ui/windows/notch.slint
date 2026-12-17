@@ -2,6 +2,7 @@ import "../assets/fonts/Syne-Variable.ttf";
 import { CalendarPanel, TodoEntry } from "../panels/calendar_panel.slint";
 import { MediaWidget, MediaSourceEntry } from "../panels/media_widget.slint";
 import { NotificationPanel, NotificationEntry } from "../panels/notification_panel.slint";
+import { ShelfPanel, ShelfEntry } from "../panels/shelf_panel.slint";
 
 export component NotchWindow inherits Window {
     title: "Bloom Notch";
@@ -41,6 +42,9 @@ export component NotchWindow inherits Window {
     in property <[NotificationEntry]> notification-items;
     in property <string> notification-access-status;
     in property <int> notification-unread-count;
+    in property <[ShelfEntry]> shelf-items;
+    in property <bool> shelf-persist;
+    in property <string> shelf-status;
     in property <int> calendar-selected-day;
     in property <string> calendar-holiday-label;
 
@@ -63,6 +67,11 @@ export component NotchWindow inherits Window {
     callback remove-notification(int);
     callback open-notification-app(string);
     callback mark-notifications-read();
+    callback toggle-shelf-persist();
+    callback open-shelf-item(string);
+    callback remove-shelf-item(string);
+    callback clear-shelf();
+    callback prune-shelf();
 
     Rectangle {
         x: 0px;
@@ -221,7 +230,22 @@ export component NotchWindow inherits Window {
                     delete-todo(id) => { root.delete-calendar-todo(id); }
                 }
 
-                if root.selected-tab != 3 && root.selected-tab != 2 && root.selected-tab != 0: Text {
+                if root.selected-tab == 4: ShelfPanel {
+                    x: 8px;
+                    y: 8px;
+                    width: parent.width - 16px;
+                    height: parent.height - 16px;
+                    items: root.shelf-items;
+                    persist: root.shelf-persist;
+                    status: root.shelf-status;
+                    toggle-persist => { root.toggle-shelf-persist(); }
+                    open-item(id) => { root.open-shelf-item(id); }
+                    remove-item(id) => { root.remove-shelf-item(id); }
+                    clear-all => { root.clear-shelf(); }
+                    prune-missing => { root.prune-shelf(); }
+                }
+
+                if root.selected-tab != 4 && root.selected-tab != 3 && root.selected-tab != 2 && root.selected-tab != 0: Text {
                     x: 18px;
                     y: 18px;
                     text: root.selected-tab == 0 ? "Notifications" : root.selected-tab == 1 ? "Control" : root.selected-tab == 2 ? "Media" : "Shelf";

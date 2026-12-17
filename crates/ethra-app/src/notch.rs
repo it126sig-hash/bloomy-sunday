@@ -1,19 +1,23 @@
 use crate::event_sink::SlintEventSink;
-use crate::{MediaSourceEntry, NotchWindow, NotificationEntry, TodoEntry};
+use crate::{MediaSourceEntry, NotchWindow, NotificationEntry, ShelfEntry, TodoEntry};
 use ethra_core::events::WindowsNotificationPayload;
 use ethra_core::settings::{RawSettings, load_default_raw_settings, update_default_raw_settings};
-use ethra_core::types::MediaSessionItem;
+use ethra_core::types::{MediaSessionItem, RgbaImageData};
 use ethra_win32::audio::LoopbackAudioCapture;
 use ethra_win32::media::{MediaSessionClient, MediaSnapshot};
 use ethra_win32::notifications::WindowsNotificationService;
 use ethra_win32::window::{apply_overlay_styles, get_monitor_rect, hwnd_from_handle};
 use serde_json::{Value, json};
 use slint::winit_030::WinitWindowAccessor;
-use slint::{ComponentHandle, ModelRc, PhysicalPosition, Timer, TimerMode, VecModel};
+use slint::{
+    ComponentHandle, Image, ModelRc, PhysicalPosition, Rgba8Pixel, SharedPixelBuffer, Timer,
+    TimerMode, VecModel,
+};
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::collections::HashSet;
 use std::error::Error;
+use std::process::Command;
 use std::rc::Rc;
 use std::sync::mpsc::{Receiver, SyncSender, sync_channel};
 use std::sync::{Arc, Mutex};
@@ -196,6 +200,307 @@ fn spawn_notification_worker(
             }
         }
 
+        unsafe { CoUninitialize() };
+    })
+}
+
+const SHELF_PERSIST_KEY: &str = "bloom-shelf-persist";
+const SHELF_ITEMS_JSON_KEY: &str = "bloom-notch-shelf-items";
+const SHELF_MAX_ITEMS: usize = 10;
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct ShelfItem {
+    id: String,
+    kind: String,
+    name: String,
+    path: Option<String>,
+    text: Option<String>,
+    timestamp: i64,
+}
+
+#[derive(Default)]
+struct ShelfUiState {
+    items: Vec<ShelfItem>,
+    previews: HashMap<String, ethra_win32::shelf_preview::ShelfPreviewData>,
+    persist: bool,
+    status: String,
+}
+
+fn decode_shelf_items(raw: Option<&str>) -> Vec<ShelfItem> {
+    let Some(raw) = raw else { return Vec::new() };
+    let Ok(Value::Array(values)) = serde_json::from_str::<Value>(raw) else {
+        return Vec::new();
+    };
+    let mut items = values
+        .into_iter()
+        .filter_map(|value| {
+            let id = value.get("id")?.as_str()?.trim();
+            let name = value.get("name")?.as_str()?.trim();
+            let kind = value.get("type")?.as_str()?;
+            if id.is_empty() || name.is_empty() || !matches!(kind, "file" | "text") {
+                return None;
+            }
+            let path = value
+                .get("path")
+                .and_then(Value::as_str)
+                .filter(|path| !path.is_empty())
+                .map(str::to_owned);
+            let text = value.get("text").and_then(Value::as_str).map(str::to_owned);
+            if (kind == "file" && path.is_none()) || (kind == "text" && text.is_none()) {
+                return None;
+            }
+            Some(ShelfItem {
+                id: id.to_owned(),
+                kind: kind.to_owned(),
+                name: name.to_owned(),
+                path,
+                text,
+                timestamp: value
+                    .get("timestamp")
+                    .and_then(Value::as_i64)
+                    .unwrap_or_default(),
+            })
+        })
+        .collect::<Vec<_>>();
+    items.sort_by_key(|item| std::cmp::Reverse(item.timestamp));
+    items.dedup_by(|left, right| left.id == right.id);
+    items.truncate(SHELF_MAX_ITEMS);
+    items
+}
+
+fn encode_shelf_items(items: &[ShelfItem]) -> String {
+    let values = items
+        .iter()
+        .map(|item| {
+            let mut value = serde_json::Map::from_iter([
+                ("id".into(), json!(item.id)),
+                ("type".into(), json!(item.kind)),
+                ("name".into(), json!(item.name)),
+                ("timestamp".into(), json!(item.timestamp)),
+            ]);
+            if let Some(path) = &item.path {
+                value.insert("path".into(), json!(path));
+            }
+            if let Some(text) = &item.text {
+                value.insert("text".into(), json!(text));
+            }
+            Value::Object(value)
+        })
+        .collect::<Vec<_>>();
+    serde_json::to_string(&values).unwrap_or_else(|_| "[]".into())
+}
+
+fn slint_image(data: Option<&RgbaImageData>) -> Image {
+    data.map(|data| {
+        let buffer =
+            SharedPixelBuffer::<Rgba8Pixel>::clone_from_slice(&data.rgba, data.width, data.height);
+        Image::from_rgba8(buffer)
+    })
+    .unwrap_or_default()
+}
+
+fn render_shelf(window: &NotchWindow, state: &ShelfUiState) {
+    let entries = state
+        .items
+        .iter()
+        .map(|item| {
+            let preview = item.path.as_ref().and_then(|path| state.previews.get(path));
+            ShelfEntry {
+                id: item.id.clone().into(),
+                kind: item.kind.clone().into(),
+                name: item.name.clone().into(),
+                path: item.path.clone().unwrap_or_default().into(),
+                text: item.text.clone().unwrap_or_default().into(),
+                timestamp: item.timestamp.to_string().into(),
+                preview_text: preview
+                    .and_then(|preview| preview.text.clone())
+                    .unwrap_or_default()
+                    .into(),
+                preview_image: slint_image(preview.and_then(|preview| preview.image.as_ref())),
+                has_preview_image: preview.and_then(|preview| preview.image.as_ref()).is_some(),
+                folder: preview.is_some_and(|preview| preview.folder),
+            }
+        })
+        .collect::<Vec<_>>();
+    window.set_shelf_items(ModelRc::from(Rc::new(VecModel::from(entries))));
+    window.set_shelf_persist(state.persist);
+    window.set_shelf_status(state.status.clone().into());
+}
+
+fn persist_shelf_state(state: &ShelfUiState) {
+    let items = encode_shelf_items(&state.items);
+    if let Err(error) = update_default_raw_settings(|settings| {
+        settings.insert(SHELF_PERSIST_KEY.into(), state.persist.to_string());
+        if state.persist {
+            settings.insert(SHELF_ITEMS_JSON_KEY.into(), items);
+        } else {
+            settings.remove(SHELF_ITEMS_JSON_KEY);
+        }
+    }) {
+        eprintln!("Could not persist notch shelf: {error}");
+    }
+}
+
+#[cfg(test)]
+mod shelf_state_tests {
+    use super::{ShelfItem, decode_shelf_items, encode_shelf_items};
+
+    #[test]
+    fn persisted_shelf_items_keep_file_and_text_shape_newest_first_and_bounded() {
+        let entries = (0..12).map(|index| {
+            let kind = if index % 2 == 0 { "file" } else { "text" };
+            if kind == "file" {
+                serde_json::json!({"id": format!("{index}"), "type": kind, "name": format!("item {index}"), "path": format!("C:\\{index}.txt"), "timestamp": index})
+            } else {
+                serde_json::json!({"id": format!("{index}"), "type": kind, "name": format!("item {index}"), "text": format!("text {index}"), "timestamp": index})
+            }
+        }).collect::<Vec<_>>();
+        let encoded = serde_json::to_string(&entries).unwrap();
+        let items = decode_shelf_items(Some(&encoded));
+        assert_eq!(items.len(), 10);
+        assert_eq!(items.first().unwrap().id, "11");
+        assert_eq!(items.last().unwrap().id, "2");
+        assert_eq!(
+            items
+                .iter()
+                .find(|item| item.id == "11")
+                .unwrap()
+                .text
+                .as_deref(),
+            Some("text 11")
+        );
+        assert_eq!(
+            items
+                .iter()
+                .find(|item| item.id == "10")
+                .unwrap()
+                .path
+                .as_deref(),
+            Some("C:\\10.txt")
+        );
+    }
+
+    #[test]
+    fn shelf_json_roundtrip_and_invalid_entries_are_safe() {
+        let expected = vec![
+            ShelfItem {
+                id: "t".into(),
+                kind: "text".into(),
+                name: "snippet".into(),
+                path: None,
+                text: Some("hello".into()),
+                timestamp: 42,
+            },
+            ShelfItem {
+                id: "f".into(),
+                kind: "file".into(),
+                name: "note.txt".into(),
+                path: Some("C:\\note.txt".into()),
+                text: None,
+                timestamp: 41,
+            },
+        ];
+        let raw = encode_shelf_items(&expected);
+        assert_eq!(decode_shelf_items(Some(&raw)), expected);
+        assert!(decode_shelf_items(Some(r#"[{"id":"bad","type":"file","name":"x"}]"#)).is_empty());
+        assert!(decode_shelf_items(None).is_empty());
+    }
+}
+
+enum ShelfCommand {
+    Preview(String),
+    Open(String),
+    Copy(String),
+    Prune {
+        paths: Vec<(String, String)>,
+        show_status: bool,
+    },
+    Stop,
+}
+
+fn spawn_shelf_worker(
+    commands: Receiver<ShelfCommand>,
+    state: Arc<Mutex<ShelfUiState>>,
+    weak_window: slint::Weak<NotchWindow>,
+) -> thread::JoinHandle<()> {
+    thread::spawn(move || {
+        if let Err(error) = unsafe { CoInitializeEx(None, COINIT_MULTITHREADED).ok() } {
+            eprintln!("Could not initialize shelf worker COM apartment: {error}");
+            return;
+        }
+        while let Ok(command) = commands.recv() {
+            match command {
+                ShelfCommand::Preview(path) => {
+                    let preview = ethra_win32::shelf_preview::preview(&path);
+                    let state = Arc::clone(&state);
+                    let weak = weak_window.clone();
+                    let _ = slint::invoke_from_event_loop(move || {
+                        let mut state = state
+                            .lock()
+                            .unwrap_or_else(|poisoned| poisoned.into_inner());
+                        if state
+                            .items
+                            .iter()
+                            .any(|item| item.path.as_deref() == Some(&path))
+                        {
+                            state.previews.insert(path, preview);
+                        }
+                        if let Some(window) = weak.upgrade() {
+                            render_shelf(&window, &state);
+                        }
+                    });
+                }
+                ShelfCommand::Open(path) => {
+                    if let Err(error) = ethra_win32::dock_extras::open_dock_extra("file", &path) {
+                        eprintln!("Could not open shelf file {path}: {error}");
+                    }
+                }
+                ShelfCommand::Copy(text) => {
+                    let result = Command::new("powershell.exe")
+                        .args([
+                            "-NoProfile",
+                            "-NonInteractive",
+                            "-Command",
+                            "Set-Clipboard -Value $env:BLOOM_SHELF_TEXT",
+                        ])
+                        .env("BLOOM_SHELF_TEXT", text)
+                        .status();
+                    if !matches!(result, Ok(status) if status.success()) {
+                        eprintln!("Could not copy shelf text to clipboard");
+                    }
+                }
+                ShelfCommand::Prune { paths, show_status } => {
+                    let exists = paths
+                        .into_iter()
+                        .map(|(id, path)| (id, std::path::Path::new(&path).exists()))
+                        .collect::<HashMap<_, _>>();
+                    let state = Arc::clone(&state);
+                    let weak = weak_window.clone();
+                    let _ = slint::invoke_from_event_loop(move || {
+                        let mut state = state
+                            .lock()
+                            .unwrap_or_else(|poisoned| poisoned.into_inner());
+                        state
+                            .items
+                            .retain(|item| exists.get(&item.id).copied().unwrap_or(true));
+                        let live_paths: HashSet<String> = state
+                            .items
+                            .iter()
+                            .filter_map(|item| item.path.clone())
+                            .collect();
+                        state.previews.retain(|path, _| live_paths.contains(path));
+                        if show_status {
+                            state.status = "Missing files removed".into();
+                        }
+                        persist_shelf_state(&state);
+                        if let Some(window) = weak.upgrade() {
+                            render_shelf(&window, &state);
+                        }
+                    });
+                }
+                ShelfCommand::Stop => break,
+            }
+        }
         unsafe { CoUninitialize() };
     })
 }
@@ -984,6 +1289,60 @@ pub fn run() -> Result<(), Box<dyn Error>> {
         eprintln!("Could not load notch settings: {error}");
         HashMap::new()
     });
+    let shelf_persist = settings
+        .get(SHELF_PERSIST_KEY)
+        .is_some_and(|value| value.eq_ignore_ascii_case("true"));
+    let shelf_items = if shelf_persist {
+        decode_shelf_items(settings.get(SHELF_ITEMS_JSON_KEY).map(String::as_str))
+    } else {
+        Vec::new()
+    };
+    let shelf_state = Arc::new(Mutex::new(ShelfUiState {
+        items: shelf_items,
+        previews: HashMap::new(),
+        persist: shelf_persist,
+        status: String::new(),
+    }));
+    {
+        let state = shelf_state
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        render_shelf(&window, &state);
+    }
+    if !shelf_persist && settings.contains_key(SHELF_ITEMS_JSON_KEY) {
+        if let Err(error) = update_default_raw_settings(|settings| {
+            settings.remove(SHELF_ITEMS_JSON_KEY);
+        }) {
+            eprintln!("Could not clear disabled notch shelf persistence: {error}");
+        }
+    }
+    let (shelf_commands_tx, shelf_commands_rx) = sync_channel(16);
+    let shelf_worker = spawn_shelf_worker(
+        shelf_commands_rx,
+        Arc::clone(&shelf_state),
+        window.as_weak(),
+    );
+    {
+        let state = shelf_state
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        let paths = state
+            .items
+            .iter()
+            .filter_map(|item| {
+                item.path
+                    .as_ref()
+                    .map(|path| (item.id.clone(), path.clone()))
+            })
+            .collect();
+        let _ = shelf_commands_tx.try_send(ShelfCommand::Prune {
+            paths,
+            show_status: false,
+        });
+        for path in state.items.iter().filter_map(|item| item.path.as_ref()) {
+            let _ = shelf_commands_tx.try_send(ShelfCommand::Preview(path.clone()));
+        }
+    }
     let time_is_24_hour = settings
         .get(TIME_FORMAT_KEY)
         .is_some_and(|value| value.eq_ignore_ascii_case("true"));
@@ -1218,6 +1577,114 @@ pub fn run() -> Result<(), Box<dyn Error>> {
         }
     });
 
+    window.on_toggle_shelf_persist({
+        let state = Arc::clone(&shelf_state);
+        let weak = window.as_weak();
+        move || {
+            let mut state = state
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner());
+            state.persist = !state.persist;
+            persist_shelf_state(&state);
+            if let Some(window) = weak.upgrade() {
+                render_shelf(&window, &state);
+            }
+        }
+    });
+    window.on_open_shelf_item({
+        let commands = shelf_commands_tx.clone();
+        let state = Arc::clone(&shelf_state);
+        let weak = window.as_weak();
+        move |id| {
+            let mut state = state
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner());
+            if let Some(item) = state.items.iter().find(|item| item.id == id.as_str()) {
+                let command = if item.kind == "text" {
+                    item.text.clone().map(ShelfCommand::Copy)
+                } else {
+                    item.path.clone().map(ShelfCommand::Open)
+                };
+                if let Some(command) = command {
+                    if commands.try_send(command).is_err() {
+                        state.status = "Shelf is busy; try again".into();
+                    }
+                }
+            }
+            if let Some(window) = weak.upgrade() {
+                render_shelf(&window, &state);
+            }
+        }
+    });
+    window.on_remove_shelf_item({
+        let state = Arc::clone(&shelf_state);
+        let weak = window.as_weak();
+        move |id| {
+            let mut state = state
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner());
+            state.items.retain(|item| item.id != id.as_str());
+            let live_paths: HashSet<String> = state
+                .items
+                .iter()
+                .filter_map(|item| item.path.clone())
+                .collect();
+            state.previews.retain(|path, _| live_paths.contains(path));
+            persist_shelf_state(&state);
+            if let Some(window) = weak.upgrade() {
+                render_shelf(&window, &state);
+            }
+        }
+    });
+    window.on_clear_shelf({
+        let state = Arc::clone(&shelf_state);
+        let weak = window.as_weak();
+        move || {
+            let mut state = state
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner());
+            state.items.clear();
+            state.previews.clear();
+            persist_shelf_state(&state);
+            if let Some(window) = weak.upgrade() {
+                render_shelf(&window, &state);
+            }
+        }
+    });
+    window.on_prune_shelf({
+        let commands = shelf_commands_tx.clone();
+        let state = Arc::clone(&shelf_state);
+        let weak = window.as_weak();
+        move || {
+            let paths = state
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner())
+                .items
+                .iter()
+                .filter_map(|item| {
+                    item.path
+                        .as_ref()
+                        .map(|path| (item.id.clone(), path.clone()))
+                })
+                .collect();
+            if commands
+                .try_send(ShelfCommand::Prune {
+                    paths,
+                    show_status: true,
+                })
+                .is_err()
+            {
+                let mut state = state
+                    .lock()
+                    .unwrap_or_else(|poisoned| poisoned.into_inner());
+                state.status = "Shelf is busy; try again".into();
+                if let Some(window) = weak.upgrade() {
+                    render_shelf(&window, &state);
+                }
+            }
+        }
+    });
+
     let (weather_refresh_tx, weather_refresh_rx) = sync_channel::<()>(1);
     spawn_weather_worker(weather_refresh_rx, window.as_weak());
     window.on_media_play_pause({
@@ -1374,6 +1841,10 @@ pub fn run() -> Result<(), Box<dyn Error>> {
     });
 
     let result = slint::run_event_loop();
+    let _ = shelf_commands_tx.send(ShelfCommand::Stop);
+    if shelf_worker.join().is_err() {
+        eprintln!("Shelf worker panicked");
+    }
     let _ = notification_commands_tx.send(NotificationCommand::Stop);
     if notification_worker.join().is_err() {
         eprintln!("Windows notification worker panicked");

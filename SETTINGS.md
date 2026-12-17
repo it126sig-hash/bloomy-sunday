@@ -90,7 +90,8 @@ Edit `settings.json` with any text editor while Bloom is running. Changes are ap
 
 | Key                   | Type                 | Default   | Description                                                                                                    |
 | --------------------- | -------------------- | --------- | -------------------------------------------------------------------------------------------------------------- |
-| `bloom-shelf-persist` | `"true"` / `"false"` | `"false"` | Keep notch shelf items across restarts. Off = items are cleared when Bloom closes. Max 10 items, newest first. |
+| `bloom-shelf-persist` | `"true"` / `"false"` | `"false"` | Keep Slint notch shelf items across restarts. Off = items are cleared when Bloom closes. Max 10 items, newest first. |
+| `bloom-notch-shelf-items` | JSON string | `"[]"` | Internal persisted Slint shelf file/text items. This settings key is separate from legacy WebView `localStorage` key `bloom-shelf-items`; migration from that key is deferred to Fase I. |
 
 ### Music & Status (Legacy / Deprecated)
 
