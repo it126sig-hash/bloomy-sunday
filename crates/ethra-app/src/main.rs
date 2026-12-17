@@ -3,6 +3,7 @@ slint::include_modules!();
 pub mod event_sink;
 mod notch;
 mod settings;
+pub mod weather;
 
 use ethra_core::types::RgbaImageData;
 use ethra_core::window::{WindowControlError, WindowId};
