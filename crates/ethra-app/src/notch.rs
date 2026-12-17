@@ -2,9 +2,9 @@ use crate::event_sink::SlintEventSink;
 use crate::{MediaSourceEntry, NotchWindow, NotificationEntry, ShelfEntry, TodoEntry};
 use ethra_core::events::WindowsNotificationPayload;
 use ethra_core::settings::{RawSettings, load_default_raw_settings, update_default_raw_settings};
-use ethra_core::types::{MediaSessionItem, RgbaImageData};
-use ethra_win32::audio::LoopbackAudioCapture;
+use ethra_core::types::{MediaSessionItem, RgbaImageData, ScreenRect};
 use ethra_win32::appbar::NotchAppBar;
+use ethra_win32::audio::LoopbackAudioCapture;
 use ethra_win32::media::{MediaSessionClient, MediaSnapshot};
 use ethra_win32::notifications::WindowsNotificationService;
 use ethra_win32::window::{apply_overlay_styles, get_target_monitor_rect, hwnd_from_handle};
@@ -964,6 +964,23 @@ fn notch_window_height(expanded: bool, selected_tab: i32) -> u32 {
     }
 }
 
+fn notch_window_position(bounds: ScreenRect, width: i32, height: i32, bottom: bool) -> (i32, i32) {
+    (
+        bounds.x + (bounds.width - width) / 2,
+        if bottom {
+            bounds.y + bounds.height - height
+        } else {
+            bounds.y
+        },
+    )
+}
+
+fn position_notch_window(window: &NotchWindow, bounds: ScreenRect, bottom: bool) {
+    let size = window.window().size();
+    let (x, y) = notch_window_position(bounds, size.width as i32, size.height as i32, bottom);
+    window.window().set_position(PhysicalPosition::new(x, y));
+}
+
 fn format_media_time(position_ms: i64) -> String {
     let total_seconds = position_ms.max(0) / 1_000;
     format!("{:02}:{:02}", total_seconds / 60, total_seconds % 60)
@@ -1510,19 +1527,9 @@ pub fn run() -> Result<(), Box<dyn Error>> {
     set_calendar(&window, year, month, day);
     set_visible_todos(&window, &todos.borrow(), CalendarDate { year, month, day });
     let bounds = get_target_monitor_rect(settings.get("bloom-notch-display").map(String::as_str));
-    let width = window.window().size().width as i32;
-    let height = window.window().size().height as i32;
     let bottom = settings
         .get("bloom-notch-position")
         .is_some_and(|value| value.eq_ignore_ascii_case("bottom"));
-    window.window().set_position(PhysicalPosition::new(
-        bounds.x + (bounds.width - width) / 2,
-        if bottom {
-            bounds.y + bounds.height - height
-        } else {
-            bounds.y
-        },
-    ));
 
     window.window().with_winit_window(|native_window| {
         use slint::winit_030::winit::platform::windows::WindowExtWindows;
@@ -1543,12 +1550,7 @@ pub fn run() -> Result<(), Box<dyn Error>> {
             right: bounds.x + bounds.width,
             bottom: bounds.y + bounds.height,
         };
-        match NotchAppBar::register(
-            hwnd,
-            monitor,
-            bottom,
-            0,
-        ) {
+        match NotchAppBar::register(hwnd, monitor, bottom, 0) {
             Ok(owner) => Some(owner),
             Err(error) => {
                 eprintln!("Notch AppBar setup failed; keeping fallback window bounds: {error}");
@@ -1558,6 +1560,10 @@ pub fn run() -> Result<(), Box<dyn Error>> {
     } else {
         None
     };
+    // Winit may ignore the requested position while the native window is
+    // hidden. Reapply after show and AppBar setup so the Notch lands at the
+    // selected monitor edge instead of the default centered position.
+    position_notch_window(&window, bounds, bottom);
     let mut drop_target_owner =
         hwnd_from_handle(&window.window().window_handle()).and_then(|hwnd| {
             match ethra_win32::shelf::replace_notch_drop_target(hwnd, Arc::clone(&shelf_event_sink))
@@ -1582,6 +1588,7 @@ pub fn run() -> Result<(), Box<dyn Error>> {
                 window
                     .window()
                     .set_size(slint::PhysicalSize::new(720, height));
+                position_notch_window(&window, bounds, bottom);
                 send_media_command(
                     &commands,
                     MediaCommand::SetVisualizerActive(
@@ -1611,6 +1618,7 @@ pub fn run() -> Result<(), Box<dyn Error>> {
                     window
                         .window()
                         .set_size(slint::PhysicalSize::new(720, height));
+                    position_notch_window(&window, bounds, bottom);
                 }
                 send_media_command(
                     &commands,
@@ -2174,6 +2182,18 @@ mod calendar_tests {
         assert_eq!(notch_window_height(true, 3), 560);
         assert_eq!(notch_window_height(true, 0), 380);
         assert_eq!(notch_window_height(true, 4), 380);
+    }
+
+    #[test]
+    fn notch_window_position_anchors_to_selected_monitor_edge() {
+        let bounds = ScreenRect {
+            x: -1920,
+            y: 100,
+            width: 1920,
+            height: 1080,
+        };
+        assert_eq!(notch_window_position(bounds, 720, 76, false), (-1320, 100));
+        assert_eq!(notch_window_position(bounds, 720, 560, true), (-1320, 620));
     }
 
     #[test]
