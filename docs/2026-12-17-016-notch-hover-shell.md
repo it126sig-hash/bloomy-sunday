@@ -21,7 +21,7 @@
 | A | Host mengendalikan hover dan debounce leave | `bloom-frontend` + `bloom-rust` | `DONE` | `c70ef6e` | Leave menunggu 140 ms; pointer di current atau target-open rect menjaga panel tetap terbuka. 39 tes lulus. |
 | B | Surface idle kecil bergaya Alt+Tab | `bloom-frontend` + `bloom-rust` | `DONE` | `351b2fa` | Idle target 280×56, sudut 14 px, panel Alt+Tab-style; expanded 460×220, Calendar 460×560. |
 | C | QA independen | `bloom-qa` | `DONE` | `n/a` | CodeGraph, check, Clippy, 39 tes, dan diff-check PASS. Sweep pointer Windows masih pending. |
-| D | Docs/finalisasi | `bloom-docs` | `DONE` | `pending` | Module dan work log diperbarui; pertahankan perubahan docs lain yang sudah ada. |
+| D | Docs/finalisasi | `bloom-docs` | `DONE` | `c0edf3a` | Module dan work log diperbarui; pertahankan perubahan docs lain yang sudah ada. |
 
 ## 3. Log Progres & Debugging
 
@@ -56,6 +56,6 @@
 ## 4. Ringkasan File Final
 
 - `crates/ethra-app/src/notch.rs`, `ui/windows/notch.slint`, `docs/2026-12-17-016-notch-hover-shell.md`, `docs/modules/notch/MODULE.md`, `docs/work-log.md`.
-- Checkpoint: A `c70ef6e`, B `351b2fa`; QA C PASS; docs D checkpoint pending.
+- Checkpoint: A `c70ef6e`, B `351b2fa`, D `c0edf3a`; QA C PASS.
 - Software QA PASS; sweep pointer manual pending.
 - Reproducer: `cargo run --locked -p ethra-app -- --notch`; sweep pointer idle→tabs→keluar, uji return-within-grace, pin `+`/`×`, Media/Calendar/Shelf.
