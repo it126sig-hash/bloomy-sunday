@@ -1,0 +1,93 @@
+export component CalendarPanel inherits Rectangle {
+    in property <[int]> days;
+    in property <string> month-label;
+    in property <int> selected-day;
+    in property <string> holiday-label;
+
+    callback previous-month();
+    callback next-month();
+    callback select-day(int);
+
+    background: #ffffff08;
+    border-radius: 16px;
+
+    VerticalLayout {
+        padding: 16px;
+        spacing: 10px;
+
+        HorizontalLayout {
+            height: 30px;
+            spacing: 10px;
+
+            Rectangle {
+                width: 30px;
+                height: 30px;
+                border-radius: 15px;
+                background: #ffffff16;
+                Text { text: "‹"; color: #ffffff; horizontal-alignment: center; vertical-alignment: center; }
+                TouchArea { clicked => { root.previous-month(); } }
+            }
+
+            Text {
+                text: root.month-label;
+                color: #f1f5fb;
+                font-family: "Syne";
+                font-size: 16px;
+                font-weight: 700;
+                horizontal-alignment: center;
+                vertical-alignment: center;
+                horizontal-stretch: 1;
+            }
+
+            Rectangle {
+                width: 30px;
+                height: 30px;
+                border-radius: 15px;
+                background: #ffffff16;
+                Text { text: "›"; color: #ffffff; horizontal-alignment: center; vertical-alignment: center; }
+                TouchArea { clicked => { root.next-month(); } }
+            }
+        }
+
+        HorizontalLayout {
+            height: 18px;
+            for label in ["Sn", "Sl", "Rb", "Km", "Jm", "Sb", "Mg"]: Text {
+                text: label;
+                color: #aeb9c8;
+                font-size: 11px;
+                horizontal-alignment: center;
+            }
+        }
+
+        GridLayout {
+            spacing: 4px;
+            for day[index] in root.days: Rectangle {
+                row: index / 7;
+                col: Math.mod(index, 7);
+                height: 30px;
+                border-radius: 15px;
+                background: day == root.selected-day ? #8b9dff : transparent;
+
+                Text {
+                    text: day == 0 ? "" : day;
+                    color: day == root.selected-day ? #111722 : (Math.mod(index, 7) >= 5 ? #d5b9c9 : #e4eaf2);
+                    horizontal-alignment: center;
+                    vertical-alignment: center;
+                }
+
+                TouchArea {
+                    clicked => {
+                        if (day > 0) { root.select-day(day); }
+                    }
+                }
+            }
+        }
+
+        Text {
+            text: root.holiday-label;
+            color: #f0c79b;
+            font-size: 12px;
+            wrap: word-wrap;
+        }
+    }
+}

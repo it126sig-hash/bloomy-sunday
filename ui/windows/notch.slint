@@ -1,4 +1,5 @@
 import "../assets/fonts/Syne-Variable.ttf";
+import { CalendarPanel } from "../panels/calendar_panel.slint";
 
 export component NotchWindow inherits Window {
     title: "Bloom Notch";
@@ -10,9 +11,16 @@ export component NotchWindow inherits Window {
 
     in-out property <bool> expanded: false;
     in-out property <int> selected-tab: 0;
+    in property <[int]> calendar-days;
+    in property <string> calendar-month-label;
+    in property <int> calendar-selected-day;
+    in property <string> calendar-holiday-label;
 
     callback toggle-expanded();
     callback select-tab(int);
+    callback previous-month();
+    callback next-month();
+    callback select-calendar-day(int);
 
     Rectangle {
         x: 0px;
@@ -43,7 +51,7 @@ export component NotchWindow inherits Window {
 
                 Rectangle { horizontal-stretch: 1; background: transparent; }
 
-                for tab[index] in ["Status", "Music", "Calendar"]: Rectangle {
+                for tab[index] in ["Notifications", "Control", "Media", "Calendar", "Shelf"]: Rectangle {
                     width: 82px;
                     height: 32px;
                     border-radius: 12px;
@@ -95,24 +103,28 @@ export component NotchWindow inherits Window {
                 border-radius: 16px;
                 background: #ffffff08;
 
-                Text {
+                if root.selected-tab == 3: CalendarPanel {
+                    x: 8px;
+                    y: 8px;
+                    width: parent.width - 16px;
+                    height: parent.height - 16px;
+                    days: root.calendar-days;
+                    month-label: root.calendar-month-label;
+                    selected-day: root.calendar-selected-day;
+                    holiday-label: root.calendar-holiday-label;
+                    previous-month => { root.previous-month(); }
+                    next-month => { root.next-month(); }
+                    select-day(day) => { root.select-calendar-day(day); }
+                }
+
+                if root.selected-tab != 3: Text {
                     x: 18px;
-                    y: 16px;
-                    width: parent.width - 36px;
-                    text: root.selected-tab == 0 ? "Status" : root.selected-tab == 1 ? "Music" : "Calendar";
+                    y: 18px;
+                    text: root.selected-tab == 0 ? "Notifications" : root.selected-tab == 1 ? "Control" : root.selected-tab == 2 ? "Media" : "Shelf";
                     color: #f1f5fb;
                     font-family: "Syne";
                     font-size: 18px;
                     font-weight: 700;
-                }
-
-                Text {
-                    x: 18px;
-                    y: 48px;
-                    width: parent.width - 36px;
-                    text: "Panel content is connected in the next migration phases.";
-                    color: #aeb9c8;
-                    wrap: word-wrap;
                 }
             }
         }
