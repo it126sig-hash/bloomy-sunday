@@ -1,6 +1,7 @@
 slint::include_modules!();
 
 pub mod event_sink;
+mod notch;
 mod settings;
 
 use ethra_core::types::RgbaImageData;
@@ -338,6 +339,10 @@ fn main() -> Result<(), Box<dyn Error>> {
 
     if std::env::args().any(|argument| argument == "--settings") {
         return settings::run();
+    }
+
+    if std::env::args().any(|argument| argument == "--notch") {
+        return notch::run();
     }
 
     let controls = EthraPocControlWindow::new()?;

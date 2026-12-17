@@ -1,0 +1,131 @@
+import "../assets/fonts/Syne-Variable.ttf";
+
+export component NotchWindow inherits Window {
+    title: "Bloom Notch";
+    no-frame: true;
+    always-on-top: true;
+    background: transparent;
+    preferred-width: 720px;
+    preferred-height: root.expanded ? 380px : 76px;
+
+    in-out property <bool> expanded: false;
+    in-out property <int> selected-tab: 0;
+
+    callback toggle-expanded();
+    callback select-tab(int);
+
+    Rectangle {
+        x: 0px;
+        y: 0px;
+        width: parent.width;
+        height: root.expanded ? parent.height : 68px;
+        border-radius: root.expanded ? 24px : 20px;
+        background: #111722f2;
+        border-width: 1px;
+        border-color: #ffffff28;
+
+        VerticalLayout {
+            padding: 10px;
+            spacing: 8px;
+
+            HorizontalLayout {
+                height: 48px;
+                spacing: 10px;
+
+                Text {
+                    text: "BLOOM";
+                    color: #f1f5fb;
+                    font-family: "Syne";
+                    font-size: 15px;
+                    font-weight: 800;
+                    vertical-alignment: center;
+                }
+
+                Rectangle { horizontal-stretch: 1; background: transparent; }
+
+                for tab[index] in ["Status", "Music", "Calendar"]: Rectangle {
+                    width: 82px;
+                    height: 32px;
+                    border-radius: 12px;
+                    background: root.selected-tab == index ? #ffffff20 : transparent;
+
+                    Text {
+                        text: tab;
+                        color: root.selected-tab == index ? #ffffff : #aeb9c8;
+                        horizontal-alignment: center;
+                        vertical-alignment: center;
+                    }
+
+                    TouchArea {
+                        clicked => {
+                            root.selected-tab = index;
+                            root.select-tab(index);
+                            if (!root.expanded) {
+                                root.expanded = true;
+                                root.toggle-expanded();
+                            }
+                        }
+                    }
+                }
+
+                Rectangle {
+                    width: 34px;
+                    height: 34px;
+                    border-radius: 17px;
+                    background: #ffffff18;
+                    Text {
+                        text: root.expanded ? "−" : "+";
+                        color: #ffffff;
+                        font-size: 20px;
+                        horizontal-alignment: center;
+                        vertical-alignment: center;
+                    }
+                    TouchArea {
+                        clicked => {
+                            root.expanded = !root.expanded;
+                            root.toggle-expanded();
+                        }
+                    }
+                }
+            }
+
+            if root.expanded: Rectangle {
+                width: parent.width;
+                height: parent.height - 68px;
+                border-radius: 16px;
+                background: #ffffff08;
+
+                Text {
+                    x: 18px;
+                    y: 16px;
+                    width: parent.width - 36px;
+                    text: root.selected-tab == 0 ? "Status" : root.selected-tab == 1 ? "Music" : "Calendar";
+                    color: #f1f5fb;
+                    font-family: "Syne";
+                    font-size: 18px;
+                    font-weight: 700;
+                }
+
+                Text {
+                    x: 18px;
+                    y: 48px;
+                    width: parent.width - 36px;
+                    text: "Panel content is connected in the next migration phases.";
+                    color: #aeb9c8;
+                    wrap: word-wrap;
+                }
+            }
+        }
+
+        TouchArea {
+            x: 0px;
+            y: 0px;
+            width: 145px;
+            height: 48px;
+            clicked => {
+                root.expanded = !root.expanded;
+                root.toggle-expanded();
+            }
+        }
+    }
+}
