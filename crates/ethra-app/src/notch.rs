@@ -1560,10 +1560,17 @@ pub fn run() -> Result<(), Box<dyn Error>> {
     } else {
         None
     };
-    // Winit may ignore the requested position while the native window is
-    // hidden. Reapply after show and AppBar setup so the Notch lands at the
-    // selected monitor edge instead of the default centered position.
+    // Apply once now and again after Winit has started processing events.
+    // The native position request can be ignored during initial window setup,
+    // leaving the Notch centered until the next resize or user interaction.
     position_notch_window(&window, bounds, bottom);
+    let startup_position_timer = Timer::default();
+    let startup_position_window = window.as_weak();
+    startup_position_timer.start(TimerMode::SingleShot, Duration::from_millis(100), move || {
+        if let Some(window) = startup_position_window.upgrade() {
+            position_notch_window(&window, bounds, bottom);
+        }
+    });
     let mut drop_target_owner =
         hwnd_from_handle(&window.window().window_handle()).and_then(|hwnd| {
             match ethra_win32::shelf::replace_notch_drop_target(hwnd, Arc::clone(&shelf_event_sink))
