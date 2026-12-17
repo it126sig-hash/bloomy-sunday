@@ -1,4 +1,4 @@
-use crate::NotchWindow;
+use crate::{NotchWindow, TodoEntry};
 use ethra_win32::window::{apply_overlay_styles, get_monitor_rect, hwnd_from_handle};
 use slint::winit_030::WinitWindowAccessor;
 use slint::{ComponentHandle, ModelRc, PhysicalPosition, Timer, TimerMode, VecModel};
@@ -9,6 +9,7 @@ use std::rc::Rc;
 use std::time::Duration;
 use windows::Win32::System::SystemInformation::GetLocalTime;
 use ethra_core::settings::{load_default_raw_settings, update_default_raw_settings, RawSettings};
+use serde_json::{json, Value};
 
 const MONTHS: [&str; 12] = [
     "Januari", "Februari", "Maret", "April", "Mei", "Juni", "Juli", "Agustus", "September",
@@ -137,6 +138,51 @@ fn set_calendar(window: &NotchWindow, year: i32, month: u32, day: i32) {
     window.set_calendar_holiday_label(holiday(year, month, day).into());
 }
 
+fn set_visible_todos(window: &NotchWindow, items: &[TodoItem], date: CalendarDate) {
+    window.set_calendar_todos(ModelRc::from(Rc::new(VecModel::from(visible_todos(
+        items, date,
+    )))));
+}
+
+fn add_todo(items: &mut Vec<TodoItem>, text: &str, date: CalendarDate) -> bool {
+    let text = text.trim();
+    if text.is_empty() || items.len() >= 500 {
+        return false;
+    }
+    let timestamp = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|duration| duration.as_millis())
+        .unwrap_or_default();
+    let mut suffix = items.len();
+    let mut id = format!("{timestamp}-{suffix}");
+    while items.iter().any(|item| item.id == id) {
+        suffix += 1;
+        id = format!("{timestamp}-{suffix}");
+    }
+    items.push(TodoItem {
+        id,
+        text: text.to_owned(),
+        done: false,
+        date_key: Some(format!("{:04}-{:02}-{:02}", date.year, date.month, date.day)),
+    });
+    true
+}
+
+fn toggle_todo(items: &mut [TodoItem], id: &str) -> bool {
+    if let Some(item) = items.iter_mut().find(|item| item.id == id) {
+        item.done = !item.done;
+        true
+    } else {
+        false
+    }
+}
+
+fn delete_todo(items: &mut Vec<TodoItem>, id: &str) -> bool {
+    let old_len = items.len();
+    items.retain(|item| item.id != id);
+    items.len() != old_len
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 struct CalendarDate {
     year: i32,
@@ -163,6 +209,108 @@ const DEFAULT_TAB_KEY: &str = "bloom-notch-default-tab";
 const LAST_TAB_KEY: &str = "bloom-notch-last-tab";
 const REMEMBER_TAB_KEY: &str = "bloom-notch-remember-tab";
 const TIME_FORMAT_KEY: &str = "bloom-time-format-24h";
+const TODOS_KEY: &str = "bloom-notch-todos";
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct TodoItem {
+    id: String,
+    text: String,
+    done: bool,
+    date_key: Option<String>,
+}
+
+fn decode_todos(raw: Option<&str>) -> Vec<TodoItem> {
+    let Some(raw) = raw else { return Vec::new() };
+    let Ok(Value::Array(items)) = serde_json::from_str::<Value>(raw) else {
+        return Vec::new();
+    };
+    items
+        .into_iter()
+        .take(500)
+        .filter_map(|item| {
+            let object = item.as_object()?;
+            let id = object.get("id")?.as_str()?.trim();
+            let text = object.get("text")?.as_str()?.trim();
+            let done = object.get("done")?.as_bool()?;
+            if id.is_empty() || text.is_empty() {
+                return None;
+            }
+            let date_key = object
+                .get("dateKey")
+                .and_then(Value::as_str)
+                .filter(|value| valid_date_key(value))
+                .map(str::to_owned);
+            Some(TodoItem {
+                id: id.to_owned(),
+                text: text.to_owned(),
+                done,
+                date_key,
+            })
+        })
+        .collect()
+}
+
+fn encode_todos(items: &[TodoItem]) -> String {
+    let values: Vec<Value> = items
+        .iter()
+        .map(|item| {
+            let mut object = serde_json::Map::from_iter([
+                ("id".into(), json!(item.id)),
+                ("text".into(), json!(item.text)),
+                ("done".into(), json!(item.done)),
+            ]);
+            if let Some(date_key) = &item.date_key {
+                object.insert("dateKey".into(), json!(date_key));
+            }
+            Value::Object(object)
+        })
+        .collect();
+    serde_json::to_string(&values).unwrap_or_else(|_| "[]".into())
+}
+
+fn valid_date_key(value: &str) -> bool {
+    let bytes = value.as_bytes();
+    if !(bytes.len() == 10
+        && bytes[4] == b'-'
+        && bytes[7] == b'-'
+        && bytes
+            .iter()
+            .enumerate()
+            .all(|(index, byte)| matches!(index, 4 | 7) || byte.is_ascii_digit()))
+    {
+        return false;
+    }
+    let (Ok(year), Ok(month), Ok(day)) = (
+        value[..4].parse::<i32>(),
+        value[5..7].parse::<u32>(),
+        value[8..10].parse::<u32>(),
+    ) else {
+        return false;
+    };
+    (1..=12).contains(&month) && (1..=days_in_month(year, month)).contains(&day)
+}
+
+fn visible_todos(items: &[TodoItem], date: CalendarDate) -> Vec<TodoEntry> {
+    let selected_date = format!("{:04}-{:02}-{:02}", date.year, date.month, date.day);
+    items
+        .iter()
+        .filter(|item| item.date_key.as_deref().is_none_or(|key| key == selected_date))
+        .map(|item| TodoEntry {
+            id: item.id.clone().into(),
+            text: item.text.clone().into(),
+            done: item.done,
+        })
+        .collect()
+}
+
+fn persist_todos(items: &[TodoItem]) {
+    let encoded = encode_todos(items);
+    if let Err(error) = update_default_raw_settings(|settings| {
+        settings.insert(TODOS_KEY.into(), encoded);
+    }) {
+        eprintln!("Could not save notch tasks: {error}");
+    }
+}
 
 fn default_tab_from_setting(value: Option<&str>) -> i32 {
     match value.and_then(|value| value.parse::<i32>().ok()) {
@@ -209,6 +357,16 @@ fn persist_last_tab(tab: i32) {
     }
 }
 
+fn notch_window_height(expanded: bool, selected_tab: i32) -> u32 {
+    if !expanded {
+        76
+    } else if selected_tab == 3 {
+        560
+    } else {
+        380
+    }
+}
+
 pub fn run() -> Result<(), Box<dyn Error>> {
     let window = NotchWindow::new()?;
     let settings = load_default_raw_settings().unwrap_or_else(|error| {
@@ -221,7 +379,11 @@ pub fn run() -> Result<(), Box<dyn Error>> {
     window.set_selected_tab(initial_tab(&settings));
     let (year, month, day) = current_local_date();
     let calendar_date = Rc::new(RefCell::new(CalendarDate { year, month, day }));
+    let todos = Rc::new(RefCell::new(decode_todos(
+        settings.get(TODOS_KEY).map(String::as_str),
+    )));
     set_calendar(&window, year, month, day);
+    set_visible_todos(&window, &todos.borrow(), CalendarDate { year, month, day });
     let bounds = get_monitor_rect(None);
     let width = window.window().size().width as i32;
     window.window().set_position(PhysicalPosition::new(
@@ -243,17 +405,29 @@ pub fn run() -> Result<(), Box<dyn Error>> {
         let weak = window.as_weak();
         move || {
             if let Some(window) = weak.upgrade() {
-                let height = if window.get_expanded() { 380 } else { 76 };
+                let height = notch_window_height(window.get_expanded(), window.get_selected_tab());
                 window.window().set_size(slint::PhysicalSize::new(720, height));
             }
         }
     });
 
-    window.on_select_tab(|tab| persist_last_tab(tab));
+    window.on_select_tab({
+        let weak = window.as_weak();
+        move |tab| {
+            persist_last_tab(tab);
+            if let Some(window) = weak.upgrade() {
+                if window.get_expanded() {
+                    let height = notch_window_height(true, tab);
+                    window.window().set_size(slint::PhysicalSize::new(720, height));
+                }
+            }
+        }
+    });
 
     window.on_previous_month({
         let weak = window.as_weak();
         let calendar_date = Rc::clone(&calendar_date);
+        let todos = Rc::clone(&todos);
         move || {
             if let Some(window) = weak.upgrade() {
                 let date = {
@@ -262,6 +436,7 @@ pub fn run() -> Result<(), Box<dyn Error>> {
                     *date
                 };
                 set_calendar(&window, date.year, date.month, date.day);
+                set_visible_todos(&window, &todos.borrow(), date);
             }
         }
     });
@@ -269,6 +444,7 @@ pub fn run() -> Result<(), Box<dyn Error>> {
     window.on_next_month({
         let weak = window.as_weak();
         let calendar_date = Rc::clone(&calendar_date);
+        let todos = Rc::clone(&todos);
         move || {
             if let Some(window) = weak.upgrade() {
                 let date = {
@@ -277,6 +453,7 @@ pub fn run() -> Result<(), Box<dyn Error>> {
                     *date
                 };
                 set_calendar(&window, date.year, date.month, date.day);
+                set_visible_todos(&window, &todos.borrow(), date);
             }
         }
     });
@@ -284,6 +461,7 @@ pub fn run() -> Result<(), Box<dyn Error>> {
     window.on_select_calendar_day({
         let weak = window.as_weak();
         let calendar_date = Rc::clone(&calendar_date);
+        let todos = Rc::clone(&todos);
         move |selected_day| {
             if let Some(window) = weak.upgrade() {
                 let date = {
@@ -292,6 +470,55 @@ pub fn run() -> Result<(), Box<dyn Error>> {
                     *date
                 };
                 set_calendar(&window, date.year, date.month, date.day);
+                set_visible_todos(&window, &todos.borrow(), date);
+            }
+        }
+    });
+
+    window.on_add_calendar_todo({
+        let weak = window.as_weak();
+        let calendar_date = Rc::clone(&calendar_date);
+        let todos = Rc::clone(&todos);
+        move |text| {
+            if let Some(window) = weak.upgrade() {
+                let date = *calendar_date.borrow();
+                let mut items = todos.borrow_mut();
+                if add_todo(&mut items, text.as_str(), date) {
+                    persist_todos(&items);
+                    set_visible_todos(&window, &items, date);
+                }
+            }
+        }
+    });
+
+    window.on_toggle_calendar_todo({
+        let weak = window.as_weak();
+        let calendar_date = Rc::clone(&calendar_date);
+        let todos = Rc::clone(&todos);
+        move |id| {
+            if let Some(window) = weak.upgrade() {
+                let date = *calendar_date.borrow();
+                let mut items = todos.borrow_mut();
+                if toggle_todo(&mut items, id.as_str()) {
+                    persist_todos(&items);
+                    set_visible_todos(&window, &items, date);
+                }
+            }
+        }
+    });
+
+    window.on_delete_calendar_todo({
+        let weak = window.as_weak();
+        let calendar_date = Rc::clone(&calendar_date);
+        let todos = Rc::clone(&todos);
+        move |id| {
+            if let Some(window) = weak.upgrade() {
+                let date = *calendar_date.borrow();
+                let mut items = todos.borrow_mut();
+                if delete_todo(&mut items, id.as_str()) {
+                    persist_todos(&items);
+                    set_visible_todos(&window, &items, date);
+                }
             }
         }
     });
@@ -396,5 +623,66 @@ mod calendar_tests {
             (LAST_TAB_KEY.into(), "3".into()),
         ]);
         assert_eq!(initial_tab(&settings), 2);
+    }
+
+    #[test]
+    fn expanded_calendar_uses_tall_window_height() {
+        assert_eq!(notch_window_height(false, 3), 76);
+        assert_eq!(notch_window_height(true, 3), 560);
+        assert_eq!(notch_window_height(true, 0), 380);
+        assert_eq!(notch_window_height(true, 4), 380);
+    }
+
+    #[test]
+    fn todo_json_roundtrips_with_optional_legacy_date_key() {
+        let items = vec![
+            TodoItem {
+                id: "one".into(),
+                text: "Buy tea".into(),
+                done: false,
+                date_key: Some("2026-12-17".into()),
+            },
+            TodoItem {
+                id: "two".into(),
+                text: "Unscheduled".into(),
+                done: true,
+                date_key: None,
+            },
+        ];
+
+        let encoded = encode_todos(&items);
+        assert!(serde_json::from_str::<Value>(&encoded).unwrap().is_array());
+        assert_eq!(decode_todos(Some(&encoded)), items);
+    }
+
+    #[test]
+    fn todo_decoder_drops_invalid_entries_and_limits_bad_dates() {
+        let decoded = decode_todos(Some(
+            r#"[
+                {"id":"ok","text":"Task","done":false,"dateKey":"2024-02-29"},
+                {"id":"bad-date","text":"Task","done":false,"dateKey":"2025-02-29"},
+                {"id":"empty","text":"  ","done":false},
+                {"id":"missing-done","text":"Task"}
+            ]"#,
+        ));
+        assert_eq!(decoded.len(), 2);
+        assert_eq!(decoded[0].date_key.as_deref(), Some("2024-02-29"));
+        assert_eq!(decoded[1].date_key, None);
+        assert_eq!(decode_todos(Some("not json")), Vec::new());
+    }
+
+    #[test]
+    fn todo_actions_trim_add_toggle_and_delete() {
+        let date = CalendarDate { year: 2026, month: 12, day: 17 };
+        let mut items = Vec::new();
+        assert!(!add_todo(&mut items, "  ", date));
+        assert!(add_todo(&mut items, "  Write tests  ", date));
+        assert_eq!(items[0].text, "Write tests");
+        assert_eq!(items[0].date_key.as_deref(), Some("2026-12-17"));
+        let id = items[0].id.clone();
+        assert!(toggle_todo(&mut items, &id));
+        assert!(items[0].done);
+        assert!(delete_todo(&mut items, &id));
+        assert!(items.is_empty());
     }
 }

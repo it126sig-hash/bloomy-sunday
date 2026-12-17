@@ -1,3 +1,9 @@
+export struct TodoEntry {
+    id: string,
+    text: string,
+    done: bool,
+}
+
 export component CalendarPanel inherits Rectangle {
     in property <[int]> days;
     in property <string> month-label;
@@ -5,10 +11,15 @@ export component CalendarPanel inherits Rectangle {
     in property <string> date-label;
     in property <int> selected-day;
     in property <string> holiday-label;
+    in property <[TodoEntry]> todos;
+    in-out property <string> todo-input;
 
     callback previous-month();
     callback next-month();
     callback select-day(int);
+    callback add-todo(string);
+    callback toggle-todo(string);
+    callback delete-todo(string);
 
     background: #ffffff08;
     border-radius: 16px;
@@ -111,6 +122,72 @@ export component CalendarPanel inherits Rectangle {
             color: #f0c79b;
             font-size: 12px;
             wrap: word-wrap;
+        }
+
+        HorizontalLayout {
+            height: 34px;
+            spacing: 8px;
+            Rectangle {
+                height: 34px;
+                border-radius: 8px;
+                background: #ffffff12;
+                horizontal-stretch: 1;
+                if root.todo-input == "": Text {
+                    x: 8px;
+                    text: "Add a task";
+                    color: #9aa7b8;
+                    vertical-alignment: center;
+                }
+                TextInput {
+                    x: 8px;
+                    width: parent.width - 16px;
+                    height: parent.height;
+                    text <=> root.todo-input;
+                    color: #f1f5fb;
+                }
+            }
+            Rectangle {
+                width: 34px;
+                height: 34px;
+                border-radius: 17px;
+                background: #8b9dff;
+                Text { text: "+"; color: #111722; font-size: 20px; horizontal-alignment: center; vertical-alignment: center; }
+                TouchArea {
+                    clicked => {
+                        root.add-todo(root.todo-input);
+                        root.todo-input = "";
+                    }
+                }
+            }
+        }
+
+        for todo in root.todos: HorizontalLayout {
+            height: 26px;
+            spacing: 8px;
+            Rectangle {
+                width: 22px;
+                height: 22px;
+                border-radius: 7px;
+                background: todo.done ? #8b9dff : #ffffff12;
+                Text { text: todo.done ? "✓" : ""; color: #111722; horizontal-alignment: center; vertical-alignment: center; }
+                TouchArea { clicked => { root.toggle-todo(todo.id); } }
+            }
+            Text {
+                text: todo.text;
+                color: todo.done ? #8b96a8 : #e4eaf2;
+                font-size: 12px;
+                horizontal-stretch: 1;
+                vertical-alignment: center;
+                overflow: elide;
+            }
+            Rectangle {
+                width: 24px;
+                height: 24px;
+                border-radius: 12px;
+                background: transparent;
+                Text { text: "×"; color: #c5ceda; font-size: 16px; horizontal-alignment: center; vertical-alignment: center; }
+                TouchArea { clicked => { root.delete-todo(todo.id); } }
+            }
         }
     }
 }

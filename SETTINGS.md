@@ -58,6 +58,7 @@ Edit `settings.json` with any text editor while Bloom is running. Changes are ap
 | `bloom-notch-remember-tab`   | `"true"` / `"false"`             | `"true"`  | Remember the active Caelestia tab across opens.                                                                                |
 | `bloom-notch-default-tab`    | integer `"0"`–`"2"`              | `"0"`     | Default tab opened when tab memory is disabled (0 = Dashboard, 1 = Media, 2 = Shelf).                          |
 | `bloom-notch-last-tab`       | integer `"0"`–`"4"`              | `"0"`     | Last selected Caelestia tab: Notifications, Control, Media, Calendar, or Shelf.                                 |
+| `bloom-notch-todos`          | JSON array string                  | `"[]"`    | Calendar tasks with an id, text, completion state, and optional local date key.                                 |
 | `bloom-notch-trigger-indicator` | `"true"` / `"false"`             | `"true"`  | Show indicator marker line at screen edge when notch is inactive/hidden.                                                       |
 | `bloom-notch-trigger-indicator-width` | integer string `"40"`–`"400"`   | `"120"`   | Width in pixels of the notch trigger indicator line.                                                                           |
 | `bloom-notch-trigger-indicator-height` | integer string `"2"`–`"8"`     | `"3"`     | Thickness in pixels of the notch trigger indicator line.                                                                       |
