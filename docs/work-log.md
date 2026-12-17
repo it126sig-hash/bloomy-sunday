@@ -22,6 +22,7 @@
 | `#011` | `2026-12-15` | `overlay` / `input` / `performance` | `BUGFIX` / `FULL` | Perbaiki edge trigger, pencarian, menu konteks dan kelancaran Overlay | `COMPLETED` — QA software PASS; user konfirmasi edge/search/menu dan kelancaran WGPU PASS; exact DWM cadence belum diukur; #003 selesai | [plan #011](../implementation_plan-011-overlay-input-performance.md), [work doc #011](./2026-12-15-011-overlay-input-performance.md) | A `b066af6`, B `054fa58`, C `cc23e3a`, kandidat `092dd4a`, default WGPU `9e940ca`; docs checkpoint |
 | `#013` | `2026-12-17` | `slint-migration` / `overlay` / `native-smoke` | `SMOKE` / `LITE` | Tutup smoke manual prasyarat Slint #003 | `COMPLETED` — user mengonfirmasi tiga kelompok smoke PASS; cadence DWM tetap terpisah di #004 | [work doc #003](./2026-12-12-003-slint-prerequisites.md) | docs closeout |
 | `#015` | `2026-12-17` | `notch` / `Slint` | `UI_POLISH` / `FULL` | Redesign idle Notch dan morph hover sesuai referensi | `COMPLETED` — QA software PASS; smoke visual manual Windows pending | [plan #015](./2026-12-17-015-notch-visual-plan.md), [work doc #015](./2026-12-17-015-notch-visual.md) | `d173651`, `be6ee0d`, `cdc5201` (docs) |
+| `#016` | `2026-12-17` | `notch` / `Slint` | `BUGFIX + UI_POLISH` / `FULL` | Stabilkan hover Notch dan sesuaikan shell idle | `COMPLETED` — QA software PASS; smoke pointer manual pending | [plan #016](./2026-12-17-016-notch-hover-shell-plan.md), [work doc #016](./2026-12-17-016-notch-hover-shell.md) | `c70ef6e`, `351b2fa`; docs checkpoint pending |
 
 ---
 
@@ -190,3 +191,10 @@
 - **Hasil:** startup top-center, idle pill 200×40, Notifications 460×220, Calendar 460×560; transisi native 220 ms. Visualizer Media mengikuti hover maupun pin. Tidak ada IPC/event/setting baru.
 - **QA:** check PASS, 37 tes PASS, Clippy PASS dengan dua warning lama di `audio.rs` dan `weather.rs`, CodeGraph caller audit dan diff-check PASS. Tes visual manual Windows masih pending.
 - **Checkpoint kode:** `d173651` (posisi startup), `be6ee0d` (desain dan morph). Smoke manual: jalankan `cargo run --locked -p ethra-app -- --notch`, uji posisi idle, hover in/out, tab aktif, badge/jam, Media hover/pin, Calendar/Shelf dan posisi monitor.
+
+### `#016` — `[2026-12-17]` Stabilkan hover dan shell idle Notch
+
+- **Rencana:** 1) debounce pointer leave 140 ms dan cek union rect current/target; 2) pertahankan pin serta resize/morph; 3) ubah idle shell ke 280×56/radius 14; 4) QA dan docs.
+- **Hasil:** panel tetap terbuka saat pointer berpindah ke tab atau kembali sebelum grace timeout; pin `+` menahan panel, `×` melepasnya. Shell idle memakai surface kecil Alt+Tab-style.
+- **QA:** check PASS, 39 tes PASS, Clippy PASS dengan dua warning lama, CodeGraph dan diff-check PASS. Smoke pointer manual Windows pending.
+- **Reproducer:** `cargo run --locked -p ethra-app -- --notch`; sweep pointer idle→tabs→keluar, uji return-within-grace, pin `+`/`×`, Media/Calendar/Shelf.

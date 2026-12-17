@@ -6,7 +6,7 @@
 - **Modul / Surface Terkait:** `notch` / Slint
 - **Mode Tugas:** `BUGFIX + UI_POLISH` / `FULL`
 - **Plan:** [Plan #016](./2026-12-17-016-notch-hover-shell-plan.md)
-- **Status Keseluruhan:** `IN_PROGRESS`
+- **Status Keseluruhan:** `COMPLETED` — software QA PASS; smoke pointer manual pending.
 
 ## 1. Tujuan & Keputusan
 
@@ -19,9 +19,9 @@
 | Fase | Lingkup | Agen | Status | Checkpoint Commit | Catatan |
 |---|---|---|---|---|---|
 | A | Host mengendalikan hover dan debounce leave | `bloom-frontend` + `bloom-rust` | `DONE` | `c70ef6e` | Leave menunggu 140 ms; pointer di current atau target-open rect menjaga panel tetap terbuka. 39 tes lulus. |
-| B | Surface idle kecil bergaya Alt+Tab | `bloom-frontend` + `bloom-rust` | `PASS` | `pending` | Idle target 280×56, sudut 14 px, panel Alt+Tab-style; expanded 460×220, Calendar 460×560. |
-| C | QA independen | `bloom-qa` | `TODO` | `-` | Tambahkan reproducer dan checklist smoke Windows. |
-| D | Docs/finalisasi | `bloom-docs` | `TODO` | `-` | Pertahankan perubahan docs lain yang sudah ada. |
+| B | Surface idle kecil bergaya Alt+Tab | `bloom-frontend` + `bloom-rust` | `DONE` | `351b2fa` | Idle target 280×56, sudut 14 px, panel Alt+Tab-style; expanded 460×220, Calendar 460×560. |
+| C | QA independen | `bloom-qa` | `DONE` | `n/a` | CodeGraph, check, Clippy, 39 tes, dan diff-check PASS. Sweep pointer Windows masih pending. |
+| D | Docs/finalisasi | `bloom-docs` | `DONE` | `pending` | Module dan work log diperbarui; pertahankan perubahan docs lain yang sudah ada. |
 
 ## 3. Log Progres & Debugging
 
@@ -43,6 +43,19 @@
 - **Perubahan:** idle native/Slint berukuran 280×56 dengan sudut 14 px, full-height surface, dan kontrol plus bersudut; ukuran panel hover/pin serta posisi edge tetap.
 - **Verifikasi:** `cargo check --locked -p ethra-app`, 39 tes, Clippy, dan `git diff --check` PASS. Clippy hanya memberi dua warning lama pada `audio.rs` dan `weather.rs`.
 
+### 2026-12-17 — Fase C — QA independen
+
+- **Hasil:** PASS; 39 tes, `cargo check`, Clippy, CodeGraph caller audit, dan `git diff --check` lulus. Tidak ada caller eksternal, IPC/event/setting baru, atau perubahan lifecycle AppBar/taskbar.
+- **Smoke terbatas:** `cargo run --locked -p ethra-app -- --notch` berhasil membuka window di tengah tepi atas. Sweep kursor tanpa klik belum diuji; reproducer untuk user tercantum di bawah.
+
+### 2026-12-17 — Fase D — Dokumentasi
+
+- **File:** `docs/modules/notch/MODULE.md`, `docs/work-log.md`, dan work doc #016.
+- **Hasil:** modul mencatat shell 280×56, grace 140 ms, union rect, serta pin; smoke pointer tetap pending. `git diff --check` targeted PASS.
+
 ## 4. Ringkasan File Final
 
-- Diisi setelah QA dan checkpoint fase #016.
+- `crates/ethra-app/src/notch.rs`, `ui/windows/notch.slint`, `docs/2026-12-17-016-notch-hover-shell.md`, `docs/modules/notch/MODULE.md`, `docs/work-log.md`.
+- Checkpoint: A `c70ef6e`, B `351b2fa`; QA C PASS; docs D checkpoint pending.
+- Software QA PASS; sweep pointer manual pending.
+- Reproducer: `cargo run --locked -p ethra-app -- --notch`; sweep pointer idle→tabs→keluar, uji return-within-grace, pin `+`/`×`, Media/Calendar/Shelf.
