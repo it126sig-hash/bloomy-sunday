@@ -1,0 +1,148 @@
+import { ScrollView } from "std-widgets.slint";
+
+export struct NotificationEntry {
+    id: string,
+    windows-id: int,
+    app-id: string,
+    app-name: string,
+    title: string,
+    body: string,
+    timestamp: string,
+}
+
+export component NotificationPanel inherits Rectangle {
+    in property <[NotificationEntry]> notifications;
+    in property <string> access-status;
+    in property <int> unread-count;
+
+    callback request-access();
+    callback clear-all();
+    callback remove-notification(int);
+    callback open-app(string);
+    callback mark-read();
+
+    background: #ffffff08;
+    border-radius: 16px;
+
+    VerticalLayout {
+        padding: 14px;
+        spacing: 9px;
+
+        HorizontalLayout {
+            height: 32px;
+            spacing: 8px;
+            Text {
+                text: "Notifications";
+                color: #f1f5fb;
+                font-family: "Syne";
+                font-size: 17px;
+                font-weight: 700;
+                vertical-alignment: center;
+            }
+            Text {
+                text: root.unread-count > 0 ? "Unread notifications" : "Recent notifications";
+                color: #9eabc0;
+                font-size: 11px;
+                vertical-alignment: center;
+                horizontal-stretch: 1;
+            }
+            Rectangle {
+                width: 58px;
+                height: 26px;
+                border-radius: 8px;
+                background: #ffffff12;
+                Text { text: "Clear"; color: #cbd4e1; font-size: 11px; horizontal-alignment: center; vertical-alignment: center; }
+                TouchArea { clicked => { root.clear-all(); } }
+            }
+        }
+
+        if root.access-status != "allowed": HorizontalLayout {
+            height: 34px;
+            spacing: 8px;
+            Text {
+                text: root.access-status == "denied" ? "Notification access is denied in Windows settings." : "Allow Bloom to read Windows notifications.";
+                color: #b7c2d1;
+                font-size: 11px;
+                wrap: word-wrap;
+                horizontal-stretch: 1;
+                vertical-alignment: center;
+            }
+            Rectangle {
+                width: 62px;
+                height: 28px;
+                border-radius: 8px;
+                background: #8b9dff;
+                Text { text: "Allow"; color: #111722; font-size: 11px; horizontal-alignment: center; vertical-alignment: center; }
+                TouchArea { clicked => { root.request-access(); } }
+            }
+        }
+
+        if root.notifications.length == 0: Text {
+            text: root.access-status == "allowed" ? "No recent notifications" : "Notification history will appear here";
+            color: #8f9bad;
+            font-size: 12px;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+            vertical-stretch: 1;
+        }
+
+        if root.notifications.length > 0: ScrollView {
+            vertical-stretch: 1;
+            content-width: parent.width;
+            VerticalLayout {
+                spacing: 6px;
+                for item in root.notifications: Rectangle {
+                    min-height: 58px;
+                    border-radius: 10px;
+                    background: #ffffff0b;
+                    TouchArea { clicked => { root.mark-read(); } }
+                    HorizontalLayout {
+                        padding: 8px;
+                        spacing: 8px;
+                        VerticalLayout {
+                            spacing: 3px;
+                            horizontal-stretch: 1;
+                            Text {
+                                text: item.app-name + " · " + item.timestamp;
+                                color: #929fb1;
+                                font-size: 9px;
+                                overflow: elide;
+                            }
+                            Text {
+                                text: item.title;
+                                color: #e5ebf3;
+                                font-size: 12px;
+                                font-weight: 600;
+                                overflow: elide;
+                            }
+                            Text {
+                                text: item.body;
+                                color: #abb6c5;
+                                font-size: 10px;
+                                wrap: word-wrap;
+                                max-height: 30px;
+                                overflow: elide;
+                            }
+                        }
+                        Rectangle {
+                            width: 28px;
+                            height: 26px;
+                            border-radius: 7px;
+                            background: #ffffff10;
+                            Text { text: "↗"; color: #cbd5e3; horizontal-alignment: center; vertical-alignment: center; }
+                            TouchArea { clicked => { root.open-app(item.app-id); } }
+                        }
+                        Rectangle {
+                            width: 24px;
+                            height: 26px;
+                            border-radius: 7px;
+                            background: transparent;
+                            Text { text: "×"; color: #98a4b4; font-size: 16px; horizontal-alignment: center; vertical-alignment: center; }
+                            TouchArea { clicked => { root.remove-notification(item.windows-id); } }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

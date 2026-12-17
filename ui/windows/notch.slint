@@ -1,6 +1,7 @@
 import "../assets/fonts/Syne-Variable.ttf";
 import { CalendarPanel, TodoEntry } from "../panels/calendar_panel.slint";
 import { MediaWidget, MediaSourceEntry } from "../panels/media_widget.slint";
+import { NotificationPanel, NotificationEntry } from "../panels/notification_panel.slint";
 
 export component NotchWindow inherits Window {
     title: "Bloom Notch";
@@ -37,6 +38,9 @@ export component NotchWindow inherits Window {
     in-out property <float> media-seek-fraction;
     in property <[float]> media-visualizer-levels;
     in property <[TodoEntry]> calendar-todos;
+    in property <[NotificationEntry]> notification-items;
+    in property <string> notification-access-status;
+    in property <int> notification-unread-count;
     in property <int> calendar-selected-day;
     in property <string> calendar-holiday-label;
 
@@ -54,6 +58,11 @@ export component NotchWindow inherits Window {
     callback media-next();
     callback media-seek(float);
     callback media-select-source(string);
+    callback request-notification-access();
+    callback clear-notifications();
+    callback remove-notification(int);
+    callback open-notification-app(string);
+    callback mark-notifications-read();
 
     Rectangle {
         x: 0px;
@@ -95,6 +104,15 @@ export component NotchWindow inherits Window {
                         color: root.selected-tab == index ? #ffffff : #aeb9c8;
                         horizontal-alignment: center;
                         vertical-alignment: center;
+                    }
+
+                    if index == 0 && root.notification-unread-count > 0: Rectangle {
+                        x: parent.width - 12px;
+                        y: 1px;
+                        width: 8px;
+                        height: 8px;
+                        border-radius: 4px;
+                        background: #ff6b7a;
                     }
 
                     TouchArea {
@@ -160,6 +178,21 @@ export component NotchWindow inherits Window {
                     select-source(id) => { root.media-select-source(id); }
                 }
 
+                if root.selected-tab == 0: NotificationPanel {
+                    x: 8px;
+                    y: 8px;
+                    width: parent.width - 16px;
+                    height: parent.height - 16px;
+                    notifications: root.notification-items;
+                    access-status: root.notification-access-status;
+                    unread-count: root.notification-unread-count;
+                    request-access => { root.request-notification-access(); }
+                    clear-all => { root.clear-notifications(); }
+                    remove-notification(id) => { root.remove-notification(id); }
+                    open-app(id) => { root.open-notification-app(id); }
+                    mark-read => { root.mark-notifications-read(); }
+                }
+
                 if root.selected-tab == 3: CalendarPanel {
                     x: 8px;
                     y: 8px;
@@ -188,7 +221,7 @@ export component NotchWindow inherits Window {
                     delete-todo(id) => { root.delete-calendar-todo(id); }
                 }
 
-                if root.selected-tab != 3 && root.selected-tab != 2: Text {
+                if root.selected-tab != 3 && root.selected-tab != 2 && root.selected-tab != 0: Text {
                     x: 18px;
                     y: 18px;
                     text: root.selected-tab == 0 ? "Notifications" : root.selected-tab == 1 ? "Control" : root.selected-tab == 2 ? "Media" : "Shelf";

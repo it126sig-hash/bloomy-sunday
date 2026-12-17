@@ -1,20 +1,204 @@
-use crate::{MediaSourceEntry, NotchWindow, TodoEntry};
-use ethra_core::settings::{load_default_raw_settings, update_default_raw_settings, RawSettings};
+use crate::event_sink::SlintEventSink;
+use crate::{MediaSourceEntry, NotchWindow, NotificationEntry, TodoEntry};
+use ethra_core::events::WindowsNotificationPayload;
+use ethra_core::settings::{RawSettings, load_default_raw_settings, update_default_raw_settings};
 use ethra_core::types::MediaSessionItem;
 use ethra_win32::audio::LoopbackAudioCapture;
 use ethra_win32::media::{MediaSessionClient, MediaSnapshot};
+use ethra_win32::notifications::WindowsNotificationService;
 use ethra_win32::window::{apply_overlay_styles, get_monitor_rect, hwnd_from_handle};
-use serde_json::{json, Value};
+use serde_json::{Value, json};
 use slint::winit_030::WinitWindowAccessor;
 use slint::{ComponentHandle, ModelRc, PhysicalPosition, Timer, TimerMode, VecModel};
 use std::cell::RefCell;
 use std::collections::HashMap;
+use std::collections::HashSet;
 use std::error::Error;
 use std::rc::Rc;
-use std::sync::mpsc::{sync_channel, Receiver, SyncSender};
+use std::sync::mpsc::{Receiver, SyncSender, sync_channel};
+use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::{Duration, Instant};
+use windows::Win32::System::Com::{COINIT_MULTITHREADED, CoInitializeEx, CoUninitialize};
 use windows::Win32::System::SystemInformation::GetLocalTime;
+
+#[derive(Default)]
+struct NotificationUiState {
+    notifications: Vec<WindowsNotificationPayload>,
+    unread_ids: HashSet<String>,
+    access_status: String,
+}
+
+fn parse_notification(value: &Value) -> Option<WindowsNotificationPayload> {
+    Some(WindowsNotificationPayload {
+        id: value.get("id")?.as_str()?.to_owned(),
+        windows_id: u32::try_from(value.get("windows_id")?.as_u64()?).ok()?,
+        app_id: value.get("app_id")?.as_str()?.to_owned(),
+        app_name: value.get("app_name")?.as_str()?.to_owned(),
+        title: value.get("title")?.as_str()?.to_owned(),
+        body: value.get("body")?.as_str()?.to_owned(),
+        timestamp: value.get("timestamp")?.as_i64()?,
+        active: value.get("active")?.as_bool()?,
+    })
+}
+
+fn render_notifications(window: &NotchWindow, state: &NotificationUiState) {
+    let entries = state
+        .notifications
+        .iter()
+        .map(|notification| NotificationEntry {
+            id: notification.id.clone().into(),
+            windows_id: notification.windows_id as i32,
+            app_id: notification.app_id.clone().into(),
+            app_name: notification.app_name.clone().into(),
+            title: notification.title.clone().into(),
+            body: notification.body.clone().into(),
+            timestamp: notification.timestamp.to_string().into(),
+        })
+        .collect::<Vec<_>>();
+    window.set_notification_items(ModelRc::from(Rc::new(VecModel::from(entries))));
+    window.set_notification_access_status(state.access_status.clone().into());
+    window.set_notification_unread_count(state.unread_ids.len() as i32);
+}
+
+fn remove_notification_from_state(state: &mut NotificationUiState, windows_id: u32) {
+    let removed: Vec<String> = state
+        .notifications
+        .iter()
+        .filter(|item| item.windows_id == windows_id)
+        .map(|item| item.id.clone())
+        .collect();
+    state
+        .notifications
+        .retain(|item| item.windows_id != windows_id);
+    for id in removed {
+        state.unread_ids.remove(&id);
+    }
+}
+
+fn upsert_notification(
+    state: &mut NotificationUiState,
+    notification: WindowsNotificationPayload,
+    unread: bool,
+) {
+    state
+        .notifications
+        .retain(|item| item.id != notification.id);
+    if unread {
+        state.unread_ids.insert(notification.id.clone());
+    }
+    state.notifications.insert(0, notification);
+    state.notifications.truncate(100);
+    state
+        .unread_ids
+        .retain(|id| state.notifications.iter().any(|item| item.id == *id));
+}
+
+enum NotificationCommand {
+    Refresh,
+    Clear,
+    Remove(u32),
+    Open(String),
+    Stop,
+}
+
+struct NotificationSnapshot {
+    access_status: String,
+    notifications: Option<Vec<WindowsNotificationPayload>>,
+    error: Option<String>,
+}
+
+fn publish_notification_snapshot(
+    weak_window: &slint::Weak<NotchWindow>,
+    state: &Arc<Mutex<NotificationUiState>>,
+    snapshot: NotificationSnapshot,
+) {
+    let weak_window = weak_window.clone();
+    let state = Arc::clone(state);
+    let _ = slint::invoke_from_event_loop(move || {
+        let mut state = state
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        state.access_status = snapshot
+            .error
+            .map(|error| format!("error: {error}"))
+            .unwrap_or(snapshot.access_status);
+        if let Some(notifications) = snapshot.notifications {
+            state.notifications = notifications;
+            let ids: HashSet<String> = state
+                .notifications
+                .iter()
+                .map(|item| item.id.clone())
+                .collect();
+            state.unread_ids.retain(|id| ids.contains(id));
+        }
+        if let Some(window) = weak_window.upgrade() {
+            render_notifications(&window, &state);
+        }
+    });
+}
+
+fn spawn_notification_worker(
+    commands: Receiver<NotificationCommand>,
+    service: Arc<WindowsNotificationService>,
+    state: Arc<Mutex<NotificationUiState>>,
+    weak_window: slint::Weak<NotchWindow>,
+) -> thread::JoinHandle<()> {
+    thread::spawn(move || {
+        if let Err(error) = unsafe { CoInitializeEx(None, COINIT_MULTITHREADED).ok() } {
+            eprintln!("Could not initialize notification worker COM apartment: {error}");
+            return;
+        }
+
+        let refresh = || {
+            let access_status = service
+                .access_status()
+                .map(|status| status.as_str().to_owned());
+            let (access_status, notifications, error) = match access_status {
+                Ok(status) if status == "allowed" => match service.list_toast_notifications() {
+                    Ok(notifications) => (status, Some(notifications), None),
+                    Err(error) => (status, None, Some(error)),
+                },
+                Ok(status) => (status, Some(Vec::new()), None),
+                Err(error) => ("unavailable".to_owned(), None, Some(error)),
+            };
+            publish_notification_snapshot(
+                &weak_window,
+                &state,
+                NotificationSnapshot {
+                    access_status,
+                    notifications,
+                    error,
+                },
+            );
+        };
+        refresh();
+
+        while let Ok(command) = commands.recv() {
+            match command {
+                NotificationCommand::Refresh => refresh(),
+                NotificationCommand::Clear => {
+                    if let Err(error) = service.clear_notifications() {
+                        eprintln!("Could not clear notifications: {error}");
+                    }
+                }
+                NotificationCommand::Remove(windows_id) => {
+                    if let Err(error) = service.remove_notification(windows_id) {
+                        eprintln!("Could not remove notification: {error}");
+                    }
+                }
+                NotificationCommand::Open(app_id) => {
+                    if let Err(error) = service.open_notification_app(&app_id) {
+                        eprintln!("Could not open notification app: {error}");
+                    }
+                }
+                NotificationCommand::Stop => break,
+            }
+        }
+
+        unsafe { CoUninitialize() };
+    })
+}
 
 const MONTHS: [&str; 12] = [
     "Januari",
@@ -672,79 +856,130 @@ fn apply_weather_update(window: &NotchWindow, update: WeatherUiUpdate) {
 }
 
 fn spawn_weather_worker(refreshes: Receiver<()>, weak_window: slint::Weak<NotchWindow>) {
-    thread::spawn(move || loop {
-        let update = match load_default_raw_settings() {
-            Ok(settings) if !weather_enabled(&settings) => WeatherUiUpdate {
-                temperature: None,
-                condition: None,
-                city: None,
-                icon: None,
-                status: "Weather disabled".into(),
-            },
-            Ok(settings) => match crate::weather::fetch(&settings) {
-                Ok(weather) => {
-                    let temperature = format_weather_temperature(
-                        weather.temperature,
-                        settings.get("bloom-temp-unit").map(String::as_str),
-                    );
-                    let condition = weather.condition.clone();
-                    let city = weather_city_label(&weather.city);
-                    let icon = weather_icon(&condition, weather.is_day).to_owned();
-                    let save_result = update_default_raw_settings(|settings| {
-                        settings.insert(
-                            "bloom-weather-cached-temp".into(),
-                            weather.temperature.to_string(),
+    thread::spawn(move || {
+        loop {
+            let update = match load_default_raw_settings() {
+                Ok(settings) if !weather_enabled(&settings) => WeatherUiUpdate {
+                    temperature: None,
+                    condition: None,
+                    city: None,
+                    icon: None,
+                    status: "Weather disabled".into(),
+                },
+                Ok(settings) => match crate::weather::fetch(&settings) {
+                    Ok(weather) => {
+                        let temperature = format_weather_temperature(
+                            weather.temperature,
+                            settings.get("bloom-temp-unit").map(String::as_str),
                         );
-                        settings.insert("bloom-weather-cached-condition".into(), condition.clone());
-                        settings.insert("bloom-weather-city".into(), city.clone());
-                    });
-                    WeatherUiUpdate {
-                        temperature: Some(temperature),
-                        condition: Some(condition),
-                        city: Some(city),
-                        icon: Some(icon),
-                        status: if save_result.is_ok() {
-                            "Updated".into()
-                        } else {
-                            "Updated; cache not saved".into()
-                        },
+                        let condition = weather.condition.clone();
+                        let city = weather_city_label(&weather.city);
+                        let icon = weather_icon(&condition, weather.is_day).to_owned();
+                        let save_result = update_default_raw_settings(|settings| {
+                            settings.insert(
+                                "bloom-weather-cached-temp".into(),
+                                weather.temperature.to_string(),
+                            );
+                            settings
+                                .insert("bloom-weather-cached-condition".into(), condition.clone());
+                            settings.insert("bloom-weather-city".into(), city.clone());
+                        });
+                        WeatherUiUpdate {
+                            temperature: Some(temperature),
+                            condition: Some(condition),
+                            city: Some(city),
+                            icon: Some(icon),
+                            status: if save_result.is_ok() {
+                                "Updated".into()
+                            } else {
+                                "Updated; cache not saved".into()
+                            },
+                        }
                     }
-                }
+                    Err(error) => WeatherUiUpdate {
+                        temperature: None,
+                        condition: None,
+                        city: None,
+                        icon: None,
+                        status: format!("Weather unavailable: {error}"),
+                    },
+                },
                 Err(error) => WeatherUiUpdate {
                     temperature: None,
                     condition: None,
                     city: None,
                     icon: None,
-                    status: format!("Weather unavailable: {error}"),
+                    status: format!("Settings unavailable: {error}"),
                 },
-            },
-            Err(error) => WeatherUiUpdate {
-                temperature: None,
-                condition: None,
-                city: None,
-                icon: None,
-                status: format!("Settings unavailable: {error}"),
-            },
-        };
-        let weak = weak_window.clone();
-        if slint::invoke_from_event_loop(move || {
-            if let Some(window) = weak.upgrade() {
-                apply_weather_update(&window, update);
+            };
+            let weak = weak_window.clone();
+            if slint::invoke_from_event_loop(move || {
+                if let Some(window) = weak.upgrade() {
+                    apply_weather_update(&window, update);
+                }
+            })
+            .is_err()
+            {
+                break;
             }
-        })
-        .is_err()
-        {
-            break;
-        }
-        match refreshes.recv_timeout(Duration::from_secs(30 * 60)) {
-            Ok(()) | Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {}
-            Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => break,
+            match refreshes.recv_timeout(Duration::from_secs(30 * 60)) {
+                Ok(()) | Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {}
+                Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => break,
+            }
         }
     });
 }
 
 pub fn run() -> Result<(), Box<dyn Error>> {
     let window = NotchWindow::new()?;
+    let notification_state = Arc::new(Mutex::new(NotificationUiState::default()));
+    let notification_weak = window.as_weak();
+    let event_state = Arc::clone(&notification_state);
+    let notification_sink = Arc::new(SlintEventSink::new(move |event_name, payload| {
+        let mut state = event_state
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        match event_name.as_str() {
+            "windows-notification-added" => {
+                if let Some(notification) = parse_notification(&payload) {
+                    let is_visible = notification_weak.upgrade().is_some_and(|window| {
+                        window.get_expanded() && window.get_selected_tab() == 0
+                    });
+                    upsert_notification(&mut state, notification, !is_visible);
+                }
+            }
+            "windows-notification-removed" => {
+                if let Some(windows_id) = payload.as_u64().and_then(|id| u32::try_from(id).ok()) {
+                    remove_notification_from_state(&mut state, windows_id);
+                }
+            }
+            _ => return,
+        }
+        let snapshot = NotificationUiState {
+            notifications: state.notifications.clone(),
+            unread_ids: state.unread_ids.clone(),
+            access_status: state.access_status.clone(),
+        };
+        drop(state);
+        if let Some(window) = notification_weak.upgrade() {
+            render_notifications(&window, &snapshot);
+        }
+    }));
+    let notification_service = Arc::new(WindowsNotificationService::new(notification_sink));
+    {
+        let mut state = notification_state
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        state.access_status = "loading".into();
+        render_notifications(&window, &state);
+    }
+    let (notification_commands_tx, notification_commands_rx) = sync_channel(8);
+    let notification_worker = spawn_notification_worker(
+        notification_commands_rx,
+        Arc::clone(&notification_service),
+        Arc::clone(&notification_state),
+        window.as_weak(),
+    );
     let settings = load_default_raw_settings().unwrap_or_else(|error| {
         eprintln!("Could not load notch settings: {error}");
         HashMap::new()
@@ -818,6 +1053,7 @@ pub fn run() -> Result<(), Box<dyn Error>> {
     window.on_toggle_expanded({
         let commands = media_command_tx.clone();
         let weak = window.as_weak();
+        let notification_state = Arc::clone(&notification_state);
         move || {
             if let Some(window) = weak.upgrade() {
                 let height = notch_window_height(window.get_expanded(), window.get_selected_tab());
@@ -830,6 +1066,13 @@ pub fn run() -> Result<(), Box<dyn Error>> {
                         window.get_expanded() && window.get_selected_tab() == 2,
                     ),
                 );
+                if window.get_expanded() && window.get_selected_tab() == 0 {
+                    let mut state = notification_state
+                        .lock()
+                        .unwrap_or_else(|poisoned| poisoned.into_inner());
+                    state.unread_ids.clear();
+                    render_notifications(&window, &state);
+                }
             }
         }
     });
@@ -837,6 +1080,7 @@ pub fn run() -> Result<(), Box<dyn Error>> {
     window.on_select_tab({
         let commands = media_command_tx.clone();
         let weak = window.as_weak();
+        let notification_state = Arc::clone(&notification_state);
         move |tab| {
             persist_last_tab(tab);
             if let Some(window) = weak.upgrade() {
@@ -850,6 +1094,126 @@ pub fn run() -> Result<(), Box<dyn Error>> {
                     &commands,
                     MediaCommand::SetVisualizerActive(window.get_expanded() && tab == 2),
                 );
+                if window.get_expanded() && tab == 0 {
+                    let mut state = notification_state
+                        .lock()
+                        .unwrap_or_else(|poisoned| poisoned.into_inner());
+                    state.unread_ids.clear();
+                    render_notifications(&window, &state);
+                }
+            }
+        }
+    });
+
+    window.on_request_notification_access({
+        let service = Arc::clone(&notification_service);
+        let state = Arc::clone(&notification_state);
+        let commands = notification_commands_tx.clone();
+        let weak = window.as_weak();
+        move || match service.begin_access_request() {
+            Ok(request) => {
+                let service = Arc::clone(&service);
+                let state = Arc::clone(&state);
+                let commands = commands.clone();
+                let weak = weak.clone();
+                let _ = slint::spawn_local(async move {
+                    let status = service.complete_access_request(request).await;
+                    let mut current = state
+                        .lock()
+                        .unwrap_or_else(|poisoned| poisoned.into_inner());
+                    current.access_status = match status {
+                        Ok(status) => status.as_str().to_owned(),
+                        Err(error) => format!("error: {error}"),
+                    };
+                    let granted = current.access_status == "allowed";
+                    if let Some(window) = weak.upgrade() {
+                        render_notifications(&window, &current);
+                    }
+                    drop(current);
+                    if granted {
+                        let _ = commands.try_send(NotificationCommand::Refresh);
+                    }
+                });
+            }
+            Err(error) => {
+                let mut current = state
+                    .lock()
+                    .unwrap_or_else(|poisoned| poisoned.into_inner());
+                current.access_status = format!("error: {error}");
+                if let Some(window) = weak.upgrade() {
+                    render_notifications(&window, &current);
+                }
+            }
+        }
+    });
+    window.on_clear_notifications({
+        let commands = notification_commands_tx.clone();
+        let state = Arc::clone(&notification_state);
+        let weak = window.as_weak();
+        move || {
+            let _ = commands.try_send(NotificationCommand::Clear);
+            let mut state = state
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner());
+            state.notifications.clear();
+            state.unread_ids.clear();
+            if let Some(window) = weak.upgrade() {
+                render_notifications(&window, &state);
+            }
+        }
+    });
+    window.on_remove_notification({
+        let commands = notification_commands_tx.clone();
+        let state = Arc::clone(&notification_state);
+        let weak = window.as_weak();
+        move |windows_id| {
+            if windows_id < 0 {
+                return;
+            }
+            let windows_id = windows_id as u32;
+            let _ = commands.try_send(NotificationCommand::Remove(windows_id));
+            let mut state = state
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner());
+            remove_notification_from_state(&mut state, windows_id);
+            if let Some(window) = weak.upgrade() {
+                render_notifications(&window, &state);
+            }
+        }
+    });
+    window.on_open_notification_app({
+        let commands = notification_commands_tx.clone();
+        let state = Arc::clone(&notification_state);
+        let weak = window.as_weak();
+        move |app_id| {
+            let _ = commands.try_send(NotificationCommand::Open(app_id.to_string()));
+            let mut state = state
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner());
+            let read_ids: Vec<String> = state
+                .notifications
+                .iter()
+                .filter(|item| item.app_id == app_id.as_str())
+                .map(|item| item.id.clone())
+                .collect();
+            for id in read_ids {
+                state.unread_ids.remove(&id);
+            }
+            if let Some(window) = weak.upgrade() {
+                render_notifications(&window, &state);
+            }
+        }
+    });
+    window.on_mark_notifications_read({
+        let state = Arc::clone(&notification_state);
+        let weak = window.as_weak();
+        move || {
+            let mut state = state
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner());
+            state.unread_ids.clear();
+            if let Some(window) = weak.upgrade() {
+                render_notifications(&window, &state);
             }
         }
     });
@@ -1009,7 +1373,15 @@ pub fn run() -> Result<(), Box<dyn Error>> {
         }
     });
 
-    slint::run_event_loop()?;
+    let result = slint::run_event_loop();
+    let _ = notification_commands_tx.send(NotificationCommand::Stop);
+    if notification_worker.join().is_err() {
+        eprintln!("Windows notification worker panicked");
+    }
+    if let Err(error) = notification_service.stop_listener() {
+        eprintln!("Could not stop Windows notification listener: {error}");
+    }
+    result?;
     Ok(())
 }
 
