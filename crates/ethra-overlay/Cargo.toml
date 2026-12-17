@@ -7,7 +7,7 @@ license.workspace = true
 [dependencies]
 ethra-core = { path = "../ethra-core" }
 ethra-win32 = { path = "../ethra-win32" }
-slint = { workspace = true, features = ["unstable-winit-030"] }
+slint = { workspace = true, features = ["unstable-winit-030", "renderer-femtovg-wgpu"] }
 tokio.workspace = true
 windows.workspace = true
 

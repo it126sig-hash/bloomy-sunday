@@ -23,3 +23,13 @@
 - B DONE (`054fa58`): native search focus dan pemisahan gesture konteks.
 - C SOFTWARE DONE (`cc23e3a`): worker `bridge/alttab/loader.rs`, cache row/Image, stale-load guard dan pemulihan foreground. Profil release 30 detik dengan sembilan row window nyata dan animasi berkelanjutan mencatat 63–65 Slint render fps, exit 0; maximum UI timer gap 76.84 ms bukan waktu frame DWM.
 - D QA SOFTWARE PASS: workspace check/Clippy seluruh target tanpa warning, 131 tes, Tauri compatibility check dan diff-check; check/Clippy Overlay dan dua regresi kembali PASS setelah penyesuaian benchmark. Implementasi dan profil render selesai; validasi visual/interaksi dan DWM tetap pending. Gate #003 tetap PENDING_MANUAL.
+
+## Addendum 2026-12-17 — hasil uji animasi manual dan tindak lanjut
+
+User mengonfirmasi edge trigger, search, dan menu klik kanan sudah berfungsi. Animasi terasa sekitar 30 fps meski profiler Slint mencatat 63–65 render fps. Hal ini menunjukkan pengukuran render internal sebelumnya tidak mewakili cadence yang dipresentasikan desktop.
+
+1. Audit jalur presentasi Windows pinned ke Slint 1.19.1. `refresh_lazy` menghitung frame yang dirender saat UI berubah; backend Overlay saat ini memaksa software renderer dan animasi mengubah posisi panel fullscreen.
+2. Siapkan eksperimen renderer Direct3D (`femtovg-wgpu`) sebagai opt-in `ETHRA_OVERLAY_RENDERER=femtovg-wgpu`; default software tetap dipertahankan untuk kompatibilitas dan rollback. WGPU pada Windows memakai D3D agar alpha transparan didukung.
+3. QA check/Clippy/release build dan jalankan perf smoke kedua mode bila memungkinkan. Minta verifikasi visual animasi dan transparansi di build baru; jangan menandai gate 60 fps selesai hanya dari internal Slint counter.
+
+Diagnosis berkeyakinan tinggi tetapi belum dikonfirmasi sebagai DWM present-rate: laporan upstream Slint #15023 pada software renderer Windows 1.19 menyebut GDI `BitBlt` dan timer frame berbasis milidetik sebagai penyebab tearing/stutter. Uji manual pengguna mengonfirmasi dampak aktual. Keputusan renderer produksi mengikuti uji WGPU pada desktop pengguna.

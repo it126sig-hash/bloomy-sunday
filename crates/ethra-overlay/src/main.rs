@@ -16,12 +16,21 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         let _ = windows::Win32::System::Ole::OleInitialize(None);
     }
 
-    // OpenGL (femtovg) swapchains lose per-pixel alpha on Windows after a resize, which
-    // renders the transparent overlay as a black screen. The software renderer keeps alpha.
-    slint::BackendSelector::new()
-        .backend_name("winit".into())
-        .renderer_name("software".into())
-        .select()?;
+    // Keep software rendering as the compatibility default. Windows' Winit software
+    // presentation can stutter, so allow testing the Direct3D-backed WGPU renderer too.
+    // OpenGL loses per-pixel alpha after resize; WGPU must use Direct3D for transparency.
+    let renderer = std::env::var("ETHRA_OVERLAY_RENDERER")
+        .unwrap_or_else(|_| "software".to_owned());
+    let backend = slint::BackendSelector::new().backend_name("winit".into());
+    match renderer.as_str() {
+        "software" => backend.renderer_name("software".into()).select()?,
+        "femtovg-wgpu" => backend
+            .renderer_name("femtovg-wgpu".into())
+            .require_d3d()
+            .select()?,
+        other => return Err(format!("unsupported ETHRA_OVERLAY_RENDERER: {other}").into()),
+    }
+    eprintln!("Overlay renderer: winit-{renderer}");
 
     let ui = OverlayWindow::new()?;
     ui.show()?;
