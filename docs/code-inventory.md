@@ -20,9 +20,11 @@
 | Key Settings (`bloom-*`) | 87 key | Tersimpan sebagai flat string JSON di `%APPDATA%/bloom/settings.json` (lihat `SETTINGS.md`) |
 | WebView Windows | 4 window | `main` (Notch), `dock`, `overlay`, `settings` |
 
-### 1.1 Workspace Slint yang Sudah Ada (snapshot 2026-12-14)
+### 1.1 Workspace Slint yang Sudah Ada (snapshot 2026-12-14; pembaruan Overlay 2026-12-15)
 
 Roadmap migrasi memakai crate target `ethra-*` yang sudah dibuat di Cargo workspace. Status migrasi saat inventaris ini diperbarui masih parsial; data berikut melengkapi peta kode Tauri legacy di bawah.
+
+**Pembaruan Overlay #011 (2026-12-15; finalisasi 2026-12-17):** `crates/ethra-overlay/src/bridge/alttab/loader.rs` menambah satu worker latest-request untuk enumerasi window dan ikon native, dengan generation cancellation dan join saat shutdown; `bridge/alttab.rs` menyimpan row/Image untuk pencarian tanpa ekstraksi ulang. `ethra-win32/src/mouse.rs` memakai timer dwell pada thread hook dan cache geometri; `bridge/mod.rs`, native keyboard hook dan `ui/panels/alttab.slint` mengoordinasikan fokus pencarian, pemulihan foreground serta gesture menu klik kanan. `--perf-smoke` kini memakai daftar aplikasi nyata; QA workspace 131 tes/check/Clippy dan Tauri check PASS. Profil release 30 detik pada `cc23e3a`, sembilan row window nyata, mencatat 63–65 Slint render fps dan maximum UI timer gap 76.84 ms (bukan waktu frame DWM). Validasi visual/interaksi dan DWM tetap pending pada #003. Kontrak settings/IPC/event tidak berubah.
 
 | Area | File saat ini | Cakupan yang ditemukan | Gap untuk Fase 0–3 |
 |---|---|---|---|

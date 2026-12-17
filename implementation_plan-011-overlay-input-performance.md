@@ -16,3 +16,10 @@
 - Urutan fase kecil, 1–4 file per tanggung jawab. Hanya Orchestrator yang commit.
 - Klik kanan tidak fokus/confirm target, menu memiliki Close dan Run another instance. Search menerima teks. Cursor berhenti di tepi tetap memicu setelah dwell.
 - Tidak menyentuh file untracked Notch #002 atau tab Slide/Elemen yang dibatalkan.
+
+## Progres dan verifikasi
+
+- A DONE (`b066af6`): stationary dwell dan geometri monitor/AppBar; 4 regresi baru.
+- B DONE (`054fa58`): native search focus dan pemisahan gesture konteks.
+- C SOFTWARE DONE (`cc23e3a`): worker `bridge/alttab/loader.rs`, cache row/Image, stale-load guard dan pemulihan foreground. Profil release 30 detik dengan sembilan row window nyata dan animasi berkelanjutan mencatat 63–65 Slint render fps, exit 0; maximum UI timer gap 76.84 ms bukan waktu frame DWM.
+- D QA SOFTWARE PASS: workspace check/Clippy seluruh target tanpa warning, 131 tes, Tauri compatibility check dan diff-check; check/Clippy Overlay dan dua regresi kembali PASS setelah penyesuaian benchmark. Implementasi dan profil render selesai; validasi visual/interaksi dan DWM tetap pending. Gate #003 tetap PENDING_MANUAL.
