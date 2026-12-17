@@ -1,5 +1,6 @@
 import "../assets/fonts/Syne-Variable.ttf";
 import { CalendarPanel, TodoEntry } from "../panels/calendar_panel.slint";
+import { MediaWidget, MediaSourceEntry } from "../panels/media_widget.slint";
 
 export component NotchWindow inherits Window {
     title: "Bloom Notch";
@@ -22,6 +23,18 @@ export component NotchWindow inherits Window {
     in property <string> weather-status;
     in property <bool> weather-loading;
     in property <bool> weather-enabled;
+    in property <bool> media-has-track;
+    in property <image> media-artwork;
+    in property <string> media-title;
+    in property <string> media-artist;
+    in property <string> media-source-name;
+    in property <[MediaSourceEntry]> media-sources;
+    in property <string> media-position-label;
+    in property <string> media-duration-label;
+    in property <int> media-duration-ms;
+    in property <bool> media-is-playing;
+    in property <bool> media-seek-enabled;
+    in-out property <float> media-seek-fraction;
     in property <[TodoEntry]> calendar-todos;
     in property <int> calendar-selected-day;
     in property <string> calendar-holiday-label;
@@ -35,6 +48,11 @@ export component NotchWindow inherits Window {
     callback toggle-calendar-todo(string);
     callback delete-calendar-todo(string);
     callback refresh-weather();
+    callback media-play-pause();
+    callback media-previous();
+    callback media-next();
+    callback media-seek(float);
+    callback media-select-source(string);
 
     Rectangle {
         x: 0px;
@@ -117,6 +135,29 @@ export component NotchWindow inherits Window {
                 border-radius: 16px;
                 background: #ffffff08;
 
+                if root.selected-tab == 2: MediaWidget {
+                    x: 8px;
+                    y: 8px;
+                    width: parent.width - 16px;
+                    height: parent.height - 16px;
+                    has-media: root.media-has-track;
+                    artwork: root.media-artwork;
+                    title: root.media-title;
+                    artist: root.media-artist;
+                    source-name: root.media-source-name;
+                    sources: root.media-sources;
+                    position-label: root.media-position-label;
+                    duration-label: root.media-duration-label;
+                    is-playing: root.media-is-playing;
+                    seek-enabled: root.media-seek-enabled;
+                    seek-fraction <=> root.media-seek-fraction;
+                    play-pause => { root.media-play-pause(); }
+                    previous => { root.media-previous(); }
+                    next => { root.media-next(); }
+                    seek(value) => { root.media-seek(value); }
+                    select-source(id) => { root.media-select-source(id); }
+                }
+
                 if root.selected-tab == 3: CalendarPanel {
                     x: 8px;
                     y: 8px;
@@ -145,7 +186,7 @@ export component NotchWindow inherits Window {
                     delete-todo(id) => { root.delete-calendar-todo(id); }
                 }
 
-                if root.selected-tab != 3: Text {
+                if root.selected-tab != 3 && root.selected-tab != 2: Text {
                     x: 18px;
                     y: 18px;
                     text: root.selected-tab == 0 ? "Notifications" : root.selected-tab == 1 ? "Control" : root.selected-tab == 2 ? "Media" : "Shelf";

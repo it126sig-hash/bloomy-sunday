@@ -1,4 +1,6 @@
-use crate::{NotchWindow, TodoEntry};
+use crate::{MediaSourceEntry, NotchWindow, TodoEntry};
+use ethra_core::types::MediaSessionItem;
+use ethra_win32::media::{MediaSessionClient, MediaSnapshot};
 use ethra_win32::window::{apply_overlay_styles, get_monitor_rect, hwnd_from_handle};
 use slint::winit_030::WinitWindowAccessor;
 use slint::{ComponentHandle, ModelRc, PhysicalPosition, Timer, TimerMode, VecModel};
@@ -6,7 +8,7 @@ use std::collections::HashMap;
 use std::cell::RefCell;
 use std::error::Error;
 use std::rc::Rc;
-use std::sync::mpsc::{sync_channel, Receiver};
+use std::sync::mpsc::{sync_channel, Receiver, SyncSender};
 use std::thread;
 use std::time::Duration;
 use windows::Win32::System::SystemInformation::GetLocalTime;
@@ -369,6 +371,143 @@ fn notch_window_height(expanded: bool, selected_tab: i32) -> u32 {
     }
 }
 
+fn format_media_time(position_ms: i64) -> String {
+    let total_seconds = position_ms.max(0) / 1_000;
+    format!("{:02}:{:02}", total_seconds / 60, total_seconds % 60)
+}
+
+fn media_seek_fraction(position_ms: i64, duration_ms: i64) -> f32 {
+    if duration_ms <= 0 {
+        0.0
+    } else {
+        (position_ms.clamp(0, duration_ms) as f64 / duration_ms as f64) as f32
+    }
+}
+
+fn media_source_entries(sources: &[MediaSessionItem]) -> Vec<MediaSourceEntry> {
+    sources
+        .iter()
+        .map(|source| MediaSourceEntry {
+            id: source.id.clone().into(),
+            app_name: source.app_name.clone().into(),
+            title: source.title.clone().into(),
+            artist: source.artist.clone().into(),
+            is_playing: source.is_playing,
+            is_selected: source.is_selected,
+        })
+        .collect()
+}
+
+fn apply_media_snapshot(window: &NotchWindow, snapshot: MediaSnapshot) {
+    window.set_media_has_track(snapshot.has_media);
+    window.set_media_artwork(
+        snapshot
+            .artwork
+            .as_ref()
+            .map(crate::rgba_to_slint_image)
+            .unwrap_or_default(),
+    );
+    window.set_media_title(snapshot.title.into());
+    window.set_media_artist(snapshot.artist.into());
+    window.set_media_source_name(snapshot.source_name.unwrap_or_default().into());
+    window.set_media_sources(ModelRc::from(Rc::new(VecModel::from(
+        media_source_entries(&snapshot.available_sources),
+    ))));
+    window.set_media_position_label(format_media_time(snapshot.position_ms).into());
+    window.set_media_duration_label(format_media_time(snapshot.duration_ms).into());
+    window.set_media_duration_ms(snapshot.duration_ms.clamp(0, i64::from(i32::MAX)) as i32);
+    window.set_media_is_playing(snapshot.is_playing);
+    window.set_media_seek_enabled(snapshot.seek_enabled && snapshot.duration_ms > 0);
+    window.set_media_seek_fraction(media_seek_fraction(snapshot.position_ms, snapshot.duration_ms));
+}
+
+#[derive(Debug)]
+enum MediaCommand {
+    PlayPause,
+    Previous,
+    Next,
+    SeekTo(i64),
+    SelectSource(String),
+}
+
+fn spawn_media_worker(commands: Receiver<MediaCommand>, weak_window: slint::Weak<NotchWindow>) {
+    thread::spawn(move || {
+        let mut client = match MediaSessionClient::new() {
+            Ok(client) => client,
+            Err(error) => {
+                eprintln!("Could not initialize media session client: {error}");
+                return;
+            }
+        };
+
+        loop {
+            let snapshot = match client.snapshot() {
+                Ok(snapshot) => {
+                    let delay = if snapshot.is_playing {
+                        Duration::from_millis(500)
+                    } else {
+                        Duration::from_secs(2)
+                    };
+                    let weak = weak_window.clone();
+                    if slint::invoke_from_event_loop(move || {
+                        if let Some(window) = weak.upgrade() {
+                            apply_media_snapshot(&window, snapshot);
+                        }
+                    })
+                    .is_err()
+                    {
+                        break;
+                    }
+                    delay
+                }
+                Err(error) => {
+                    eprintln!("Could not read media session: {error}");
+                    Duration::from_secs(2)
+                }
+            };
+
+            match commands.recv_timeout(snapshot) {
+                Ok(command) => {
+                    let result = match command {
+                        MediaCommand::PlayPause => client.play_pause(),
+                        MediaCommand::Previous => client.previous(),
+                        MediaCommand::Next => client.next(),
+                        MediaCommand::SeekTo(position_ms) => client.seek_to_ms(position_ms),
+                        MediaCommand::SelectSource(source_id) => {
+                            client.select_source(Some(&source_id))
+                        }
+                    };
+                    if let Err(error) = result {
+                        eprintln!("Media control failed: {error}");
+                    }
+                    while let Ok(command) = commands.try_recv() {
+                        let result = match command {
+                            MediaCommand::PlayPause => client.play_pause(),
+                            MediaCommand::Previous => client.previous(),
+                            MediaCommand::Next => client.next(),
+                            MediaCommand::SeekTo(position_ms) => client.seek_to_ms(position_ms),
+                            MediaCommand::SelectSource(source_id) => {
+                                client.select_source(Some(&source_id))
+                            }
+                        };
+                        if let Err(error) = result {
+                            eprintln!("Media control failed: {error}");
+                        }
+                    }
+                }
+                Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {}
+                Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => break,
+            }
+        }
+    });
+}
+
+fn send_media_command(sender: &SyncSender<MediaCommand>, command: MediaCommand) {
+    if let Err(error) = sender.try_send(command) {
+        eprintln!("Could not queue media control: {error}");
+    }
+}
+
 struct WeatherUiUpdate {
     temperature: Option<String>,
     condition: Option<String>,
@@ -529,6 +668,37 @@ pub fn run() -> Result<(), Box<dyn Error>> {
 
     let (weather_refresh_tx, weather_refresh_rx) = sync_channel::<()>(1);
     spawn_weather_worker(weather_refresh_rx, window.as_weak());
+    let (media_command_tx, media_command_rx) = sync_channel::<MediaCommand>(16);
+    spawn_media_worker(media_command_rx, window.as_weak());
+    window.on_media_play_pause({
+        let commands = media_command_tx.clone();
+        move || send_media_command(&commands, MediaCommand::PlayPause)
+    });
+    window.on_media_previous({
+        let commands = media_command_tx.clone();
+        move || send_media_command(&commands, MediaCommand::Previous)
+    });
+    window.on_media_next({
+        let commands = media_command_tx.clone();
+        move || send_media_command(&commands, MediaCommand::Next)
+    });
+    window.on_media_seek({
+        let commands = media_command_tx.clone();
+        let weak = window.as_weak();
+        move |fraction| {
+            if let Some(window) = weak.upgrade() {
+                let duration = i64::from(window.get_media_duration_ms().max(0));
+                let position_ms = (f64::from(fraction.clamp(0.0, 1.0)) * duration as f64).round() as i64;
+                send_media_command(&commands, MediaCommand::SeekTo(position_ms));
+            }
+        }
+    });
+    window.on_media_select_source({
+        let commands = media_command_tx.clone();
+        move |source_id| {
+            send_media_command(&commands, MediaCommand::SelectSource(source_id.to_string()))
+        }
+    });
     window.on_refresh_weather({
         let refresh = weather_refresh_tx.clone();
         let weak = window.as_weak();
