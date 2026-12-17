@@ -1,11 +1,14 @@
 use crate::NotchWindow;
 use ethra_win32::window::{apply_overlay_styles, get_monitor_rect, hwnd_from_handle};
 use slint::winit_030::WinitWindowAccessor;
-use slint::{ComponentHandle, ModelRc, PhysicalPosition, VecModel};
+use slint::{ComponentHandle, ModelRc, PhysicalPosition, Timer, TimerMode, VecModel};
+use std::collections::HashMap;
 use std::cell::RefCell;
 use std::error::Error;
 use std::rc::Rc;
+use std::time::Duration;
 use windows::Win32::System::SystemInformation::GetLocalTime;
+use ethra_core::settings::{load_default_raw_settings, update_default_raw_settings, RawSettings};
 
 const MONTHS: [&str; 12] = [
     "Januari", "Februari", "Maret", "April", "Mei", "Juni", "Juli", "Agustus", "September",
@@ -129,6 +132,7 @@ fn month_label(year: i32, month: u32) -> String {
 fn set_calendar(window: &NotchWindow, year: i32, month: u32, day: i32) {
     window.set_calendar_days(ModelRc::from(Rc::new(VecModel::from(month_grid(year, month)))));
     window.set_calendar_month_label(month_label(year, month).into());
+    window.set_calendar_date_label(format!("{day} {} {year}", MONTHS[(month - 1) as usize]).into());
     window.set_calendar_selected_day(day);
     window.set_calendar_holiday_label(holiday(year, month, day).into());
 }
@@ -155,8 +159,66 @@ impl CalendarDate {
     }
 }
 
+const DEFAULT_TAB_KEY: &str = "bloom-notch-default-tab";
+const LAST_TAB_KEY: &str = "bloom-notch-last-tab";
+const REMEMBER_TAB_KEY: &str = "bloom-notch-remember-tab";
+const TIME_FORMAT_KEY: &str = "bloom-time-format-24h";
+
+fn default_tab_from_setting(value: Option<&str>) -> i32 {
+    match value.and_then(|value| value.parse::<i32>().ok()) {
+        Some(0) => 0,
+        Some(1) => 2,
+        Some(2) => 4,
+        _ => 0,
+    }
+}
+
+fn initial_tab(settings: &RawSettings) -> i32 {
+    let remember = settings
+        .get(REMEMBER_TAB_KEY)
+        .map(|value| !value.eq_ignore_ascii_case("false"))
+        .unwrap_or(true);
+    if remember {
+        if let Some(tab) = settings
+            .get(LAST_TAB_KEY)
+            .and_then(|value| value.parse::<i32>().ok())
+            .filter(|tab| (0..=4).contains(tab))
+        {
+            return tab;
+        }
+    }
+    default_tab_from_setting(settings.get(DEFAULT_TAB_KEY).map(String::as_str))
+}
+
+fn format_clock(is_24_hour: bool) -> String {
+    let local_time = unsafe { GetLocalTime() };
+    let hour = u32::from(local_time.wHour);
+    let minute = u32::from(local_time.wMinute);
+    if is_24_hour {
+        format!("{hour:02}:{minute:02}")
+    } else {
+        format!("{}:{minute:02} {}", (hour % 12).max(1), if hour < 12 { "AM" } else { "PM" })
+    }
+}
+
+fn persist_last_tab(tab: i32) {
+    if let Err(error) = update_default_raw_settings(|settings| {
+        settings.insert(LAST_TAB_KEY.into(), tab.to_string());
+    }) {
+        eprintln!("Could not save notch tab: {error}");
+    }
+}
+
 pub fn run() -> Result<(), Box<dyn Error>> {
     let window = NotchWindow::new()?;
+    let settings = load_default_raw_settings().unwrap_or_else(|error| {
+        eprintln!("Could not load notch settings: {error}");
+        HashMap::new()
+    });
+    let time_is_24_hour = settings
+        .get(TIME_FORMAT_KEY)
+        .is_some_and(|value| value.eq_ignore_ascii_case("true"));
+    window.set_selected_tab(initial_tab(&settings));
     let (year, month, day) = current_local_date();
     let calendar_date = Rc::new(RefCell::new(CalendarDate { year, month, day }));
     set_calendar(&window, year, month, day);
@@ -186,6 +248,8 @@ pub fn run() -> Result<(), Box<dyn Error>> {
             }
         }
     });
+
+    window.on_select_tab(|tab| persist_last_tab(tab));
 
     window.on_previous_month({
         let weak = window.as_weak();
@@ -229,6 +293,15 @@ pub fn run() -> Result<(), Box<dyn Error>> {
                 };
                 set_calendar(&window, date.year, date.month, date.day);
             }
+        }
+    });
+
+    window.set_calendar_clock_label(format_clock(time_is_24_hour).into());
+    let clock = Timer::default();
+    let weak = window.as_weak();
+    clock.start(TimerMode::Repeated, Duration::from_secs(1), move || {
+        if let Some(window) = weak.upgrade() {
+            window.set_calendar_clock_label(format_clock(time_is_24_hour).into());
         }
     });
 
@@ -298,5 +371,30 @@ mod calendar_tests {
     fn baseline_holidays_are_available_for_indonesian_calendar() {
         assert_eq!(holiday(2026, 12, 25), "Hari Raya Natal");
         assert_eq!(holiday(2026, 12, 1), "");
+    }
+
+    #[test]
+    fn default_tabs_map_dashboard_media_and_shelf_to_legacy_indices() {
+        assert_eq!(default_tab_from_setting(Some("0")), 0);
+        assert_eq!(default_tab_from_setting(Some("1")), 2);
+        assert_eq!(default_tab_from_setting(Some("2")), 4);
+        assert_eq!(default_tab_from_setting(Some("invalid")), 0);
+    }
+
+    #[test]
+    fn remembered_tab_takes_precedence_and_can_be_disabled() {
+        let settings = RawSettings::from([
+            (REMEMBER_TAB_KEY.into(), "true".into()),
+            (DEFAULT_TAB_KEY.into(), "1".into()),
+            (LAST_TAB_KEY.into(), "3".into()),
+        ]);
+        assert_eq!(initial_tab(&settings), 3);
+
+        let settings = RawSettings::from([
+            (REMEMBER_TAB_KEY.into(), "false".into()),
+            (DEFAULT_TAB_KEY.into(), "1".into()),
+            (LAST_TAB_KEY.into(), "3".into()),
+        ]);
+        assert_eq!(initial_tab(&settings), 2);
     }
 }

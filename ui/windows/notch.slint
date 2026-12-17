@@ -13,6 +13,8 @@ export component NotchWindow inherits Window {
     in-out property <int> selected-tab: 0;
     in property <[int]> calendar-days;
     in property <string> calendar-month-label;
+    in property <string> calendar-clock-label;
+    in property <string> calendar-date-label;
     in property <int> calendar-selected-day;
     in property <string> calendar-holiday-label;
 
@@ -110,6 +112,8 @@ export component NotchWindow inherits Window {
                     height: parent.height - 16px;
                     days: root.calendar-days;
                     month-label: root.calendar-month-label;
+                    clock-label: root.calendar-clock-label;
+                    date-label: root.calendar-date-label;
                     selected-day: root.calendar-selected-day;
                     holiday-label: root.calendar-holiday-label;
                     previous-month => { root.previous-month(); }

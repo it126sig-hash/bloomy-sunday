@@ -1,6 +1,8 @@
 export component CalendarPanel inherits Rectangle {
     in property <[int]> days;
     in property <string> month-label;
+    in property <string> clock-label;
+    in property <string> date-label;
     in property <int> selected-day;
     in property <string> holiday-label;
 
@@ -14,6 +16,27 @@ export component CalendarPanel inherits Rectangle {
     VerticalLayout {
         padding: 16px;
         spacing: 10px;
+
+        HorizontalLayout {
+            height: 34px;
+            spacing: 8px;
+            Text {
+                text: root.clock-label;
+                color: #f1f5fb;
+                font-family: "Syne";
+                font-size: 18px;
+                font-weight: 700;
+                vertical-alignment: center;
+            }
+            Text {
+                text: root.date-label;
+                color: #aeb9c8;
+                font-size: 12px;
+                vertical-alignment: center;
+                horizontal-stretch: 1;
+                horizontal-alignment: right;
+            }
+        }
 
         HorizontalLayout {
             height: 30px;
