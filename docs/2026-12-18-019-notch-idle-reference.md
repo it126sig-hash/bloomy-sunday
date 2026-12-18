@@ -22,7 +22,7 @@
 | B | Kontur dan header Slint idle | DONE | `d509833` | `notch.slint`, body 30 px dalam window 254×44 |
 | C | QA independen | DONE | `8dcc2af` | Check, Clippy, 41 tes dan caller audit PASS setelah 3B |
 | D | Smoke visual Windows | DONE | `8dcc2af` | Idle, Control, Media, Calendar, tab terbuka, klik luar dan exit PASS; batas uji dicatat |
-| E | Dokumentasi akhir | DONE | menunggu checkpoint docs | Work log dan modul Notch disinkronkan |
+| E | Dokumentasi akhir | DONE | `ad3f0e7` | Work log dan modul Notch disinkronkan |
 
 ## 3. Log progres dan debugging
 
