@@ -1423,9 +1423,13 @@ enum MediaCommand {
     SeekTo(i64),
     SelectSource(String),
     SetVisualizerActive(bool),
+    Stop,
 }
 
-fn spawn_media_worker(commands: Receiver<MediaCommand>, weak_window: slint::Weak<NotchWindow>) {
+fn spawn_media_worker(
+    commands: Receiver<MediaCommand>,
+    weak_window: slint::Weak<NotchWindow>,
+) -> thread::JoinHandle<()> {
     thread::spawn(move || {
         let mut client = match MediaSessionClient::new() {
             Ok(client) => client,
@@ -1543,6 +1547,7 @@ fn spawn_media_worker(commands: Receiver<MediaCommand>, weak_window: slint::Weak
                     }
                     next_snapshot_at = Instant::now();
                 }
+                Ok(MediaCommand::Stop) => break,
                 Ok(command) => {
                     let result = match command {
                         MediaCommand::PlayPause => client.play_pause(),
@@ -1552,7 +1557,7 @@ fn spawn_media_worker(commands: Receiver<MediaCommand>, weak_window: slint::Weak
                         MediaCommand::SelectSource(source_id) => {
                             client.select_source(Some(&source_id))
                         }
-                        MediaCommand::SetVisualizerActive(_) => Ok(()),
+                        MediaCommand::SetVisualizerActive(_) | MediaCommand::Stop => Ok(()),
                     };
                     if let Err(error) = result {
                         eprintln!("Media control failed: {error}");
@@ -1563,7 +1568,7 @@ fn spawn_media_worker(commands: Receiver<MediaCommand>, weak_window: slint::Weak
                 Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => break,
             }
         }
-    });
+    })
 }
 
 fn send_media_command(sender: &SyncSender<MediaCommand>, command: MediaCommand) {
@@ -2371,7 +2376,7 @@ pub fn run() -> Result<(), Box<dyn Error>> {
         });
 
     let (media_command_tx, media_command_rx) = sync_channel::<MediaCommand>(16);
-    spawn_media_worker(media_command_rx, window.as_weak());
+    let media_worker = spawn_media_worker(media_command_rx, window.as_weak());
     let (control_commands_tx, control_commands_rx) = sync_channel::<ControlCommand>(32);
     let control_worker = spawn_control_worker(control_commands_rx, window.as_weak());
     send_control_command(
@@ -3259,6 +3264,8 @@ pub fn run() -> Result<(), Box<dyn Error>> {
     if control_worker.join().is_err() {
         eprintln!("Control worker panicked");
     }
+    let _ = media_command_tx.try_send(MediaCommand::Stop);
+    let _ = media_worker.join();
     drop(appbar);
     result?;
     Ok(())
