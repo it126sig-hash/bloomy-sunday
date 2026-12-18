@@ -33,8 +33,8 @@ use std::cell::RefCell;
 use std::collections::HashMap;
 use std::collections::HashSet;
 use std::error::Error;
-use std::process::Command;
 use std::rc::Rc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{Receiver, RecvTimeoutError, SyncSender, sync_channel};
 use std::sync::{Arc, Mutex};
 use std::thread;
@@ -385,9 +385,26 @@ struct ShelfItem {
 struct ShelfUiState {
     items: Vec<ShelfItem>,
     previews: HashMap<String, ethra_win32::shelf_preview::ShelfPreviewData>,
+    selected_ids: HashSet<String>,
     persist: bool,
     status: String,
     drag_hovering: bool,
+}
+
+struct AtomicBoolResetGuard(Arc<AtomicBool>);
+
+impl Drop for AtomicBoolResetGuard {
+    fn drop(&mut self) {
+        self.0.store(false, Ordering::Release);
+    }
+}
+
+fn is_shelf_drag_active(self_drag_active: &AtomicBool, state: &Mutex<ShelfUiState>) -> bool {
+    self_drag_active.load(Ordering::Acquire)
+        || state
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .drag_hovering
 }
 
 fn decode_shelf_items(raw: Option<&str>) -> Vec<ShelfItem> {
@@ -483,10 +500,12 @@ fn render_shelf(window: &NotchWindow, state: &ShelfUiState) {
                 preview_image: slint_image(preview.and_then(|preview| preview.image.as_ref())),
                 has_preview_image: preview.and_then(|preview| preview.image.as_ref()).is_some(),
                 folder: preview.is_some_and(|preview| preview.folder),
+                selected: state.selected_ids.contains(&item.id),
             }
         })
         .collect::<Vec<_>>();
     window.set_shelf_items(ModelRc::from(Rc::new(VecModel::from(entries))));
+    window.set_shelf_selected_count(state.selected_ids.len() as i32);
     window.set_shelf_persist(state.persist);
     window.set_shelf_status(state.status.clone().into());
     window.set_shelf_drag_hovering(state.drag_hovering);
@@ -698,18 +717,24 @@ fn spawn_shelf_worker(
                     }
                 }
                 ShelfCommand::Copy(text) => {
-                    let result = Command::new("powershell.exe")
-                        .args([
-                            "-NoProfile",
-                            "-NonInteractive",
-                            "-Command",
-                            "Set-Clipboard -Value $env:BLOOM_SHELF_TEXT",
-                        ])
-                        .env("BLOOM_SHELF_TEXT", text)
-                        .status();
-                    if !matches!(result, Ok(status) if status.success()) {
-                        eprintln!("Could not copy shelf text to clipboard");
-                    }
+                    let result = ethra_win32::shelf::copy_text_to_clipboard(&text);
+                    let state = Arc::clone(&state);
+                    let weak = weak_window.clone();
+                    let _ = slint::invoke_from_event_loop(move || {
+                        let mut state = state
+                            .lock()
+                            .unwrap_or_else(|poisoned| poisoned.into_inner());
+                        match result {
+                            Ok(()) => state.status = "Copied to clipboard".into(),
+                            Err(error) => {
+                                eprintln!("Could not copy shelf text to clipboard: {error}");
+                                state.status = format!("Could not copy: {error}");
+                            }
+                        }
+                        if let Some(window) = weak.upgrade() {
+                            render_shelf(&window, &state);
+                        }
+                    });
                 }
                 ShelfCommand::Prune { paths, show_status } => {
                     let exists = paths
@@ -725,6 +750,9 @@ fn spawn_shelf_worker(
                         state
                             .items
                             .retain(|item| exists.get(&item.id).copied().unwrap_or(true));
+                        let live_ids: HashSet<String> =
+                            state.items.iter().map(|item| item.id.clone()).collect();
+                        state.selected_ids.retain(|id| live_ids.contains(id));
                         let live_paths: HashSet<String> = state
                             .items
                             .iter()
@@ -1278,11 +1306,12 @@ fn apply_notch_theme(window: &NotchWindow, settings: &RawSettings) {
 
 fn should_dismiss_notch_on_outside_click(
     pinned: bool,
+    drag_active: bool,
     expanded: bool,
     hover_active: bool,
     cursor_inside: bool,
 ) -> bool {
-    !pinned && (expanded || hover_active) && !cursor_inside
+    !pinned && !drag_active && (expanded || hover_active) && !cursor_inside
 }
 
 fn notch_window_position(bounds: ScreenRect, width: i32, height: i32, bottom: bool) -> (i32, i32) {
@@ -2132,10 +2161,12 @@ pub fn run() -> Result<(), Box<dyn Error>> {
     let shelf_state = Arc::new(Mutex::new(ShelfUiState {
         items: shelf_items,
         previews: HashMap::new(),
+        selected_ids: HashSet::new(),
         persist: shelf_persist,
         status: String::new(),
         drag_hovering: false,
     }));
+    let self_drag_active = Arc::new(AtomicBool::new(false));
     {
         let state = shelf_state
             .lock()
@@ -2174,8 +2205,14 @@ pub fn run() -> Result<(), Box<dyn Error>> {
     let drop_state = Arc::clone(&shelf_state);
     let drop_commands = shelf_commands_tx.clone();
     let drop_window = window.as_weak();
+    let drop_self_drag_active = Arc::clone(&self_drag_active);
     let shelf_event_sink: Arc<dyn ethra_core::events::EventSink> =
         Arc::new(SlintEventSink::new(move |event_name, payload| {
+            if drop_self_drag_active.load(Ordering::Acquire)
+                && matches!(event_name.as_str(), "shelf-drag-enter" | "shelf-drag-drop")
+            {
+                return;
+            }
             let mut state = drop_state
                 .lock()
                 .unwrap_or_else(|poisoned| poisoned.into_inner());
@@ -2212,6 +2249,11 @@ pub fn run() -> Result<(), Box<dyn Error>> {
             }
             if let Some(window) = drop_window.upgrade() {
                 render_shelf(&window, &state);
+                if matches!(event_name.as_str(), "shelf-drag-enter" | "shelf-drag-drop") {
+                    window.set_expanded(true);
+                    window.set_selected_tab(4);
+                    window.invoke_select_tab(4);
+                }
             }
         }));
     let time_is_24_hour = settings
@@ -2347,14 +2389,18 @@ pub fn run() -> Result<(), Box<dyn Error>> {
     {
         let transition = Rc::clone(&morph_transition);
         let weak = window.as_weak();
+        let morph_shelf_state = Arc::clone(&shelf_state);
+        let morph_self_drag_active = Arc::clone(&self_drag_active);
         let mut left_button_was_down = false;
         morph_timer.start(TimerMode::Repeated, Duration::from_millis(16), move || {
             let left_button_is_down = unsafe { GetAsyncKeyState(VK_LBUTTON.0.into()) } < 0;
+            let drag_active = is_shelf_drag_active(&morph_self_drag_active, &morph_shelf_state);
             let outside_click = left_button_is_down
                 && !left_button_was_down
                 && weak.upgrade().is_some_and(|window| {
                     should_dismiss_notch_on_outside_click(
                         window.get_pinned(),
+                        drag_active,
                         window.get_expanded(),
                         window.get_hover_active(),
                         cursor_is_within_notch(&window, bounds, bottom),
@@ -2413,12 +2459,16 @@ pub fn run() -> Result<(), Box<dyn Error>> {
     let hover_weak = window.as_weak();
     let hover_commands = media_command_tx.clone();
     let hover_control_commands = control_commands_tx.clone();
+    let hover_shelf_state = Arc::clone(&shelf_state);
+    let hover_self_drag_active = Arc::clone(&self_drag_active);
     let hover_leave_timer = Rc::new(Timer::default());
     let callback_leave_timer = Rc::clone(&hover_leave_timer);
     let callback_transition = Rc::clone(&morph_transition);
     let callback_commands = media_command_tx.clone();
     let callback_control_commands = control_commands_tx.clone();
     let callback_weak = window.as_weak();
+    let callback_shelf_state = Arc::clone(&shelf_state);
+    let callback_self_drag_active = Arc::clone(&self_drag_active);
     window.on_hover_changed(move |hovered| {
         if hovered {
             callback_leave_timer.stop();
@@ -2451,6 +2501,7 @@ pub fn run() -> Result<(), Box<dyn Error>> {
             if callback_weak
                 .upgrade()
                 .is_some_and(|window| window.get_pinned())
+                || is_shelf_drag_active(&callback_self_drag_active, &callback_shelf_state)
             {
                 return;
             }
@@ -2458,12 +2509,16 @@ pub fn run() -> Result<(), Box<dyn Error>> {
             let transition = Rc::clone(&hover_transition);
             let commands = hover_commands.clone();
             let control_commands = hover_control_commands.clone();
+            let leave_shelf_state = Arc::clone(&hover_shelf_state);
+            let leave_self_drag_active = Arc::clone(&hover_self_drag_active);
             callback_leave_timer.start(
                 TimerMode::SingleShot,
                 Duration::from_millis(140),
                 move || {
                     if let Some(window) = weak.upgrade() {
-                        if window.get_pinned() {
+                        if window.get_pinned()
+                            || is_shelf_drag_active(&leave_self_drag_active, &leave_shelf_state)
+                        {
                             return;
                         }
                         let still_inside = cursor_is_within_notch(&window, bounds, bottom);
@@ -2798,6 +2853,7 @@ pub fn run() -> Result<(), Box<dyn Error>> {
                 .lock()
                 .unwrap_or_else(|poisoned| poisoned.into_inner());
             state.items.retain(|item| item.id != id.as_str());
+            state.selected_ids.remove(id.as_str());
             let live_paths: HashSet<String> = state
                 .items
                 .iter()
@@ -2819,6 +2875,77 @@ pub fn run() -> Result<(), Box<dyn Error>> {
                 .unwrap_or_else(|poisoned| poisoned.into_inner());
             state.items.clear();
             state.previews.clear();
+            state.selected_ids.clear();
+            persist_shelf_state(&state);
+            if let Some(window) = weak.upgrade() {
+                render_shelf(&window, &state);
+            }
+        }
+    });
+    window.on_select_shelf_item({
+        let state = Arc::clone(&shelf_state);
+        let weak = window.as_weak();
+        move |id| {
+            let mut state = state
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner());
+            if !state.selected_ids.remove(id.as_str())
+                && state.items.iter().any(|item| item.id == id.as_str())
+            {
+                state.selected_ids.insert(id.to_string());
+            }
+            if let Some(window) = weak.upgrade() {
+                render_shelf(&window, &state);
+            }
+        }
+    });
+    window.on_select_all_shelf({
+        let state = Arc::clone(&shelf_state);
+        let weak = window.as_weak();
+        move || {
+            let mut state = state
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner());
+            let all_ids = state
+                .items
+                .iter()
+                .map(|item| item.id.clone())
+                .collect::<Vec<_>>();
+            state.selected_ids.extend(all_ids);
+            if let Some(window) = weak.upgrade() {
+                render_shelf(&window, &state);
+            }
+        }
+    });
+    window.on_clear_shelf_selection({
+        let state = Arc::clone(&shelf_state);
+        let weak = window.as_weak();
+        move || {
+            let mut state = state
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner());
+            state.selected_ids.clear();
+            if let Some(window) = weak.upgrade() {
+                render_shelf(&window, &state);
+            }
+        }
+    });
+    window.on_remove_selected_shelf({
+        let state = Arc::clone(&shelf_state);
+        let weak = window.as_weak();
+        move || {
+            let mut state = state
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner());
+            let selected = state.selected_ids.clone();
+            state.items.retain(|item| !selected.contains(&item.id));
+            state.selected_ids.clear();
+            let live_paths: HashSet<String> = state
+                .items
+                .iter()
+                .filter_map(|item| item.path.clone())
+                .collect();
+            state.previews.retain(|path, _| live_paths.contains(path));
             persist_shelf_state(&state);
             if let Some(window) = weak.upgrade() {
                 render_shelf(&window, &state);
@@ -2861,19 +2988,51 @@ pub fn run() -> Result<(), Box<dyn Error>> {
     window.on_begin_shelf_drag({
         let state = Arc::clone(&shelf_state);
         let weak = window.as_weak();
+        let self_drag_active = Arc::clone(&self_drag_active);
         move |id| {
-            let path = state
-                .lock()
-                .unwrap_or_else(|poisoned| poisoned.into_inner())
-                .items
-                .iter()
-                .find(|item| item.id == id.as_str() && item.kind == "file")
-                .and_then(|item| item.path.clone());
-            let Some(path) = path else { return };
+            let paths = {
+                let state = state
+                    .lock()
+                    .unwrap_or_else(|poisoned| poisoned.into_inner());
+                if state.selected_ids.contains(id.as_str()) {
+                    let selected_paths = state
+                        .items
+                        .iter()
+                        .filter(|item| {
+                            item.kind == "file" && state.selected_ids.contains(&item.id)
+                        })
+                        .filter_map(|item| item.path.clone())
+                        .collect::<Vec<_>>();
+                    if !selected_paths.is_empty() {
+                        selected_paths
+                    } else {
+                        state
+                            .items
+                            .iter()
+                            .find(|item| item.id == id.as_str() && item.kind == "file")
+                            .and_then(|item| item.path.clone())
+                            .into_iter()
+                            .collect()
+                    }
+                } else {
+                    state
+                        .items
+                        .iter()
+                        .find(|item| item.id == id.as_str() && item.kind == "file")
+                        .and_then(|item| item.path.clone())
+                        .into_iter()
+                        .collect()
+                }
+            };
+            if paths.is_empty() {
+                return;
+            }
             let Some(window) = weak.upgrade() else { return };
+            self_drag_active.store(true, Ordering::Release);
+            let _drag_guard = AtomicBoolResetGuard(Arc::clone(&self_drag_active));
             let result = hwnd_from_handle(&window.window().window_handle())
                 .ok_or_else(|| "Notch window handle is unavailable".to_owned())
-                .and_then(|hwnd| ethra_win32::shelf::start_file_drag(hwnd, &[path]));
+                .and_then(|hwnd| ethra_win32::shelf::start_file_drag(hwnd, &paths));
             let mut state = state
                 .lock()
                 .unwrap_or_else(|poisoned| poisoned.into_inner());
@@ -3353,11 +3512,12 @@ mod calendar_tests {
 
     #[test]
     fn notch_pin_blocks_outside_click_dismissal() {
-        assert!(!should_dismiss_notch_on_outside_click(true, true, false, false));
-        assert!(!should_dismiss_notch_on_outside_click(true, false, true, false));
-        assert!(should_dismiss_notch_on_outside_click(false, true, false, false));
-        assert!(should_dismiss_notch_on_outside_click(false, false, true, false));
-        assert!(!should_dismiss_notch_on_outside_click(false, true, false, true));
+        assert!(!should_dismiss_notch_on_outside_click(true, false, true, false, false));
+        assert!(!should_dismiss_notch_on_outside_click(true, false, false, true, false));
+        assert!(!should_dismiss_notch_on_outside_click(false, true, true, false, false));
+        assert!(should_dismiss_notch_on_outside_click(false, false, true, false, false));
+        assert!(should_dismiss_notch_on_outside_click(false, false, false, true, false));
+        assert!(!should_dismiss_notch_on_outside_click(false, false, true, false, true));
     }
 
     #[test]

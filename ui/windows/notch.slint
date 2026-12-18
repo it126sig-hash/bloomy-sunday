@@ -55,6 +55,7 @@ export component NotchWindow inherits Window {
     in property <bool> shelf-persist;
     in property <string> shelf-status;
     in property <bool> shelf-drag-hovering;
+    in property <int> shelf-selected-count: 0;
     in property <int> calendar-selected-day;
     in property <string> calendar-holiday-label;
     in property <bool> wifi-enabled: false;
@@ -101,6 +102,10 @@ export component NotchWindow inherits Window {
     callback clear-shelf();
     callback prune-shelf();
     callback begin-shelf-drag(string);
+    callback select-shelf-item(string);
+    callback select-all-shelf();
+    callback clear-shelf-selection();
+    callback remove-selected-shelf();
     callback toggle-wifi();
     callback scan-wifi();
     callback connect-wifi(string);
@@ -703,12 +708,17 @@ export component NotchWindow inherits Window {
                     persist: root.shelf-persist;
                     status: root.shelf-status;
                     drag-hovering: root.shelf-drag-hovering;
+                    selected-count: root.shelf-selected-count;
                     toggle-persist => { root.toggle-shelf-persist(); }
                     open-item(id) => { root.open-shelf-item(id); }
                     remove-item(id) => { root.remove-shelf-item(id); }
                     clear-all => { root.clear-shelf(); }
                     prune-missing => { root.prune-shelf(); }
                     begin-drag(id) => { root.begin-shelf-drag(id); }
+                    select-item(id) => { root.select-shelf-item(id); }
+                    select-all => { root.select-all-shelf(); }
+                    clear-selection => { root.clear-shelf-selection(); }
+                    remove-selected => { root.remove-selected-shelf(); }
                 }
             }
         }

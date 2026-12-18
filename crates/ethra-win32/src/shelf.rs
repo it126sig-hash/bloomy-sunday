@@ -12,13 +12,18 @@ use ethra_core::events::{
 };
 use windows::Win32::Foundation::{
     DRAGDROP_E_NOTREGISTERED, DRAGDROP_S_CANCEL, DRAGDROP_S_DROP, DRAGDROP_S_USEDEFAULTCURSORS,
-    HWND, LPARAM, POINT, POINTL, S_OK,
+    GlobalFree, HANDLE, HGLOBAL, HWND, LPARAM, POINT, POINTL, S_OK,
 };
 use windows::Win32::Graphics::Gdi::ScreenToClient;
 use windows::Win32::System::Com::{
     CoTaskMemFree, DVASPECT_CONTENT, FORMATETC, IDataObject, TYMED_HGLOBAL,
 };
-use windows::Win32::System::Memory::{GlobalLock, GlobalSize, GlobalUnlock};
+use windows::Win32::System::DataExchange::{
+    CloseClipboard, EmptyClipboard, OpenClipboard, SetClipboardData,
+};
+use windows::Win32::System::Memory::{
+    GMEM_MOVEABLE, GlobalAlloc, GlobalLock, GlobalSize, GlobalUnlock,
+};
 use windows::Win32::System::Ole::{
     CF_HDROP, CF_UNICODETEXT, DROPEFFECT, DROPEFFECT_COPY, DROPEFFECT_MOVE, DROPEFFECT_NONE,
     IDropSource, IDropSource_Impl, IDropTarget, IDropTarget_Impl, OleInitialize, OleUninitialize,
@@ -219,7 +224,36 @@ pub fn replace_notch_drop_target(
         }
     }
 
-    owner.try_register(hwnd, sink);
+    owner.try_register(hwnd, sink.clone());
+
+    struct ChildReplaceContext {
+        owner: *mut ShelfDropTargetRegistration,
+        sink: Arc<dyn EventSink>,
+    }
+
+    unsafe extern "system" fn replace_child(child: HWND, data: LPARAM) -> BOOL {
+        let context = unsafe { &mut *(data.0 as *mut ChildReplaceContext) };
+        match unsafe { RevokeDragDrop(child) } {
+            Ok(()) => {}
+            Err(error) if is_not_registered_error(error.code()) => {}
+            Err(_) => return BOOL(1),
+        }
+        unsafe { &mut *context.owner }.try_register(child, context.sink.clone());
+        BOOL(1)
+    }
+
+    let mut context = ChildReplaceContext {
+        owner: &mut owner,
+        sink,
+    };
+    unsafe {
+        let _ = EnumChildWindows(
+            Some(hwnd),
+            Some(replace_child),
+            LPARAM(&mut context as *mut ChildReplaceContext as isize),
+        );
+    }
+
     if owner.targets.is_empty() {
         let errors = owner.registration_errors.join("; ");
         let _ = owner.stop();
@@ -230,6 +264,51 @@ pub fn replace_notch_drop_target(
 
 fn is_not_registered_error(code: windows::core::HRESULT) -> bool {
     code == DRAGDROP_E_NOTREGISTERED
+}
+
+fn encode_utf16_null_terminated(text: &str) -> Vec<u16> {
+    text.encode_utf16().chain(std::iter::once(0)).collect()
+}
+
+struct ClipboardGuard;
+
+impl Drop for ClipboardGuard {
+    fn drop(&mut self) {
+        let _ = unsafe { CloseClipboard() };
+    }
+}
+
+/// Copy UTF-8 text into the Windows clipboard as `CF_UNICODETEXT`.
+pub fn copy_text_to_clipboard(text: &str) -> Result<(), String> {
+    let utf16 = encode_utf16_null_terminated(text);
+    let byte_len = utf16
+        .len()
+        .checked_mul(std::mem::size_of::<u16>())
+        .ok_or_else(|| "Clipboard text is too large".to_owned())?;
+
+    unsafe { OpenClipboard(None) }.map_err(|error| format!("open clipboard: {error}"))?;
+    let _guard = ClipboardGuard;
+
+    unsafe { EmptyClipboard() }.map_err(|error| format!("empty clipboard: {error}"))?;
+
+    let hmem: HGLOBAL = unsafe { GlobalAlloc(GMEM_MOVEABLE, byte_len) }
+        .map_err(|error| format!("allocate clipboard memory: {error}"))?;
+    let ptr = unsafe { GlobalLock(hmem) };
+    if ptr.is_null() {
+        let _ = unsafe { GlobalFree(Some(hmem)) };
+        return Err("lock clipboard memory failed".into());
+    }
+    unsafe {
+        std::ptr::copy_nonoverlapping(utf16.as_ptr(), ptr.cast::<u16>(), utf16.len());
+        let _ = GlobalUnlock(hmem);
+    }
+
+    if let Err(error) = unsafe { SetClipboardData(CF_UNICODETEXT.0 as u32, Some(HANDLE(hmem.0))) } {
+        let _ = unsafe { GlobalFree(Some(hmem)) };
+        return Err(format!("set clipboard data: {error}"));
+    }
+
+    Ok(())
 }
 
 struct OwnedPidl(*mut ITEMIDLIST);
@@ -641,5 +720,18 @@ mod tests {
             Some(windows::core::HRESULT(0x80004005u32 as _)),
             true,
         ));
+    }
+
+    #[test]
+    fn utf16_clipboard_encoding_appends_null_and_preserves_surrogates() {
+        assert_eq!(encode_utf16_null_terminated(""), vec![0]);
+        assert_eq!(
+            encode_utf16_null_terminated("hi"),
+            vec![b'h' as u16, b'i' as u16, 0]
+        );
+        assert_eq!(
+            encode_utf16_null_terminated("a🌸"),
+            vec![b'a' as u16, 0xD83C, 0xDF38, 0]
+        );
     }
 }
