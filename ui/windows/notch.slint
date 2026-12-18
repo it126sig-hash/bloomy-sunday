@@ -11,12 +11,14 @@ export component NotchWindow inherits Window {
     no-frame: true;
     always-on-top: true;
     background: transparent;
-    preferred-width: root.expanded || root.hover-active ? 460px : root.idle-shell-width;
-    preferred-height: root.expanded || root.hover-active ? (root.selected-tab == 3 ? 260px : 220px) : 44px;
+    preferred-width: root.expanded || root.hover-active ? 460px : (root.notch-hidden ? 160px : root.idle-shell-width);
+    preferred-height: root.expanded || root.hover-active ? (root.selected-tab == 3 ? 260px : 220px) : (root.notch-hidden ? 14px : 44px);
 
     in-out property <bool> expanded: false;
     in-out property <bool> hover-active: false;
     in-out property <bool> pinned: false;
+    in-out property <bool> notch-hidden: false;
+    in-out property <bool> notch-bottom: false;
     in-out property <int> selected-tab: 0;
     in-out property <bool> panel-content-visible: false;
     in-out property <float> panel-content-opacity: 0;
@@ -143,6 +145,7 @@ export component NotchWindow inherits Window {
     }
 
     shell-root := Rectangle {
+        visible: !(root.notch-hidden && !(root.expanded || root.hover-active));
         x: 0px;
         y: 0px;
         width: parent.width;
@@ -758,6 +761,46 @@ export component NotchWindow inherits Window {
                     remove-selected => { root.remove-selected-shelf(); }
                 }
                 }
+            }
+        }
+    }
+
+    if root.notch-hidden && !(root.expanded || root.hover-active): Rectangle {
+        x: 0px;
+        y: 0px;
+        width: parent.width;
+        height: parent.height;
+        background: transparent;
+
+        trigger-touch := TouchArea {
+            x: 0px;
+            y: 0px;
+            width: parent.width;
+            height: parent.height;
+            changed has-hover => {
+                root.hover-changed(self.has-hover);
+            }
+            clicked => {
+                root.focus-requested();
+            }
+        }
+
+        Rectangle {
+            width: trigger-touch.has-hover ? 132px : 112px;
+            height: trigger-touch.has-hover ? 6px : 4px;
+            x: (parent.width - self.width) / 2;
+            y: root.notch-bottom ? parent.height - self.height : 0px;
+            border-top-left-radius: root.notch-bottom ? 3px : 0px;
+            border-top-right-radius: root.notch-bottom ? 3px : 0px;
+            border-bottom-left-radius: root.notch-bottom ? 0px : 3px;
+            border-bottom-right-radius: root.notch-bottom ? 0px : 3px;
+            background: EthraTheme.accent;
+            opacity: trigger-touch.has-hover ? 1.0 : 0.78;
+            drop-shadow-blur: trigger-touch.has-hover ? 8px : 4px;
+            drop-shadow-color: EthraTheme.accent;
+            animate width, height, opacity {
+                duration: 180ms;
+                easing: cubic-bezier(0.16, 1, 0.3, 1);
             }
         }
     }

@@ -39,14 +39,21 @@ use std::sync::mpsc::{Receiver, RecvTimeoutError, SyncSender, sync_channel};
 use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+use windows::core::BOOL;
 use windows::Devices::Radios::RadioKind;
-use windows::Win32::Foundation::{HWND, POINT, RECT};
+use windows::Win32::Foundation::{HWND, LPARAM, POINT, RECT};
+use windows::Win32::Graphics::Dwm::{
+    DWMWA_CLOAKED, DWMWA_EXTENDED_FRAME_BOUNDS, DwmGetWindowAttribute,
+};
+use windows::Win32::Graphics::Gdi::{HMONITOR, MONITOR_DEFAULTTONULL, MonitorFromWindow};
 use windows::Win32::System::Com::{COINIT_MULTITHREADED, CoInitializeEx, CoUninitialize};
 use windows::Win32::System::SystemInformation::GetLocalTime;
+use windows::Win32::System::Threading::GetCurrentProcessId;
 use windows::Win32::UI::Input::KeyboardAndMouse::{GetAsyncKeyState, VK_LBUTTON};
 use windows::Win32::UI::WindowsAndMessaging::{
-    GWL_EXSTYLE, GetCursorPos, GetWindowLongPtrW, GetWindowRect, SWP_NOACTIVATE, SWP_NOZORDER,
-    SetForegroundWindow, SetWindowLongPtrW, SetWindowPos, WS_EX_NOACTIVATE,
+    EnumWindows, GWL_EXSTYLE, GetClassNameW, GetCursorPos, GetWindowLongPtrW, GetWindowRect,
+    GetWindowThreadProcessId, IsIconic, IsWindowVisible, IsZoomed, SWP_NOACTIVATE, SWP_NOZORDER,
+    SetForegroundWindow, SetWindowLongPtrW, SetWindowPos, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW,
 };
 
 #[derive(Default)]
@@ -989,6 +996,24 @@ const LAST_TAB_KEY: &str = "bloom-notch-last-tab";
 const REMEMBER_TAB_KEY: &str = "bloom-notch-remember-tab";
 const TIME_FORMAT_KEY: &str = "bloom-time-format-24h";
 const TODOS_KEY: &str = "bloom-notch-todos";
+const NOTCH_MODE_KEY: &str = "bloom-notch-mode";
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum NotchVisibilityMode {
+    Always,
+    Peek,
+    Smart,
+}
+
+impl NotchVisibilityMode {
+    fn from_setting(value: Option<&str>) -> Self {
+        match value.map(str::trim) {
+            Some(v) if v.eq_ignore_ascii_case("always") => Self::Always,
+            Some(v) if v.eq_ignore_ascii_case("peek") => Self::Peek,
+            _ => Self::Smart,
+        }
+    }
+}
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 struct TodoItem {
@@ -1218,6 +1243,9 @@ fn notch_window_size_for_window(
     selected_tab: i32,
 ) -> NotchWindowSize {
     if !expanded {
+        if window.get_notch_hidden() {
+            return (160, 14);
+        }
         let idle_width = idle_shell_width(
             window.get_media_is_playing(),
             window.get_shelf_items().row_count() > 0,
@@ -1227,6 +1255,150 @@ fn notch_window_size_for_window(
     } else {
         notch_window_size(true, selected_tab)
     }
+}
+
+fn rects_overlap_with_margin(
+    a: (i32, i32, i32, i32),
+    b: (i32, i32, i32, i32),
+    margin: i32,
+) -> bool {
+    let (a_left, a_top, a_right, a_bottom) = a;
+    let (b_left, b_top, b_right, b_bottom) = b;
+    if a_left >= a_right || a_top >= a_bottom || b_left >= b_right || b_top >= b_bottom {
+        return false;
+    }
+    let expanded_left = a_left.saturating_sub(margin);
+    let expanded_top = a_top.saturating_sub(margin);
+    let expanded_right = a_right.saturating_add(margin);
+    let expanded_bottom = a_bottom.saturating_add(margin);
+    expanded_left < b_right
+        && expanded_right > b_left
+        && expanded_top < b_bottom
+        && expanded_bottom > b_top
+}
+
+struct OverlapCheckContext {
+    notch_hwnd: HWND,
+    current_pid: u32,
+    notch_monitor: HMONITOR,
+    notch_rect: (i32, i32, i32, i32),
+    monitor_rect: (i32, i32, i32, i32),
+    overlapped: bool,
+}
+
+unsafe extern "system" fn enum_overlap_window_proc(hwnd: HWND, lparam: LPARAM) -> BOOL {
+    let ctx = &mut *(lparam.0 as *mut OverlapCheckContext);
+    if hwnd == ctx.notch_hwnd {
+        return BOOL(1);
+    }
+
+    let mut pid = 0u32;
+    GetWindowThreadProcessId(hwnd, Some(&mut pid));
+    if pid == ctx.current_pid {
+        return BOOL(1);
+    }
+
+    if !IsWindowVisible(hwnd).as_bool() || IsIconic(hwnd).as_bool() {
+        return BOOL(1);
+    }
+
+    let ex_style = GetWindowLongPtrW(hwnd, GWL_EXSTYLE);
+    if (ex_style & WS_EX_TOOLWINDOW.0 as isize) != 0 {
+        return BOOL(1);
+    }
+
+    let mut cloaked = 0u32;
+    if DwmGetWindowAttribute(
+        hwnd,
+        DWMWA_CLOAKED,
+        (&raw mut cloaked).cast(),
+        std::mem::size_of::<u32>() as u32,
+    )
+    .is_ok()
+        && cloaked != 0
+    {
+        return BOOL(1);
+    }
+
+    let mut class_buf = [0u16; 128];
+    let class_len = GetClassNameW(hwnd, &mut class_buf);
+    if class_len > 0 {
+        let class_name = String::from_utf16_lossy(&class_buf[..class_len as usize]);
+        if matches!(
+            class_name.as_str(),
+            "Progman"
+                | "WorkerW"
+                | "Shell_TrayWnd"
+                | "Shell_SecondaryTrayWnd"
+                | "Windows.UI.Core.CoreWindow"
+        ) {
+            return BOOL(1);
+        }
+    }
+
+    let mut rect = RECT::default();
+    let got_rect = DwmGetWindowAttribute(
+        hwnd,
+        DWMWA_EXTENDED_FRAME_BOUNDS,
+        (&raw mut rect).cast(),
+        std::mem::size_of::<RECT>() as u32,
+    )
+    .is_ok()
+        || GetWindowRect(hwnd, &mut rect).is_ok();
+    if !got_rect {
+        return BOOL(1);
+    }
+
+    let win_rect = (rect.left, rect.top, rect.right, rect.bottom);
+    if win_rect.2 <= win_rect.0 || win_rect.3 <= win_rect.1 {
+        return BOOL(1);
+    }
+
+    let on_notch_monitor = if !ctx.notch_monitor.0.is_null() {
+        MonitorFromWindow(hwnd, MONITOR_DEFAULTTONULL) == ctx.notch_monitor
+    } else {
+        rects_overlap_with_margin(win_rect, ctx.monitor_rect, 0)
+    };
+    if !on_notch_monitor && !rects_overlap_with_margin(win_rect, ctx.monitor_rect, 0) {
+        return BOOL(1);
+    }
+
+    if (IsZoomed(hwnd).as_bool() && on_notch_monitor)
+        || rects_overlap_with_margin(ctx.notch_rect, win_rect, 4)
+    {
+        ctx.overlapped = true;
+        return BOOL(0);
+    }
+
+    BOOL(1)
+}
+
+fn is_notch_overlapped_by_other_window(
+    notch_hwnd: HWND,
+    notch_rect: (i32, i32, i32, i32),
+    monitor_bounds: ScreenRect,
+) -> bool {
+    let notch_monitor = unsafe { MonitorFromWindow(notch_hwnd, MONITOR_DEFAULTTONULL) };
+    let mut ctx = OverlapCheckContext {
+        notch_hwnd,
+        current_pid: unsafe { GetCurrentProcessId() },
+        notch_monitor,
+        notch_rect,
+        monitor_rect: (
+            monitor_bounds.x,
+            monitor_bounds.y,
+            monitor_bounds.x + monitor_bounds.width,
+            monitor_bounds.y + monitor_bounds.height,
+        ),
+        overlapped: false,
+    };
+    unsafe {
+        let _ = EnumWindows(
+            Some(enum_overlap_window_proc),
+            LPARAM((&raw mut ctx) as isize),
+        );
+    }
+    ctx.overlapped
 }
 
 fn should_visualizer_be_active(expanded: bool, hovered: bool, selected_tab: i32) -> bool {
@@ -2347,6 +2519,7 @@ pub fn run() -> Result<(), Box<dyn Error>> {
     let bottom = settings
         .get("bloom-notch-position")
         .is_some_and(|value| value.eq_ignore_ascii_case("bottom"));
+    window.set_notch_bottom(bottom);
 
     window.window().with_winit_window(|native_window| {
         use slint::winit_030::winit::platform::windows::WindowExtWindows;
@@ -2561,6 +2734,77 @@ pub fn run() -> Result<(), Box<dyn Error>> {
         });
     }
     let _morph_timer = morph_timer;
+    let initial_visibility_mode =
+        NotchVisibilityMode::from_setting(settings.get(NOTCH_MODE_KEY).map(String::as_str));
+    let visibility_timer = Timer::default();
+    {
+        let weak = window.as_weak();
+        let transition = Rc::clone(&morph_transition);
+        let vis_shelf_state = Arc::clone(&shelf_state);
+        let vis_self_drag_active = Arc::clone(&self_drag_active);
+        let mut cached_mode = initial_visibility_mode;
+        let mut settings_refresh_ticks = 0u8;
+        visibility_timer.start(TimerMode::Repeated, Duration::from_millis(250), move || {
+            let Some(window) = weak.upgrade() else {
+                return;
+            };
+            settings_refresh_ticks = settings_refresh_ticks.wrapping_add(1);
+            if settings_refresh_ticks.is_multiple_of(8) {
+                if let Ok(fresh_settings) = load_default_raw_settings() {
+                    cached_mode = NotchVisibilityMode::from_setting(
+                        fresh_settings.get(NOTCH_MODE_KEY).map(String::as_str),
+                    );
+                }
+            }
+
+            let is_open = window.get_expanded()
+                || window.get_hover_active()
+                || window.get_pinned()
+                || is_shelf_drag_active(&vis_self_drag_active, &vis_shelf_state);
+            if is_open {
+                return;
+            }
+
+            let should_hide = match cached_mode {
+                NotchVisibilityMode::Always => false,
+                NotchVisibilityMode::Peek => true,
+                NotchVisibilityMode::Smart => {
+                    let Some(hwnd) = hwnd_from_handle(&window.window().window_handle()) else {
+                        return;
+                    };
+                    let idle_width = idle_shell_width(
+                        window.get_media_is_playing(),
+                        window.get_shelf_items().row_count() > 0,
+                        window.get_notification_unread_count() > 0,
+                    );
+                    let (left, top) =
+                        notch_window_position(bounds, idle_width as i32, 44, bottom);
+                    let notch_rect = (left, top, left + idle_width as i32, top + 44);
+                    is_notch_overlapped_by_other_window(hwnd, notch_rect, bounds)
+                }
+            };
+
+            if should_hide != window.get_notch_hidden() {
+                window.set_notch_hidden(should_hide);
+                if transition.borrow().is_none() {
+                    let (width, height) = if should_hide {
+                        (160, 14)
+                    } else {
+                        (
+                            idle_shell_width(
+                                window.get_media_is_playing(),
+                                window.get_shelf_items().row_count() > 0,
+                                window.get_notification_unread_count() > 0,
+                            ),
+                            44,
+                        )
+                    };
+                    set_notch_window_bounds(&window, bounds, width, height, bottom);
+                }
+            }
+        });
+    }
+    let _visibility_timer = visibility_timer;
     let hover_transition = Rc::clone(&morph_transition);
     let hover_weak = window.as_weak();
     let hover_commands = media_command_tx.clone();
@@ -3575,6 +3819,50 @@ mod calendar_tests {
         };
         assert_eq!(notch_window_position(bounds, 720, 76, false), (-1320, 100));
         assert_eq!(notch_window_position(bounds, 720, 560, true), (-1320, 620));
+    }
+
+    #[test]
+    fn notch_visibility_mode_parses_known_values_and_defaults_to_smart() {
+        assert_eq!(
+            NotchVisibilityMode::from_setting(Some("always")),
+            NotchVisibilityMode::Always
+        );
+        assert_eq!(
+            NotchVisibilityMode::from_setting(Some(" Always ")),
+            NotchVisibilityMode::Always
+        );
+        assert_eq!(
+            NotchVisibilityMode::from_setting(Some("peek")),
+            NotchVisibilityMode::Peek
+        );
+        assert_eq!(
+            NotchVisibilityMode::from_setting(Some("PEEK")),
+            NotchVisibilityMode::Peek
+        );
+        assert_eq!(
+            NotchVisibilityMode::from_setting(Some("smart")),
+            NotchVisibilityMode::Smart
+        );
+        assert_eq!(
+            NotchVisibilityMode::from_setting(Some("unexpected")),
+            NotchVisibilityMode::Smart
+        );
+        assert_eq!(
+            NotchVisibilityMode::from_setting(None),
+            NotchVisibilityMode::Smart
+        );
+    }
+
+    #[test]
+    fn rects_overlap_with_margin_handles_intersection_margin_and_empty_rects() {
+        let notch = (860, 0, 1060, 44);
+        assert!(rects_overlap_with_margin(notch, (900, 10, 1200, 400), 4));
+        assert!(rects_overlap_with_margin(notch, (1063, 0, 1400, 200), 4));
+        assert!(!rects_overlap_with_margin(notch, (1064, 0, 1400, 200), 4));
+        assert!(!rects_overlap_with_margin(notch, (0, 50, 1920, 1080), 4));
+        assert!(rects_overlap_with_margin(notch, (0, 47, 1920, 1080), 4));
+        assert!(!rects_overlap_with_margin((10, 10, 10, 20), notch, 4));
+        assert!(!rects_overlap_with_margin(notch, (20, 20, 10, 30), 4));
     }
 
     #[test]
