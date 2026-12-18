@@ -24,7 +24,7 @@
 | C | Kontrol media dan selector sesi scroll | bloom-frontend + bloom-rust | `DONE` | `4c9352d` | 460×360; selector sesi horizontal-scroll; kontrol playback/seek/visualizer muat bersama. |
 | D | Calendar ringkas dua kolom | bloom-frontend + bloom-rust | `DONE` | `8c71be5` | Window 560×400, grid 21 px di kiri dan holiday/TODO agenda scroll di kanan. |
 | E | Sinkronisasi dan kelancaran morph native/UI | bloom-rust + bloom-frontend | `DONE` | `7064ceb` | Native timer satu-satunya penggerak geometri; panel fade/visibility berbagi smoothstep 220 ms. |
-| F1 | QA independen | bloom-qa | `TODO` | `-` | Manual pointer/audio smoke dicatat terpisah. |
+| F1 | QA independen | bloom-qa | `IN_PROGRESS` | `-` | Build/check/Clippy/tes PASS; diff-check pertama menemukan blank line EOF pada plan dan work doc. |
 | F2 | Modul dan work docs | bloom-docs | `TODO` | `-` | Jalankan hanya setelah QA PASS. |
 
 ## 3. Log Progres & Debugging
@@ -63,9 +63,13 @@
 
 - **File:** `crates/ethra-app/src/notch.rs`, `ui/windows/notch.slint`.
 - Timer native menjadi satu-satunya penggerak resize; easing berubah ke smoothstep 220 ms dan panel tetap terpasang saat fade-out lalu disembunyikan saat idle. Content fade mengikuti nilai progres transisi yang sama.
-- **Verifikasi:** `cargo check --locked -p ethra-app`, 41 tes, Clippy, `git diff --check` PASS; dua warning pre-existing di `audio.rs` dan `weather.rs`. Format-check workspace masih gagal karena drift pre-existing luas; file tidak diformat massal. Animasi Windows manual pending. **Commit:** `7064ceb`.
+- **Verifikasi:** `cargo check --locked -p ethra-app`, 41 tes, Clippy, `git diff --check` PASS; dua warning pre-existing di `audio.rs` dan `weather.rs`. Format-check workspace masih gagal karena drift pre-existing luas; file tidak diformat massal. Animasi Windows manual pending. **Commit:** `1a473c2`.
+
+### 2026-12-18 — QA awal — Remediasi Fase 3B
+
+- **Temuan:** check, Clippy, 41 tes, dan caller/contract audit PASS. `git diff --check e5d659d..HEAD` FAIL hanya karena blank line ekstra di EOF plan dan work doc.
+- **RCA/perbaikan:** trailing newlines dua file plan/work doc akan dinormalisasi; tidak ada kegagalan kode, kontrak, atau perubahan lifecycle.
 
 ## 4. Ringkasan File Final
 
 - Belum diisi sampai QA dan finalisasi docs. Base commit: `e5d659d`.
-

@@ -64,4 +64,3 @@ No Tauri React/CSS files, event schemas, settings, or new windows are in scope.
 - Independent QA audits the touched symbols and confirms no changed IPC/event/settings/window or taskbar/AppBar shutdown contract.
 - Windows manual smoke with `cargo run --locked -p ethra-app -- --notch`: hover in/out without click; click shell and move away; click outside; click close; idle notification/media/Shelf indicators; tab spacing; two simultaneous media sessions and selected playback; Calendar morph, grid, holiday/agenda, TODO add/toggle/delete; top and bottom monitor modes.
 - Visual interaction and media-session behavior require an actual Windows pointer/audio smoke; software tests cannot certify those runtime details.
-
