@@ -100,17 +100,21 @@ export component NotchWindow inherits Window {
             fill: EthraTheme.surface-bg;
             stroke: EthraTheme.surface-border;
             stroke-width: 1px;
-            // The top edge starts narrower than the body, so both side shoulders
-            // flare outward as they descend from the screen edge.
-            MoveTo { x: 24; y: 0; }
-            LineTo { x: (root.width - 24px) / 1px; y: 0; }
-            ArcTo { radius-x: 24; radius-y: 24; x: root.width / 1px; y: 24; sweep: true; }
+            // Extend the cap by one pixel to avoid a hairline gap at the screen edge.
+            // Long cubic shoulders flare outward into the body instead of reading as a pill.
+            MoveTo { x: 40; y: -1; }
+            LineTo { x: (root.width - 40px) / 1px; y: -1; }
+            CubicTo {
+                control-1-x: (root.width - 12px) / 1px; control-1-y: -1;
+                control-2-x: root.width / 1px; control-2-y: 10;
+                x: root.width / 1px; y: 32;
+            }
             LineTo { x: root.width / 1px; y: (root.height - 20px) / 1px; }
             ArcTo { radius-x: 20; radius-y: 20; x: (root.width - 20px) / 1px; y: root.height / 1px; sweep: true; }
             LineTo { x: 20; y: root.height / 1px; }
             ArcTo { radius-x: 20; radius-y: 20; x: 0; y: (root.height - 20px) / 1px; sweep: true; }
-            LineTo { x: 0; y: 24; }
-            ArcTo { radius-x: 24; radius-y: 24; x: 24; y: 0; sweep: true; }
+            LineTo { x: 0; y: 32; }
+            CubicTo { control-1-x: 0; control-1-y: 10; control-2-x: 12; control-2-y: -1; x: 40; y: -1; }
             Close {}
         }
 
@@ -134,20 +138,24 @@ export component NotchWindow inherits Window {
 
             HorizontalLayout {
                 height: root.expanded || root.hover-active ? 48px : 40px;
-                spacing: root.expanded || root.hover-active ? 6px : 8px;
+                spacing: root.expanded || root.hover-active ? 6px : 4px;
+
+                if !root.expanded && !root.hover-active: Rectangle {
+                    horizontal-stretch: 1;
+                    background: transparent;
+                }
 
                 if !root.expanded && !root.hover-active: Text {
                     text: root.idle-date-label + "  •  " + root.calendar-clock-label;
                     color: EthraTheme.text-secondary;
                     font-size: 11px;
-                    horizontal-alignment: right;
+                    horizontal-alignment: center;
                     vertical-alignment: center;
-                    horizontal-stretch: 1;
                 }
 
                 if !root.expanded && !root.hover-active: Rectangle {
                     width: 18px;
-                    height: 20px;
+                    height: 18px;
                     background: transparent;
                     Text {
                         text: "🔔";
@@ -186,7 +194,9 @@ export component NotchWindow inherits Window {
                     vertical-alignment: center;
                 }
 
-                for tab[index] in ["Notifications", "Control", "Media", "Calendar", "Shelf"]: Rectangle {
+                if root.expanded || root.hover-active: HorizontalLayout {
+                    spacing: 6px;
+                    for tab[index] in ["Notifications", "Control", "Media", "Calendar", "Shelf"]: Rectangle {
                     width: !(root.expanded || root.hover-active) ? 0px : root.selected-tab == index ? 104px : 28px;
                     height: 30px;
                     border-radius: 15px;
@@ -228,17 +238,21 @@ export component NotchWindow inherits Window {
                             }
                         }
                     }
+                    }
                 }
 
-                Rectangle { horizontal-stretch: 1; background: transparent; }
-
                 Rectangle {
-                    width: root.expanded || root.hover-active ? 34px : 30px;
-                    height: root.expanded || root.hover-active ? 34px : 30px;
-                    border-radius: root.expanded || root.hover-active ? 17px : 8px;
+                    horizontal-stretch: 1;
+                    background: transparent;
+                }
+
+                if root.expanded: Rectangle {
+                    width: 34px;
+                    height: 34px;
+                    border-radius: 17px;
                     background: EthraTheme.group-bg;
                     Text {
-                        text: root.expanded ? "×" : "+";
+                        text: "×";
                         color: EthraTheme.text-primary;
                         font-size: 20px;
                         horizontal-alignment: center;
@@ -246,7 +260,7 @@ export component NotchWindow inherits Window {
                     }
                     TouchArea {
                         clicked => {
-                            root.expanded = !root.expanded;
+                            root.expanded = false;
                             root.toggle-expanded();
                         }
                     }

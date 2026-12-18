@@ -24,6 +24,7 @@
 | `#015` | `2026-12-17` | `notch` / `Slint` | `UI_POLISH` / `FULL` | Redesign idle Notch dan morph hover sesuai referensi | `COMPLETED` — QA software PASS; smoke visual manual Windows pending | [plan #015](./2026-12-17-015-notch-visual-plan.md), [work doc #015](./2026-12-17-015-notch-visual.md) | `d173651`, `be6ee0d`, `cdc5201` (docs) |
 | `#016` | `2026-12-17` | `notch` / `Slint` | `BUGFIX + UI_POLISH` / `FULL` | Stabilkan hover Notch dan sesuaikan shell idle | `COMPLETED` — QA software PASS; smoke pointer manual pending | [plan #016](./2026-12-17-016-notch-hover-shell-plan.md), [work doc #016](./2026-12-17-016-notch-hover-shell.md) | `c70ef6e`, `351b2fa`, `c0edf3a` (docs) |
 | `#017` | `2026-12-18` | `notch` / `Slint` | `BUGFIX + UI_POLISH` / `FULL` | Stabilkan interaksi Notch, kontrol media, dan Calendar dua kolom | `COMPLETED` — QA software PASS; smoke visual terbatas; checklist manual pointer/idle/multi-source pending | [plan #017](./2026-12-18-017-notch-interaction-media-calendar-plan.md), [work doc #017](./2026-12-18-017-notch-interaction-media-calendar.md) | A `585cc85`, B `4e87515`, C `204caad`, D `5542353`, E `1a473c2`, QA `1dca8a2`; F2 docs `4b5d3de` |
+| `#018` | `2026-12-18` | `notch` / `Slint` | `UI_POLISH` / `LITE` | Rapikan header idle dan kontur tepi Notch | `COMPLETED` — check Slint dan diff-check PASS; pemeriksaan visual Windows pending | [catatan modul Notch](./modules/notch/MODULE.md) | checkpoint menunggu Orchestrator |
 
 ---
 
@@ -207,3 +208,9 @@
 - **QA independen:** `cargo check --locked -p ethra-app`, Clippy dan 41/41 tes PASS; CodeGraph caller/contract audit dan `git diff --check e5d659d..HEAD` PASS. Dua warning Clippy yang sudah ada: `crates/ethra-win32/src/audio.rs:143` dan `crates/ethra-app/src/weather.rs:169`.
 - **Smoke visual:** `cargo run --locked -p ethra-app -- --notch` menampilkan panel Media dengan kontrol dan Calendar dua kolom 560×400; aplikasi dihentikan sesudahnya. Hover-only leave, fokus dan klik luar, indikator/kontur idle, serta pemilihan saat beberapa sumber audio aktif belum diuji dan tetap pending.
 - **Perubahan kontrak:** tidak ada IPC, event, setting, dependency, window config, atau jalur lifecycle/AppBar baru/berubah. Checkpoint A `585cc85`, B `4e87515`, C `204caad`, D `5542353`, E `1a473c2`, QA EOF fix `1dca8a2`; checkpoint docs F2 `4b5d3de`.
+
+### `#018` — `[2026-12-18]` Rapikan header idle dan kontur tepi Notch
+
+- **Rencana:** 1) ratakan tanggal dan indikator idle dalam satu kelompok; 2) hapus tombol `+` dan ruang kosong dari slot tab idle; 3) bentuk ulang bahu notch dengan Bézier dan tutup hairline pada tepi layar; 4) jalankan check Slint, diff-check, lalu sinkronkan catatan modul.
+- **Hasil:** label tanggal dan ikon idle disejajarkan, kelompok status dirapatkan, tab tersembunyi tidak lagi mengambil slot layout, `+` dihilangkan dan `×` hanya muncul saat panel fokus. Kontur bahu diperpanjang ke luar, dengan path menimpa 1 px pada tepi atas.
+- **QA:** `cargo check --locked -p ethra-app` dan `git diff --check` PASS. Visual contour, posisi edge-to-edge, serta alignment pada monitor Windows tetap perlu dikonfirmasi manual. Tidak ada kontrak IPC/event/setting yang berubah.
