@@ -1,12 +1,24 @@
 use crate::event_sink::SlintEventSink;
-use crate::{EthraTheme, MediaSourceEntry, NotchWindow, NotificationEntry, ShelfEntry, TodoEntry};
-use ethra_core::events::WindowsNotificationPayload;
+use crate::{
+    ControlBtEntry, ControlWifiEntry, EthraTheme, MediaSourceEntry, NotchWindow, NotificationEntry,
+    ShelfEntry, TodoEntry,
+};
+use ethra_core::events::{EventSink, EventSinkError, ShellEvent, WindowsNotificationPayload};
 use ethra_core::settings::{RawSettings, load_default_raw_settings, update_default_raw_settings};
 use ethra_core::types::{MediaSessionItem, RgbaImageData, ScreenRect};
+use ethra_core::wifi::WifiNetwork;
 use ethra_win32::appbar::NotchAppBar;
-use ethra_win32::audio::LoopbackAudioCapture;
+use ethra_win32::audio::{LoopbackAudioCapture, get_master_volume, set_master_volume};
+use ethra_win32::bluetooth::{BluetoothService, BtDevice};
+use ethra_win32::brightness::{get_brightness, set_brightness};
 use ethra_win32::media::{MediaSessionClient, MediaSnapshot};
 use ethra_win32::notifications::WindowsNotificationService;
+use ethra_win32::radio::{get_radio_state_sync, set_radio_state_sync};
+use ethra_win32::system_metrics::{CpuSampler, read_battery_status, read_ram_usage_percent};
+use ethra_win32::wifi::{
+    WifiNotificationWatcher, connected_ssid, disconnect as disconnect_wifi,
+    list_networks as list_wifi_networks, scan as scan_wifi_networks,
+};
 use ethra_win32::window::{apply_overlay_styles, get_target_monitor_rect, hwnd_from_handle};
 use serde_json::{Value, json};
 use slint::winit_030::WinitWindowAccessor;
@@ -20,10 +32,11 @@ use std::collections::HashSet;
 use std::error::Error;
 use std::process::Command;
 use std::rc::Rc;
-use std::sync::mpsc::{Receiver, SyncSender, sync_channel};
+use std::sync::mpsc::{Receiver, RecvTimeoutError, SyncSender, sync_channel};
 use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::{Duration, Instant};
+use windows::Devices::Radios::RadioKind;
 use windows::Win32::System::Com::{COINIT_MULTITHREADED, CoInitializeEx, CoUninitialize};
 use windows::Win32::System::SystemInformation::GetLocalTime;
 use windows::Win32::Foundation::{POINT, RECT};
@@ -1530,6 +1543,383 @@ fn spawn_weather_worker(refreshes: Receiver<()>, weak_window: slint::Weak<NotchW
     });
 }
 
+struct ControlNoopSink;
+
+impl EventSink for ControlNoopSink {
+    fn emit(&self, _event: ShellEvent) -> Result<(), EventSinkError> {
+        Ok(())
+    }
+}
+
+fn should_control_poll_be_active(expanded: bool, hovered: bool, selected_tab: i32) -> bool {
+    (expanded || hovered) && selected_tab == 1
+}
+
+fn format_wifi_status_label(enabled: bool, ssid: Option<&str>) -> String {
+    if !enabled {
+        return "Off".to_owned();
+    }
+    match ssid.map(str::trim).filter(|s| !s.is_empty()) {
+        Some(name) => name.to_owned(),
+        None => "Disconnected".to_owned(),
+    }
+}
+
+fn format_bt_status_label(enabled: bool, devices: &[BtDevice]) -> String {
+    if !enabled {
+        return "Off".to_owned();
+    }
+    let connected: Vec<&BtDevice> = devices.iter().filter(|d| d.connected).collect();
+    match connected.len() {
+        0 => "On".to_owned(),
+        1 => {
+            let name = connected[0].name.trim();
+            if name.is_empty() {
+                "1 connected".to_owned()
+            } else {
+                name.to_owned()
+            }
+        }
+        count => format!("{count} connected"),
+    }
+}
+
+fn map_wifi_entry(net: &WifiNetwork) -> ControlWifiEntry {
+    ControlWifiEntry {
+        ssid: net.ssid.clone().into(),
+        signal: net.signal.min(100) as i32,
+        connected: net.connected,
+        secured: net.security != "open" && net.security != "owe",
+    }
+}
+
+fn map_bt_entry(dev: &BtDevice) -> ControlBtEntry {
+    ControlBtEntry {
+        name: dev.name.clone().into(),
+        connected: dev.connected,
+        address: dev.id.clone().into(),
+    }
+}
+
+enum ControlCommand {
+    SetActive(bool),
+    ToggleWifi,
+    ScanWifi,
+    ConnectWifi(String),
+    ToggleBluetooth,
+    RefreshBluetooth,
+    ToggleBtDevice(String),
+    SetVolume(f32),
+    SetBrightness(u32),
+    Stop,
+}
+
+fn send_control_command(tx: &SyncSender<ControlCommand>, command: ControlCommand) {
+    let _ = tx.try_send(command);
+}
+
+#[derive(Default)]
+struct ControlSnapshot {
+    wifi_enabled: Option<bool>,
+    wifi_status_label: Option<String>,
+    wifi_networks: Option<Vec<ControlWifiEntry>>,
+    bt_enabled: Option<bool>,
+    bt_status_label: Option<String>,
+    bt_devices: Option<Vec<ControlBtEntry>>,
+    volume: Option<(f32, bool)>,
+    volume_muted: Option<bool>,
+    brightness: Option<u32>,
+    cpu_percent: Option<u8>,
+    ram_percent: Option<u8>,
+    battery_percent: Option<u8>,
+}
+
+fn apply_control_snapshot(window: &NotchWindow, snapshot: ControlSnapshot) {
+    if let Some(enabled) = snapshot.wifi_enabled {
+        window.set_wifi_enabled(enabled);
+    }
+    if let Some(label) = snapshot.wifi_status_label {
+        window.set_wifi_status_label(label.into());
+    }
+    if let Some(networks) = snapshot.wifi_networks {
+        window.set_wifi_networks(ModelRc::from(Rc::new(VecModel::from(networks))));
+    }
+    if let Some(enabled) = snapshot.bt_enabled {
+        window.set_bt_enabled(enabled);
+    }
+    if let Some(label) = snapshot.bt_status_label {
+        window.set_bt_status_label(label.into());
+    }
+    if let Some(devices) = snapshot.bt_devices {
+        window.set_bt_devices(ModelRc::from(Rc::new(VecModel::from(devices))));
+    }
+    if let Some((fraction, muted)) = snapshot.volume {
+        window.set_volume_fraction(fraction.clamp(0.0, 1.0));
+        window.set_volume_muted(muted);
+    } else if let Some(muted) = snapshot.volume_muted {
+        window.set_volume_muted(muted);
+    }
+    if let Some(brightness) = snapshot.brightness {
+        window.set_brightness_percent(brightness.min(100) as i32);
+    }
+    if let Some(cpu) = snapshot.cpu_percent {
+        window.set_cpu_percent(i32::from(cpu.min(100)));
+    }
+    if let Some(ram) = snapshot.ram_percent {
+        window.set_ram_percent(i32::from(ram.min(100)));
+    }
+    if let Some(battery) = snapshot.battery_percent {
+        window.set_battery_percent(i32::from(battery.min(100)));
+    }
+}
+
+fn publish_control_snapshot(
+    weak_window: &slint::Weak<NotchWindow>,
+    snapshot: ControlSnapshot,
+) -> bool {
+    let weak = weak_window.clone();
+    slint::invoke_from_event_loop(move || {
+        if let Some(window) = weak.upgrade() {
+            apply_control_snapshot(&window, snapshot);
+        }
+    })
+    .is_ok()
+}
+
+fn collect_wifi_status_snapshot(include_networks: bool) -> ControlSnapshot {
+    let enabled = get_radio_state_sync(RadioKind::WiFi).unwrap_or(false);
+    let ssid = if enabled { connected_ssid() } else { None };
+    let status_label = format_wifi_status_label(enabled, ssid.as_deref());
+    let networks = if include_networks {
+        if enabled {
+            match list_wifi_networks() {
+                Ok(list) => Some(list.networks.iter().map(map_wifi_entry).collect()),
+                Err(error) => {
+                    eprintln!("Could not list Wi-Fi networks: {error}");
+                    Some(Vec::new())
+                }
+            }
+        } else {
+            Some(Vec::new())
+        }
+    } else {
+        None
+    };
+    ControlSnapshot {
+        wifi_enabled: Some(enabled),
+        wifi_status_label: Some(status_label),
+        wifi_networks: networks,
+        ..Default::default()
+    }
+}
+
+fn collect_bt_snapshot(
+    bt_service: &BluetoothService,
+    cached_devices: &mut Vec<BtDevice>,
+) -> ControlSnapshot {
+    let enabled = get_radio_state_sync(RadioKind::Bluetooth).unwrap_or(false);
+    let devices = if enabled {
+        match bt_service.list_devices() {
+            Ok(list) => {
+                *cached_devices = list.clone();
+                list
+            }
+            Err(error) => {
+                eprintln!("Could not list Bluetooth devices: {error}");
+                cached_devices.clone()
+            }
+        }
+    } else {
+        cached_devices.clear();
+        Vec::new()
+    };
+    let status_label = format_bt_status_label(enabled, &devices);
+    ControlSnapshot {
+        bt_enabled: Some(enabled),
+        bt_status_label: Some(status_label),
+        bt_devices: Some(devices.iter().map(map_bt_entry).collect()),
+        ..Default::default()
+    }
+}
+
+fn collect_full_control_snapshot(
+    cpu_sampler: &mut CpuSampler,
+    bt_service: &BluetoothService,
+    cached_bt_devices: &mut Vec<BtDevice>,
+) -> ControlSnapshot {
+    let wifi = collect_wifi_status_snapshot(false);
+    let bt = collect_bt_snapshot(bt_service, cached_bt_devices);
+    let battery = read_battery_status();
+    let battery_percent = if battery.present {
+        battery.percent.min(100)
+    } else {
+        100
+    };
+    ControlSnapshot {
+        wifi_enabled: wifi.wifi_enabled,
+        wifi_status_label: wifi.wifi_status_label,
+        wifi_networks: None,
+        bt_enabled: bt.bt_enabled,
+        bt_status_label: bt.bt_status_label,
+        bt_devices: bt.bt_devices,
+        volume: Some(get_master_volume()),
+        volume_muted: None,
+        brightness: get_brightness(),
+        cpu_percent: Some(cpu_sampler.sample_percent()),
+        ram_percent: Some(read_ram_usage_percent()),
+        battery_percent: Some(battery_percent),
+    }
+}
+
+fn spawn_control_worker(
+    commands: Receiver<ControlCommand>,
+    weak_window: slint::Weak<NotchWindow>,
+) -> thread::JoinHandle<()> {
+    thread::spawn(move || {
+        let com_ok = unsafe { CoInitializeEx(None, COINIT_MULTITHREADED).is_ok() };
+        let mut cpu_sampler = CpuSampler::new();
+        let bt_service = BluetoothService::new(Arc::new(ControlNoopSink));
+        let wifi_watcher = WifiNotificationWatcher::start(Arc::new(ControlNoopSink)).ok();
+        let mut cached_bt_devices: Vec<BtDevice> = Vec::new();
+        let mut active = false;
+
+        let initial =
+            collect_full_control_snapshot(&mut cpu_sampler, &bt_service, &mut cached_bt_devices);
+        if publish_control_snapshot(&weak_window, initial) {
+            loop {
+                let command = if active {
+                    match commands.recv_timeout(Duration::from_secs(2)) {
+                        Ok(cmd) => cmd,
+                        Err(RecvTimeoutError::Timeout) => {
+                            let snapshot = collect_full_control_snapshot(
+                                &mut cpu_sampler,
+                                &bt_service,
+                                &mut cached_bt_devices,
+                            );
+                            if !publish_control_snapshot(&weak_window, snapshot) {
+                                break;
+                            }
+                            continue;
+                        }
+                        Err(RecvTimeoutError::Disconnected) => break,
+                    }
+                } else {
+                    match commands.recv() {
+                        Ok(cmd) => cmd,
+                        Err(_) => break,
+                    }
+                };
+
+                match command {
+                    ControlCommand::SetActive(next) => {
+                        let became_active = next && !active;
+                        active = next;
+                        if became_active {
+                            let snapshot = collect_full_control_snapshot(
+                                &mut cpu_sampler,
+                                &bt_service,
+                                &mut cached_bt_devices,
+                            );
+                            if !publish_control_snapshot(&weak_window, snapshot) {
+                                break;
+                            }
+                        }
+                    }
+                    ControlCommand::ToggleWifi => {
+                        let current = get_radio_state_sync(RadioKind::WiFi).unwrap_or(false);
+                        if let Err(error) = set_radio_state_sync(RadioKind::WiFi, !current) {
+                            eprintln!("Could not toggle Wi-Fi radio: {error}");
+                        }
+                        let snapshot = collect_wifi_status_snapshot(true);
+                        if !publish_control_snapshot(&weak_window, snapshot) {
+                            break;
+                        }
+                    }
+                    ControlCommand::ScanWifi => {
+                        if let Err(error) = scan_wifi_networks() {
+                            eprintln!("Could not scan Wi-Fi networks: {error}");
+                        }
+                        let snapshot = collect_wifi_status_snapshot(true);
+                        if !publish_control_snapshot(&weak_window, snapshot) {
+                            break;
+                        }
+                    }
+                    ControlCommand::ConnectWifi(ssid) => {
+                        let already_connected =
+                            connected_ssid().as_deref() == Some(ssid.as_str());
+                        if already_connected {
+                            if let Err(error) = disconnect_wifi() {
+                                eprintln!("Could not disconnect Wi-Fi '{ssid}': {error}");
+                            }
+                        } else if let Some(watcher) = wifi_watcher.as_ref() {
+                            if let Err(error) = watcher.connect(&ssid, None) {
+                                eprintln!("Could not connect Wi-Fi '{ssid}': {error}");
+                            }
+                        }
+                        let snapshot = collect_wifi_status_snapshot(true);
+                        if !publish_control_snapshot(&weak_window, snapshot) {
+                            break;
+                        }
+                    }
+                    ControlCommand::ToggleBluetooth => {
+                        let current =
+                            get_radio_state_sync(RadioKind::Bluetooth).unwrap_or(false);
+                        if let Err(error) = set_radio_state_sync(RadioKind::Bluetooth, !current) {
+                            eprintln!("Could not toggle Bluetooth radio: {error}");
+                        }
+                        let snapshot = collect_bt_snapshot(&bt_service, &mut cached_bt_devices);
+                        if !publish_control_snapshot(&weak_window, snapshot) {
+                            break;
+                        }
+                    }
+                    ControlCommand::RefreshBluetooth => {
+                        let snapshot = collect_bt_snapshot(&bt_service, &mut cached_bt_devices);
+                        if !publish_control_snapshot(&weak_window, snapshot) {
+                            break;
+                        }
+                    }
+                    ControlCommand::ToggleBtDevice(address) => {
+                        let currently_connected = cached_bt_devices
+                            .iter()
+                            .find(|d| d.id == address)
+                            .is_some_and(|d| d.connected);
+                        if let Err(error) = bt_service.set_connected(&address, !currently_connected)
+                        {
+                            eprintln!("Could not toggle Bluetooth device '{address}': {error}");
+                        }
+                        let snapshot = collect_bt_snapshot(&bt_service, &mut cached_bt_devices);
+                        if !publish_control_snapshot(&weak_window, snapshot) {
+                            break;
+                        }
+                    }
+                    ControlCommand::SetVolume(fraction) => {
+                        set_master_volume(fraction);
+                        let (_, muted) = get_master_volume();
+                        let snapshot = ControlSnapshot {
+                            volume_muted: Some(muted),
+                            ..Default::default()
+                        };
+                        if !publish_control_snapshot(&weak_window, snapshot) {
+                            break;
+                        }
+                    }
+                    ControlCommand::SetBrightness(percent) => {
+                        set_brightness(percent);
+                    }
+                    ControlCommand::Stop => break,
+                }
+            }
+        }
+
+        if let Some(watcher) = wifi_watcher {
+            let _ = watcher.stop();
+        }
+        if com_ok {
+            unsafe { CoUninitialize() };
+        }
+    })
+}
+
 pub fn run() -> Result<(), Box<dyn Error>> {
     let window = NotchWindow::new()?;
     let notification_state = Arc::new(Mutex::new(NotificationUiState::default()));
@@ -1784,6 +2174,16 @@ pub fn run() -> Result<(), Box<dyn Error>> {
 
     let (media_command_tx, media_command_rx) = sync_channel::<MediaCommand>(16);
     spawn_media_worker(media_command_rx, window.as_weak());
+    let (control_commands_tx, control_commands_rx) = sync_channel::<ControlCommand>(32);
+    let control_worker = spawn_control_worker(control_commands_rx, window.as_weak());
+    send_control_command(
+        &control_commands_tx,
+        ControlCommand::SetActive(should_control_poll_be_active(
+            window.get_expanded(),
+            window.get_hover_active(),
+            window.get_selected_tab(),
+        )),
+    );
     let morph_transition: Rc<RefCell<NotchMorphTransitionState>> = Rc::new(RefCell::new(None));
     let morph_timer = Timer::default();
     {
@@ -1854,10 +2254,12 @@ pub fn run() -> Result<(), Box<dyn Error>> {
     let hover_transition = Rc::clone(&morph_transition);
     let hover_weak = window.as_weak();
     let hover_commands = media_command_tx.clone();
+    let hover_control_commands = control_commands_tx.clone();
     let hover_leave_timer = Rc::new(Timer::default());
     let callback_leave_timer = Rc::clone(&hover_leave_timer);
     let callback_transition = Rc::clone(&morph_transition);
     let callback_commands = media_command_tx.clone();
+    let callback_control_commands = control_commands_tx.clone();
     let callback_weak = window.as_weak();
     window.on_hover_changed(move |hovered| {
         if hovered {
@@ -1878,6 +2280,14 @@ pub fn run() -> Result<(), Box<dyn Error>> {
                         window.get_selected_tab(),
                     )),
                 );
+                send_control_command(
+                    &callback_control_commands,
+                    ControlCommand::SetActive(should_control_poll_be_active(
+                        window.get_expanded(),
+                        true,
+                        window.get_selected_tab(),
+                    )),
+                );
             }
         } else {
             if callback_weak
@@ -1889,6 +2299,7 @@ pub fn run() -> Result<(), Box<dyn Error>> {
             let weak = hover_weak.clone();
             let transition = Rc::clone(&hover_transition);
             let commands = hover_commands.clone();
+            let control_commands = hover_control_commands.clone();
             callback_leave_timer.start(
                 TimerMode::SingleShot,
                 Duration::from_millis(140),
@@ -1913,6 +2324,14 @@ pub fn run() -> Result<(), Box<dyn Error>> {
                                 window.get_selected_tab(),
                             )),
                         );
+                        send_control_command(
+                            &control_commands,
+                            ControlCommand::SetActive(should_control_poll_be_active(
+                                window.get_expanded(),
+                                still_inside,
+                                window.get_selected_tab(),
+                            )),
+                        );
                     }
                 },
             );
@@ -1920,6 +2339,7 @@ pub fn run() -> Result<(), Box<dyn Error>> {
     });
     window.on_toggle_expanded({
         let commands = media_command_tx.clone();
+        let control_commands = control_commands_tx.clone();
         let weak = window.as_weak();
         let notification_state = Arc::clone(&notification_state);
         let transition = Rc::clone(&morph_transition);
@@ -1947,6 +2367,14 @@ pub fn run() -> Result<(), Box<dyn Error>> {
                         ),
                     ),
                 );
+                send_control_command(
+                    &control_commands,
+                    ControlCommand::SetActive(should_control_poll_be_active(
+                        window.get_expanded(),
+                        window.get_hover_active(),
+                        window.get_selected_tab(),
+                    )),
+                );
                 if window.get_expanded() && window.get_selected_tab() == 0 {
                     let mut state = notification_state
                         .lock()
@@ -1960,6 +2388,7 @@ pub fn run() -> Result<(), Box<dyn Error>> {
 
     window.on_toggle_pin({
         let commands = media_command_tx.clone();
+        let control_commands = control_commands_tx.clone();
         let weak = window.as_weak();
         let transition = Rc::clone(&morph_transition);
         let leave_timer = Rc::clone(&hover_leave_timer);
@@ -1980,12 +2409,21 @@ pub fn run() -> Result<(), Box<dyn Error>> {
                         window.get_selected_tab(),
                     )),
                 );
+                send_control_command(
+                    &control_commands,
+                    ControlCommand::SetActive(should_control_poll_be_active(
+                        window.get_expanded(),
+                        window.get_hover_active(),
+                        window.get_selected_tab(),
+                    )),
+                );
             }
         }
     });
 
     window.on_focus_requested({
         let commands = media_command_tx.clone();
+        let control_commands = control_commands_tx.clone();
         let weak = window.as_weak();
         let transition = Rc::clone(&morph_transition);
         let leave_timer = Rc::clone(&hover_leave_timer);
@@ -2002,12 +2440,21 @@ pub fn run() -> Result<(), Box<dyn Error>> {
                         window.get_selected_tab(),
                     )),
                 );
+                send_control_command(
+                    &control_commands,
+                    ControlCommand::SetActive(should_control_poll_be_active(
+                        true,
+                        window.get_hover_active(),
+                        window.get_selected_tab(),
+                    )),
+                );
             }
         }
     });
 
     window.on_select_tab({
         let commands = media_command_tx.clone();
+        let control_commands = control_commands_tx.clone();
         let weak = window.as_weak();
         let notification_state = Arc::clone(&notification_state);
         let transition = Rc::clone(&morph_transition);
@@ -2023,6 +2470,14 @@ pub fn run() -> Result<(), Box<dyn Error>> {
                 send_media_command(
                     &commands,
                     MediaCommand::SetVisualizerActive(should_visualizer_be_active(
+                        window.get_expanded(),
+                        window.get_hover_active(),
+                        tab,
+                    )),
+                );
+                send_control_command(
+                    &control_commands,
+                    ControlCommand::SetActive(should_control_poll_be_active(
                         window.get_expanded(),
                         window.get_hover_active(),
                         tab,
@@ -2318,6 +2773,45 @@ pub fn run() -> Result<(), Box<dyn Error>> {
             send_media_command(&commands, MediaCommand::SelectSource(source_id.to_string()))
         }
     });
+    window.on_toggle_wifi({
+        let commands = control_commands_tx.clone();
+        move || send_control_command(&commands, ControlCommand::ToggleWifi)
+    });
+    window.on_scan_wifi({
+        let commands = control_commands_tx.clone();
+        move || send_control_command(&commands, ControlCommand::ScanWifi)
+    });
+    window.on_connect_wifi({
+        let commands = control_commands_tx.clone();
+        move |ssid| send_control_command(&commands, ControlCommand::ConnectWifi(ssid.to_string()))
+    });
+    window.on_toggle_bluetooth({
+        let commands = control_commands_tx.clone();
+        move || send_control_command(&commands, ControlCommand::ToggleBluetooth)
+    });
+    window.on_refresh_bluetooth({
+        let commands = control_commands_tx.clone();
+        move || send_control_command(&commands, ControlCommand::RefreshBluetooth)
+    });
+    window.on_toggle_bt_device({
+        let commands = control_commands_tx.clone();
+        move |address| {
+            send_control_command(&commands, ControlCommand::ToggleBtDevice(address.to_string()))
+        }
+    });
+    window.on_set_volume({
+        let commands = control_commands_tx.clone();
+        move |fraction| send_control_command(&commands, ControlCommand::SetVolume(fraction))
+    });
+    window.on_set_brightness({
+        let commands = control_commands_tx.clone();
+        move |percent| {
+            send_control_command(
+                &commands,
+                ControlCommand::SetBrightness(percent.clamp(0, 100) as u32),
+            )
+        }
+    });
     window.on_refresh_weather({
         let refresh = weather_refresh_tx.clone();
         let weak = window.as_weak();
@@ -2459,6 +2953,10 @@ pub fn run() -> Result<(), Box<dyn Error>> {
     }
     if let Err(error) = notification_service.stop_listener() {
         eprintln!("Could not stop Windows notification listener: {error}");
+    }
+    let _ = control_commands_tx.send(ControlCommand::Stop);
+    if control_worker.join().is_err() {
+        eprintln!("Control worker panicked");
     }
     drop(appbar);
     result?;
@@ -2743,5 +3241,83 @@ mod calendar_tests {
         )])));
         assert_eq!(weather_city_label(""), "Indonesia");
         assert_eq!(weather_city_label("Jakarta"), "Jakarta");
+    }
+
+    #[test]
+    fn control_poll_follows_control_tab_visibility() {
+        assert!(!should_control_poll_be_active(false, false, 1));
+        assert!(should_control_poll_be_active(false, true, 1));
+        assert!(should_control_poll_be_active(true, false, 1));
+        assert!(!should_control_poll_be_active(true, true, 2));
+    }
+
+    #[test]
+    fn wifi_and_bt_status_labels_format_states() {
+        assert_eq!(format_wifi_status_label(false, Some("Home")), "Off");
+        assert_eq!(format_wifi_status_label(true, None), "Disconnected");
+        assert_eq!(format_wifi_status_label(true, Some("  ")), "Disconnected");
+        assert_eq!(format_wifi_status_label(true, Some("BloomNet")), "BloomNet");
+
+        let dev1 = BtDevice {
+            id: "bt-1".into(),
+            name: "AirPods".into(),
+            kind: "audio",
+            connected: true,
+            battery: None,
+            can_connect: true,
+        };
+        let dev2 = BtDevice {
+            id: "bt-2".into(),
+            name: "Mouse".into(),
+            kind: "mouse",
+            connected: false,
+            battery: None,
+            can_connect: false,
+        };
+        assert_eq!(format_bt_status_label(false, std::slice::from_ref(&dev1)), "Off");
+        assert_eq!(format_bt_status_label(true, std::slice::from_ref(&dev2)), "On");
+        assert_eq!(
+            format_bt_status_label(true, &[dev1.clone(), dev2]),
+            "AirPods"
+        );
+        let mut dev3 = dev1.clone();
+        dev3.id = "bt-3".into();
+        assert_eq!(format_bt_status_label(true, &[dev1, dev3]), "2 connected");
+    }
+
+    #[test]
+    fn control_entries_map_wifi_and_bt_fields() {
+        let wifi = map_wifi_entry(&WifiNetwork {
+            ssid: "Studio".into(),
+            signal: 120,
+            security: "wpa2",
+            connected: true,
+            saved: true,
+        });
+        assert_eq!(wifi.ssid.as_str(), "Studio");
+        assert_eq!(wifi.signal, 100);
+        assert!(wifi.connected);
+        assert!(wifi.secured);
+
+        let open_wifi = map_wifi_entry(&WifiNetwork {
+            ssid: "Guest".into(),
+            signal: 45,
+            security: "open",
+            connected: false,
+            saved: false,
+        });
+        assert!(!open_wifi.secured);
+
+        let bt = map_bt_entry(&BtDevice {
+            id: "dev-addr-1".into(),
+            name: "Headphones".into(),
+            kind: "audio",
+            connected: true,
+            battery: Some(80),
+            can_connect: true,
+        });
+        assert_eq!(bt.name.as_str(), "Headphones");
+        assert_eq!(bt.address.as_str(), "dev-addr-1");
+        assert!(bt.connected);
     }
 }

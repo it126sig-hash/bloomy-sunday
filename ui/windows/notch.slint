@@ -1,5 +1,6 @@
 import "../assets/fonts/Syne-Variable.ttf";
 import { CalendarPanel, TodoEntry } from "../panels/calendar_panel.slint";
+import { ControlPanel, ControlWifiEntry, ControlBtEntry } from "../panels/control_panel.slint";
 import { MediaWidget, MediaSourceEntry } from "../panels/media_widget.slint";
 import { NotificationPanel, NotificationEntry } from "../panels/notification_panel.slint";
 import { ShelfPanel, ShelfEntry } from "../panels/shelf_panel.slint";
@@ -56,6 +57,18 @@ export component NotchWindow inherits Window {
     in property <bool> shelf-drag-hovering;
     in property <int> calendar-selected-day;
     in property <string> calendar-holiday-label;
+    in property <bool> wifi-enabled: false;
+    in property <string> wifi-status-label: "Off";
+    in property <[ControlWifiEntry]> wifi-networks;
+    in property <bool> bt-enabled: false;
+    in property <string> bt-status-label: "Off";
+    in property <[ControlBtEntry]> bt-devices;
+    in-out property <float> volume-fraction: 0.5;
+    in property <bool> volume-muted: false;
+    in-out property <int> brightness-percent: 50;
+    in property <int> cpu-percent: 0;
+    in property <int> ram-percent: 0;
+    in property <int> battery-percent: 100;
     property <bool> media-pulse: false;
     property <bool> tab-scroll-ready: true;
 
@@ -87,6 +100,14 @@ export component NotchWindow inherits Window {
     callback clear-shelf();
     callback prune-shelf();
     callback begin-shelf-drag(string);
+    callback toggle-wifi();
+    callback scan-wifi();
+    callback connect-wifi(string);
+    callback toggle-bluetooth();
+    callback refresh-bluetooth();
+    callback toggle-bt-device(string);
+    callback set-volume(float);
+    callback set-brightness(int);
 
     function activate-tab(index: int) {
         root.selected-tab = index;
@@ -96,6 +117,15 @@ export component NotchWindow inherits Window {
             root.expanded = true;
             root.toggle-expanded();
         }
+    }
+
+    function cycle-tab(step: int) {
+        if (step > 0) {
+            root.selected-tab = root.selected-tab == 4 ? 0 : root.selected-tab + 1;
+        } else {
+            root.selected-tab = root.selected-tab == 0 ? 4 : root.selected-tab - 1;
+        }
+        root.select-tab(root.selected-tab);
     }
 
     shell-root := Rectangle {
@@ -193,6 +223,23 @@ export component NotchWindow inherits Window {
                 root.hover-changed(self.has-hover);
             }
             clicked => { root.focus-requested(); }
+            scroll-event(event) => {
+                if (!(root.expanded || root.hover-active)) {
+                    return reject;
+                }
+                if (abs(event.delta-y) < 2px && abs(event.delta-x) < 2px) {
+                    return reject;
+                }
+                if (root.tab-scroll-ready) {
+                    root.tab-scroll-ready = false;
+                    root.cycle-tab(
+                        abs(event.delta-y) >= abs(event.delta-x)
+                            ? (event.delta-y < 0px ? 1 : -1)
+                            : (event.delta-x < 0px ? 1 : -1)
+                    );
+                }
+                return accept;
+            }
         }
 
         Rectangle {
@@ -463,18 +510,6 @@ export component NotchWindow inherits Window {
                                 clicked => {
                                     root.activate-tab(index);
                                 }
-                                scroll-event(event) => {
-                                    if (!root.expanded || event.delta-y == 0px) {
-                                        return reject;
-                                    }
-                                    if (root.tab-scroll-ready) {
-                                        root.tab-scroll-ready = false;
-                                        root.activate-tab(event.delta-y < 0px
-                                            ? (root.selected-tab == 4 ? 0 : root.selected-tab + 1)
-                                            : (root.selected-tab == 0 ? 4 : root.selected-tab - 1));
-                                    }
-                                    return accept;
-                                }
                             }
                         }
                     }
@@ -563,6 +598,33 @@ export component NotchWindow inherits Window {
                 background: transparent;
                 opacity: root.panel-content-opacity;
 
+                if root.selected-tab == 1: ControlPanel {
+                    x: 8px;
+                    y: 8px;
+                    width: parent.width - 16px;
+                    height: parent.height - 16px;
+                    wifi-enabled: root.wifi-enabled;
+                    wifi-status-label: root.wifi-status-label;
+                    wifi-networks: root.wifi-networks;
+                    bt-enabled: root.bt-enabled;
+                    bt-status-label: root.bt-status-label;
+                    bt-devices: root.bt-devices;
+                    volume-fraction <=> root.volume-fraction;
+                    volume-muted: root.volume-muted;
+                    brightness-percent <=> root.brightness-percent;
+                    cpu-percent: root.cpu-percent;
+                    ram-percent: root.ram-percent;
+                    battery-percent: root.battery-percent;
+                    toggle-wifi => { root.toggle-wifi(); }
+                    scan-wifi => { root.scan-wifi(); }
+                    connect-wifi(ssid) => { root.connect-wifi(ssid); }
+                    toggle-bluetooth => { root.toggle-bluetooth(); }
+                    refresh-bluetooth => { root.refresh-bluetooth(); }
+                    toggle-bt-device(address) => { root.toggle-bt-device(address); }
+                    set-volume(value) => { root.set-volume(value); }
+                    set-brightness(value) => { root.set-brightness(value); }
+                }
+
                 if root.selected-tab == 2: MediaWidget {
                     x: 8px;
                     y: 8px;
@@ -645,16 +707,6 @@ export component NotchWindow inherits Window {
                     clear-all => { root.clear-shelf(); }
                     prune-missing => { root.prune-shelf(); }
                     begin-drag(id) => { root.begin-shelf-drag(id); }
-                }
-
-                if root.selected-tab != 4 && root.selected-tab != 3 && root.selected-tab != 2 && root.selected-tab != 0: Text {
-                    x: 18px;
-                    y: 18px;
-                    text: root.selected-tab == 0 ? "Notifications" : root.selected-tab == 1 ? "Control" : root.selected-tab == 2 ? "Media" : "Shelf";
-                    color: #f1f5fb;
-                    font-family: "Syne";
-                    font-size: 18px;
-                    font-weight: 700;
                 }
             }
         }

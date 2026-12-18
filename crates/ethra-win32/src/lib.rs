@@ -13,6 +13,7 @@ pub mod peek;
 pub mod radio;
 pub mod shelf;
 pub mod shelf_preview;
+pub mod system_metrics;
 pub mod tray;
 pub mod thumbnail;
 pub mod wifi;
