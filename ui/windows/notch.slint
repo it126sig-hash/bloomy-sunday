@@ -90,6 +90,7 @@ export component NotchWindow inherits Window {
     callback media-seek(float);
     callback media-select-source(string);
     callback request-notification-access();
+    callback open-action-center();
     callback clear-notifications();
     callback remove-notification(int);
     callback open-notification-app(string);
@@ -658,6 +659,7 @@ export component NotchWindow inherits Window {
                     access-status: root.notification-access-status;
                     unread-count: root.notification-unread-count;
                     request-access => { root.request-notification-access(); }
+                    open-action-center => { root.open-action-center(); }
                     clear-all => { root.clear-notifications(); }
                     remove-notification(id) => { root.remove-notification(id); }
                     open-app(id) => { root.open-notification-app(id); }

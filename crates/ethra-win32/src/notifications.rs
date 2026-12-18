@@ -2,6 +2,9 @@ use ethra_core::events::{EventSink, ShellEvent, WindowsNotificationPayload};
 use std::future::Future;
 use std::sync::{Arc, Condvar, Mutex, MutexGuard};
 use windows::Foundation::TypedEventHandler;
+use windows::Win32::UI::Input::KeyboardAndMouse::{
+    SendInput, INPUT, INPUT_0, INPUT_KEYBOARD, KEYBDINPUT, KEYEVENTF_KEYUP, VIRTUAL_KEY, VK_LWIN,
+};
 use windows::Win32::UI::Shell::ShellExecuteW;
 use windows::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
 use windows::UI::Notifications::Management::{
@@ -161,25 +164,7 @@ impl WindowsNotificationService {
     pub fn open_notification_app(&self, app_id: &str) -> Result<(), String> {
         let app_id = validate_app_id(app_id)?;
         let target = format!("shell:AppsFolder\\{app_id}");
-        let verb: Vec<u16> = "open".encode_utf16().chain(std::iter::once(0)).collect();
-        let target: Vec<u16> = target.encode_utf16().chain(std::iter::once(0)).collect();
-        let result = unsafe {
-            ShellExecuteW(
-                None,
-                windows::core::PCWSTR(verb.as_ptr()),
-                windows::core::PCWSTR(target.as_ptr()),
-                None,
-                None,
-                SW_SHOWNORMAL,
-            )
-        };
-        if result.0 as usize <= 32 {
-            return Err(format!(
-                "Windows could not open the notification app ({})",
-                result.0 as usize
-            ));
-        }
-        Ok(())
+        shell_execute_open(&target, "the notification app")
     }
 
     /// Stops the listener and unregisters its WinRT callback. Concurrent calls
@@ -256,6 +241,61 @@ impl WindowsNotificationService {
         lifecycle.registration = Some((listener, token));
         Ok(())
     }
+}
+
+/// Opens the Windows Notifications & Actions settings page (`ms-settings:notifications`).
+pub fn open_notification_settings() -> Result<(), String> {
+    shell_execute_open("ms-settings:notifications", "Windows notification settings")
+}
+
+/// Opens the Windows Notification / Action Center via `Win+N`.
+pub fn open_action_center() -> Result<(), String> {
+    let press = |vk: VIRTUAL_KEY, up: bool| INPUT {
+        r#type: INPUT_KEYBOARD,
+        Anonymous: INPUT_0 {
+            ki: KEYBDINPUT {
+                wVk: vk,
+                wScan: 0,
+                dwFlags: if up { KEYEVENTF_KEYUP } else { Default::default() },
+                time: 0,
+                dwExtraInfo: 0,
+            },
+        },
+    };
+    let n_key = VIRTUAL_KEY(0x4E);
+    let inputs = [
+        press(VK_LWIN, false),
+        press(n_key, false),
+        press(n_key, true),
+        press(VK_LWIN, true),
+    ];
+    let sent = unsafe { SendInput(&inputs, std::mem::size_of::<INPUT>() as i32) };
+    if sent != inputs.len() as u32 {
+        return Err("Windows did not accept the Win+N shortcut".to_string());
+    }
+    Ok(())
+}
+
+fn shell_execute_open(target: &str, error_context: &str) -> Result<(), String> {
+    let verb: Vec<u16> = "open".encode_utf16().chain(std::iter::once(0)).collect();
+    let target: Vec<u16> = target.encode_utf16().chain(std::iter::once(0)).collect();
+    let result = unsafe {
+        ShellExecuteW(
+            None,
+            windows::core::PCWSTR(verb.as_ptr()),
+            windows::core::PCWSTR(target.as_ptr()),
+            None,
+            None,
+            SW_SHOWNORMAL,
+        )
+    };
+    if result.0 as usize <= 32 {
+        return Err(format!(
+            "Windows could not open {error_context} ({})",
+            result.0 as usize
+        ));
+    }
+    Ok(())
 }
 
 fn current_listener() -> Result<UserNotificationListener, String> {

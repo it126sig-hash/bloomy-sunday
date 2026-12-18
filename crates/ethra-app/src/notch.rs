@@ -12,7 +12,10 @@ use ethra_win32::audio::{LoopbackAudioCapture, get_master_volume, set_master_vol
 use ethra_win32::bluetooth::{BluetoothService, BtDevice};
 use ethra_win32::brightness::{get_brightness, set_brightness};
 use ethra_win32::media::{MediaSessionClient, MediaSnapshot};
-use ethra_win32::notifications::WindowsNotificationService;
+use ethra_win32::notifications::{
+    NotificationAccessStatus, WindowsNotificationService, open_action_center,
+    open_notification_settings,
+};
 use ethra_win32::radio::{get_radio_state_sync, set_radio_state_sync};
 use ethra_win32::system_metrics::{CpuSampler, read_battery_status, read_ram_usage_percent};
 use ethra_win32::wifi::{
@@ -35,20 +38,23 @@ use std::rc::Rc;
 use std::sync::mpsc::{Receiver, RecvTimeoutError, SyncSender, sync_channel};
 use std::sync::{Arc, Mutex};
 use std::thread;
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use windows::Devices::Radios::RadioKind;
+use windows::Win32::Foundation::{HWND, POINT, RECT};
 use windows::Win32::System::Com::{COINIT_MULTITHREADED, CoInitializeEx, CoUninitialize};
 use windows::Win32::System::SystemInformation::GetLocalTime;
-use windows::Win32::Foundation::{POINT, RECT};
 use windows::Win32::UI::Input::KeyboardAndMouse::{GetAsyncKeyState, VK_LBUTTON};
 use windows::Win32::UI::WindowsAndMessaging::{
-    GetCursorPos, GetWindowRect, SWP_NOACTIVATE, SWP_NOZORDER, SetWindowPos,
+    GWL_EXSTYLE, GetCursorPos, GetWindowLongPtrW, GetWindowRect, SWP_NOACTIVATE, SWP_NOZORDER,
+    SetForegroundWindow, SetWindowLongPtrW, SetWindowPos, WS_EX_NOACTIVATE,
 };
 
 #[derive(Default)]
 struct NotificationUiState {
     notifications: Vec<WindowsNotificationPayload>,
     unread_ids: HashSet<String>,
+    seen_ids: HashSet<String>,
+    initialized: bool,
     access_status: String,
 }
 
@@ -65,7 +71,31 @@ fn parse_notification(value: &Value) -> Option<WindowsNotificationPayload> {
     })
 }
 
+fn current_unix_ms() -> i64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|duration| duration.as_millis() as i64)
+        .unwrap_or(0)
+}
+
+fn format_relative_timestamp(timestamp_ms: i64, now_ms: i64) -> String {
+    if timestamp_ms <= 0 || now_ms <= 0 {
+        return String::new();
+    }
+    let diff_secs = now_ms.saturating_sub(timestamp_ms).max(0) / 1000;
+    if diff_secs < 60 {
+        "Just now".to_owned()
+    } else if diff_secs < 3600 {
+        format!("{}m ago", diff_secs / 60)
+    } else if diff_secs < 86_400 {
+        format!("{}h ago", diff_secs / 3600)
+    } else {
+        format!("{}d ago", diff_secs / 86_400)
+    }
+}
+
 fn render_notifications(window: &NotchWindow, state: &NotificationUiState) {
+    let now_ms = current_unix_ms();
     let entries = state
         .notifications
         .iter()
@@ -76,7 +106,7 @@ fn render_notifications(window: &NotchWindow, state: &NotificationUiState) {
             app_name: notification.app_name.clone().into(),
             title: notification.title.clone().into(),
             body: notification.body.clone().into(),
-            timestamp: notification.timestamp.to_string().into(),
+            timestamp: format_relative_timestamp(notification.timestamp, now_ms).into(),
         })
         .collect::<Vec<_>>();
     window.set_notification_items(ModelRc::from(Rc::new(VecModel::from(entries))));
@@ -107,11 +137,15 @@ fn upsert_notification(
     state
         .notifications
         .retain(|item| item.id != notification.id);
+    state.seen_ids.insert(notification.id.clone());
     if unread {
         state.unread_ids.insert(notification.id.clone());
     }
     state.notifications.insert(0, notification);
     state.notifications.truncate(100);
+    state
+        .seen_ids
+        .retain(|id| state.notifications.iter().any(|item| item.id == *id));
     state
         .unread_ids
         .retain(|id| state.notifications.iter().any(|item| item.id == *id));
@@ -146,6 +180,10 @@ fn publish_notification_snapshot(
             .error
             .map(|error| format!("error: {error}"))
             .unwrap_or(snapshot.access_status);
+        let window_opt = weak_window.upgrade();
+        let is_visible = window_opt
+            .as_ref()
+            .is_some_and(|window| window.get_expanded() && window.get_selected_tab() == 0);
         if let Some(notifications) = snapshot.notifications {
             state.notifications = notifications;
             let ids: HashSet<String> = state
@@ -153,9 +191,20 @@ fn publish_notification_snapshot(
                 .iter()
                 .map(|item| item.id.clone())
                 .collect();
+            if state.initialized {
+                for id in &ids {
+                    if state.seen_ids.insert(id.clone()) && !is_visible {
+                        state.unread_ids.insert(id.clone());
+                    }
+                }
+            } else {
+                state.seen_ids.extend(ids.iter().cloned());
+                state.initialized = true;
+            }
+            state.seen_ids.retain(|id| ids.contains(id));
             state.unread_ids.retain(|id| ids.contains(id));
         }
-        if let Some(window) = weak_window.upgrade() {
+        if let Some(window) = window_opt {
             render_notifications(&window, &state);
         }
     });
@@ -197,30 +246,125 @@ fn spawn_notification_worker(
         };
         refresh();
 
-        while let Ok(command) = commands.recv() {
-            match command {
-                NotificationCommand::Refresh => refresh(),
-                NotificationCommand::Clear => {
+        loop {
+            match commands.recv_timeout(Duration::from_secs(3)) {
+                Ok(NotificationCommand::Refresh) | Err(RecvTimeoutError::Timeout) => refresh(),
+                Ok(NotificationCommand::Clear) => {
                     if let Err(error) = service.clear_notifications() {
                         eprintln!("Could not clear notifications: {error}");
                     }
                 }
-                NotificationCommand::Remove(windows_id) => {
+                Ok(NotificationCommand::Remove(windows_id)) => {
                     if let Err(error) = service.remove_notification(windows_id) {
                         eprintln!("Could not remove notification: {error}");
                     }
                 }
-                NotificationCommand::Open(app_id) => {
+                Ok(NotificationCommand::Open(app_id)) => {
                     if let Err(error) = service.open_notification_app(&app_id) {
                         eprintln!("Could not open notification app: {error}");
                     }
                 }
-                NotificationCommand::Stop => break,
+                Ok(NotificationCommand::Stop) | Err(RecvTimeoutError::Disconnected) => break,
             }
         }
 
         unsafe { CoUninitialize() };
     })
+}
+
+fn temporarily_allow_activation(hwnd: HWND) -> Option<isize> {
+    if hwnd.0.is_null() {
+        return None;
+    }
+    unsafe {
+        let ex_style = GetWindowLongPtrW(hwnd, GWL_EXSTYLE);
+        let no_activate = WS_EX_NOACTIVATE.0 as isize;
+        if (ex_style & no_activate) != 0 {
+            SetWindowLongPtrW(hwnd, GWL_EXSTYLE, ex_style & !no_activate);
+        }
+        let _ = SetForegroundWindow(hwnd);
+        Some(ex_style)
+    }
+}
+
+fn restore_window_ex_style(hwnd: HWND, ex_style: isize) {
+    if hwnd.0.is_null() {
+        return;
+    }
+    unsafe {
+        SetWindowLongPtrW(hwnd, GWL_EXSTYLE, ex_style);
+    }
+}
+
+fn trigger_notification_access_request(
+    window: &NotchWindow,
+    service: &Arc<WindowsNotificationService>,
+    state: &Arc<Mutex<NotificationUiState>>,
+    commands: &SyncSender<NotificationCommand>,
+    activate_and_fallback: bool,
+) {
+    let weak = window.as_weak();
+    let hwnd_and_style = if activate_and_fallback {
+        hwnd_from_handle(&window.window().window_handle())
+            .and_then(|hwnd| temporarily_allow_activation(hwnd).map(|style| (hwnd, style)))
+    } else {
+        None
+    };
+    match service.begin_access_request() {
+        Ok(request) => {
+            let service = Arc::clone(service);
+            let state = Arc::clone(state);
+            let commands = commands.clone();
+            let _ = slint::spawn_local(async move {
+                let status = service.complete_access_request(request).await;
+                if let Some((hwnd, style)) = hwnd_and_style {
+                    restore_window_ex_style(hwnd, style);
+                }
+                let mut current = state
+                    .lock()
+                    .unwrap_or_else(|poisoned| poisoned.into_inner());
+                let should_open_settings = match &status {
+                    Ok(NotificationAccessStatus::Allowed) => false,
+                    Ok(NotificationAccessStatus::Denied | NotificationAccessStatus::NotRequested)
+                    | Err(_) => activate_and_fallback,
+                };
+                current.access_status = match status {
+                    Ok(status) => status.as_str().to_owned(),
+                    Err(error) => format!("error: {error}"),
+                };
+                let granted = current.access_status == "allowed";
+                if let Some(window) = weak.upgrade() {
+                    render_notifications(&window, &current);
+                }
+                drop(current);
+                if granted {
+                    let _ = commands.try_send(NotificationCommand::Refresh);
+                } else if should_open_settings {
+                    if let Err(error) = open_notification_settings() {
+                        eprintln!("Could not open Windows notification settings: {error}");
+                    }
+                }
+            });
+        }
+        Err(error) => {
+            if let Some((hwnd, style)) = hwnd_and_style {
+                restore_window_ex_style(hwnd, style);
+            }
+            let mut current = state
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner());
+            current.access_status = format!("error: {error}");
+            if let Some(window) = weak.upgrade() {
+                render_notifications(&window, &current);
+            }
+            drop(current);
+            if activate_and_fallback {
+                if let Err(open_error) = open_notification_settings() {
+                    eprintln!("Could not open Windows notification settings: {open_error}");
+                }
+            }
+        }
+    }
 }
 
 const SHELF_PERSIST_KEY: &str = "bloom-shelf-persist";
@@ -1948,6 +2092,8 @@ pub fn run() -> Result<(), Box<dyn Error>> {
         let snapshot = NotificationUiState {
             notifications: state.notifications.clone(),
             unread_ids: state.unread_ids.clone(),
+            seen_ids: state.seen_ids.clone(),
+            initialized: state.initialized,
             access_status: state.access_status.clone(),
         };
         drop(state);
@@ -2149,6 +2295,18 @@ pub fn run() -> Result<(), Box<dyn Error>> {
     } else {
         None
     };
+    if matches!(
+        notification_service.access_status(),
+        Ok(NotificationAccessStatus::NotRequested)
+    ) {
+        trigger_notification_access_request(
+            &window,
+            &notification_service,
+            &notification_state,
+            &notification_commands_tx,
+            false,
+        );
+    }
     // Apply once now and again after Winit has started processing events.
     // The native position request can be ignored during initial window setup,
     // leaving the Notch centered until the next resize or user interaction.
@@ -2499,39 +2657,25 @@ pub fn run() -> Result<(), Box<dyn Error>> {
         let state = Arc::clone(&notification_state);
         let commands = notification_commands_tx.clone();
         let weak = window.as_weak();
-        move || match service.begin_access_request() {
-            Ok(request) => {
-                let service = Arc::clone(&service);
-                let state = Arc::clone(&state);
-                let commands = commands.clone();
-                let weak = weak.clone();
-                let _ = slint::spawn_local(async move {
-                    let status = service.complete_access_request(request).await;
-                    let mut current = state
-                        .lock()
-                        .unwrap_or_else(|poisoned| poisoned.into_inner());
-                    current.access_status = match status {
-                        Ok(status) => status.as_str().to_owned(),
-                        Err(error) => format!("error: {error}"),
-                    };
-                    let granted = current.access_status == "allowed";
-                    if let Some(window) = weak.upgrade() {
-                        render_notifications(&window, &current);
-                    }
-                    drop(current);
-                    if granted {
-                        let _ = commands.try_send(NotificationCommand::Refresh);
-                    }
-                });
+        move || {
+            if let Some(window) = weak.upgrade() {
+                trigger_notification_access_request(&window, &service, &state, &commands, true);
             }
-            Err(error) => {
-                let mut current = state
-                    .lock()
-                    .unwrap_or_else(|poisoned| poisoned.into_inner());
-                current.access_status = format!("error: {error}");
-                if let Some(window) = weak.upgrade() {
-                    render_notifications(&window, &current);
-                }
+        }
+    });
+    window.on_open_action_center({
+        let state = Arc::clone(&notification_state);
+        let weak = window.as_weak();
+        move || {
+            if let Err(error) = open_action_center() {
+                eprintln!("Could not open Windows Action Center: {error}");
+            }
+            let mut state = state
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner());
+            state.unread_ids.clear();
+            if let Some(window) = weak.upgrade() {
+                render_notifications(&window, &state);
             }
         }
     });
@@ -3319,5 +3463,20 @@ mod calendar_tests {
         assert_eq!(bt.name.as_str(), "Headphones");
         assert_eq!(bt.address.as_str(), "dev-addr-1");
         assert!(bt.connected);
+    }
+
+    #[test]
+    fn relative_timestamp_formats_seconds_minutes_hours_and_days() {
+        let now = 1_700_000_000_000;
+        assert_eq!(format_relative_timestamp(0, now), "");
+        assert_eq!(format_relative_timestamp(now, now), "Just now");
+        assert_eq!(format_relative_timestamp(now - 59_000, now), "Just now");
+        assert_eq!(format_relative_timestamp(now + 5_000, now), "Just now");
+        assert_eq!(format_relative_timestamp(now - 60_000, now), "1m ago");
+        assert_eq!(format_relative_timestamp(now - 3_599_000, now), "59m ago");
+        assert_eq!(format_relative_timestamp(now - 3_600_000, now), "1h ago");
+        assert_eq!(format_relative_timestamp(now - 82_800_000, now), "23h ago");
+        assert_eq!(format_relative_timestamp(now - 86_400_000, now), "1d ago");
+        assert_eq!(format_relative_timestamp(now - 604_800_000, now), "7d ago");
     }
 }
