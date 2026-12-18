@@ -26,7 +26,7 @@ use ethra_win32::window::{apply_overlay_styles, get_target_monitor_rect, hwnd_fr
 use serde_json::{Value, json};
 use slint::winit_030::WinitWindowAccessor;
 use slint::{
-    ComponentHandle, Image, ModelRc, PhysicalPosition, Rgba8Pixel, SharedPixelBuffer, Timer,
+    ComponentHandle, Image, Model, ModelRc, PhysicalPosition, Rgba8Pixel, SharedPixelBuffer, Timer,
     TimerMode, VecModel,
 };
 use std::cell::RefCell;
@@ -1177,19 +1177,55 @@ struct NotchMorphTransition {
 type NotchMorphTransitionState = Option<NotchMorphTransition>;
 
 const NOTCH_MORPH_DURATION: Duration = Duration::from_millis(220);
+const TAB_SWITCH_DURATION: Duration = Duration::from_millis(190);
+const TAB_SWITCH_SLIDE_PX: f32 = 28.0;
+
+#[derive(Clone, Copy, Debug)]
+struct TabSwitchTransition {
+    started: Instant,
+    direction: f32,
+}
 
 fn smoothstep_progress(progress: f32) -> f32 {
     let t = progress.clamp(0.0, 1.0);
     t * t * (3.0 - 2.0 * t)
 }
 
+fn ease_out_cubic(progress: f32) -> f32 {
+    let inv = 1.0 - progress.clamp(0.0, 1.0);
+    1.0 - inv * inv * inv
+}
+
+fn idle_shell_width(media_playing: bool, has_shelf: bool, has_unread: bool) -> u32 {
+    176 + if media_playing { 34 } else { 0 }
+        + if has_shelf { 36 } else { 0 }
+        + if has_unread { 26 } else { 0 }
+}
+
 fn notch_window_size(expanded: bool, selected_tab: i32) -> NotchWindowSize {
     if !expanded {
-        (254, 44)
+        (176, 44)
     } else if selected_tab == 3 {
         (460, 260)
     } else {
         (460, 220)
+    }
+}
+
+fn notch_window_size_for_window(
+    window: &NotchWindow,
+    expanded: bool,
+    selected_tab: i32,
+) -> NotchWindowSize {
+    if !expanded {
+        let idle_width = idle_shell_width(
+            window.get_media_is_playing(),
+            window.get_shelf_items().row_count() > 0,
+            window.get_notification_unread_count() > 0,
+        );
+        (idle_width, 44)
+    } else {
+        notch_window_size(true, selected_tab)
     }
 }
 
@@ -1224,7 +1260,8 @@ fn cursor_is_within_notch(window: &NotchWindow, bounds: ScreenRect, bottom: bool
     };
     let mut cursor = POINT::default();
     let mut current_rect = RECT::default();
-    let (target_width, target_height) = notch_window_size(true, window.get_selected_tab());
+    let (target_width, target_height) =
+        notch_window_size_for_window(window, true, window.get_selected_tab());
     let (target_left, target_top) = notch_window_position(
         bounds,
         target_width as i32,
@@ -1261,10 +1298,10 @@ fn begin_notch_morph(
     expanded: bool,
     selected_tab: i32,
 ) {
-    let target = notch_window_size(expanded, selected_tab);
+    let target = notch_window_size_for_window(window, expanded, selected_tab);
     let size = window.window().size();
     let current = (size.width, size.height);
-    let idle = notch_window_size(false, selected_tab);
+    let idle = notch_window_size_for_window(window, false, selected_tab);
     if current == target {
         *transition.borrow_mut() = None;
         let is_open = target != idle;
@@ -2388,9 +2425,12 @@ pub fn run() -> Result<(), Box<dyn Error>> {
         )),
     );
     let morph_transition: Rc<RefCell<NotchMorphTransitionState>> = Rc::new(RefCell::new(None));
+    let tab_switch_transition: Rc<RefCell<Option<TabSwitchTransition>>> =
+        Rc::new(RefCell::new(None));
     let morph_timer = Timer::default();
     {
         let transition = Rc::clone(&morph_transition);
+        let tab_transition = Rc::clone(&tab_switch_transition);
         let weak = window.as_weak();
         let morph_shelf_state = Arc::clone(&shelf_state);
         let morph_self_drag_active = Arc::clone(&self_drag_active);
@@ -2411,12 +2451,48 @@ pub fn run() -> Result<(), Box<dyn Error>> {
                 });
             left_button_was_down = left_button_is_down;
 
+            if let Some(tab_anim) = *tab_transition.borrow() {
+                if let Some(window) = weak.upgrade() {
+                    let progress = (tab_anim.started.elapsed().as_secs_f32()
+                        / TAB_SWITCH_DURATION.as_secs_f32())
+                    .clamp(0.0, 1.0);
+                    let eased = ease_out_cubic(progress);
+                    window.set_tab_content_opacity(eased);
+                    window.set_tab_content_offset_x(
+                        tab_anim.direction * TAB_SWITCH_SLIDE_PX * (1.0 - eased),
+                    );
+                    if progress >= 1.0 {
+                        window.set_tab_content_opacity(1.0);
+                        window.set_tab_content_offset_x(0.0);
+                        *tab_transition.borrow_mut() = None;
+                    }
+                }
+            }
+
             let Some(active) = *transition.borrow() else {
                 if outside_click {
                     if let Some(window) = weak.upgrade() {
                         window.set_expanded(false);
                         window.set_hover_active(false);
                         begin_notch_morph(&window, &transition, window.get_hover_active(), window.get_selected_tab());
+                    }
+                } else if let Some(window) = weak.upgrade() {
+                    if !(window.get_expanded() || window.get_hover_active()) {
+                        let expected = notch_window_size_for_window(
+                            &window,
+                            false,
+                            window.get_selected_tab(),
+                        );
+                        let current = window.window().size();
+                        if (current.width, current.height) != expected {
+                            set_notch_window_bounds(
+                                &window,
+                                bounds,
+                                expected.0,
+                                expected.1,
+                                bottom,
+                            );
+                        }
                     }
                 }
                 return;
@@ -2449,7 +2525,8 @@ pub fn run() -> Result<(), Box<dyn Error>> {
             window.set_shell_open_progress(shell_progress.clamp(0.0, 1.0));
             set_notch_window_bounds(&window, bounds, width, height, bottom);
             if progress >= 1.0 {
-                let is_open = active.target != notch_window_size(false, window.get_selected_tab());
+                let is_open = active.target
+                    != notch_window_size_for_window(&window, false, window.get_selected_tab());
                 window.set_panel_content_opacity(if is_open { 1.0 } else { 0.0 });
                 window.set_shell_open_progress(active.shell_progress_target);
                 window.set_panel_content_visible(is_open);
@@ -2674,15 +2751,25 @@ pub fn run() -> Result<(), Box<dyn Error>> {
         let weak = window.as_weak();
         let notification_state = Arc::clone(&notification_state);
         let transition = Rc::clone(&morph_transition);
+        let tab_transition = Rc::clone(&tab_switch_transition);
         move |tab| {
             persist_last_tab(tab);
             if let Some(window) = weak.upgrade() {
-                begin_notch_morph(
-                    &window,
-                    &transition,
-                    window.get_expanded() || window.get_hover_active(),
-                    tab,
-                );
+                let is_open = window.get_expanded() || window.get_hover_active();
+                if is_open {
+                    let direction = if window.get_tab_switch_direction() < 0 {
+                        -1.0
+                    } else {
+                        1.0
+                    };
+                    window.set_tab_content_opacity(0.0);
+                    window.set_tab_content_offset_x(direction * TAB_SWITCH_SLIDE_PX);
+                    *tab_transition.borrow_mut() = Some(TabSwitchTransition {
+                        started: Instant::now(),
+                        direction,
+                    });
+                }
+                begin_notch_morph(&window, &transition, is_open, tab);
                 send_media_command(
                     &commands,
                     MediaCommand::SetVisualizerActive(should_visualizer_be_active(
@@ -3422,13 +3509,17 @@ mod calendar_tests {
 
     #[test]
     fn notch_window_size_matches_idle_and_expanded_tabs() {
-        assert_eq!(notch_window_size(false, 0), (254, 44));
-        assert_eq!(notch_window_size(false, 3), (254, 44));
+        assert_eq!(notch_window_size(false, 0), (176, 44));
+        assert_eq!(notch_window_size(false, 3), (176, 44));
+        assert_eq!(idle_shell_width(false, false, false), 176);
+        assert_eq!(idle_shell_width(true, true, true), 272);
         assert_eq!(notch_window_size(true, 0), (460, 220));
         assert_eq!(notch_window_size(true, 1), (460, 220));
         assert_eq!(notch_window_size(true, 2), (460, 220));
         assert_eq!(notch_window_size(true, 3), (460, 260));
         assert_eq!(notch_window_size(true, 4), (460, 220));
+        assert_eq!(ease_out_cubic(0.0), 0.0);
+        assert_eq!(ease_out_cubic(1.0), 1.0);
     }
 
     #[test]

@@ -29,10 +29,19 @@
 | `#018` | `2026-12-18` | `notch` / `Slint` | `UI_POLISH` / `LITE` | Rapikan header idle dan kontur tepi Notch | `COMPLETED` — check Slint dan diff-check PASS; pemeriksaan visual Windows pending | [catatan modul Notch](./modules/notch/MODULE.md) | `1aa8568` |
 | `#019` | `2026-12-18` | `notch` / `Slint` | `BUGFIX + UI_POLISH` / `FULL` | Sesuaikan bentuk dan isi notch idle dengan referensi | `COMPLETED` — QA software PASS; smoke idle, tab terbuka dan klik luar PASS; badge berisi/DPI lain belum diuji | [plan #019](../bugfix_plan.md), [work doc #019](./2026-12-18-019-notch-idle-reference.md) | A `f7bcfeb`, B `d509833`, 3B `6790b2e` / `8dcc2af`; docs checkpoint |
 | `#021` | `2026-12-18` | `notch` / `Slint` | `BUGFIX + UI_POLISH` / `FULL` | Parity Notch Ethra dengan Bloom (Visual, Morph, Notification, Control, Shelf, Media, Calendar) | `COMPLETED` — QA PASS; seluruh Fase A–E selesai; work doc, work log, MODULE, dan code inventory tersinkron | [work doc #021](./2026-12-18-021-notch-bloom-parity.md) | `cfdc5a7`, `2f86c58`, `96af9d0`, `284590a`, `c502b94`, `afa0f9b` |
+| `#022` | `2026-12-18` | `notch` / `Slint` | `BUGFIX + UI_POLISH` / `LITE` | Rapatkan tepi atas 1px, kurangi whitespace idle, & haluskan animasi tab/konten | `COMPLETED` — QA `PASS` (`cargo check/clippy/test` 47/47, `git diff --check`) | [catatan modul Notch](./modules/notch/MODULE.md) | `checkpoint` |
 
 ---
 
 ## Rincian Pekerjaan yang Sudah Dikerjakan
+
+### `#022` — `[2026-12-18]` Rapatkan tepi atas 1px, kurangi whitespace idle, & haluskan animasi tab/konten
+- **Status:** `COMPLETED`
+- **Apa saja yang dikerjakan:**
+  1. Menggeser tepi atas `Path` shell di `ui/windows/notch.slint` ke `y: -1` agar menyatu penuh dengan tepi atas layar tanpa garis/jarak 1 px.
+  2. Mengurangi whitespace idle dengan lebar idle dinamis (`176 px` base + indikator aktif `media`/`shelf`/`unread`) di `ui/windows/notch.slint` dan `crates/ethra-app/src/notch.rs` (`idle_shell_width` + `notch_window_size_for_window`).
+  3. Menghaluskan animasi tab bar saat hover (`clip: true` + progressive opacity, animasi `width`/`opacity`/`background`/`border-color`/`colorize` pada label pill tab) dan menambahkan animasi slide+fade konten tab sesuai arah scroll/klik (`tab_content_offset_x`, `tab_content_opacity`, `TabSwitchTransition` 190 ms ease-out cubic).
+  4. QA independen (`bloom-qa`) `PASS`: `cargo check --workspace --locked`, `cargo clippy --locked -p ethra-app --all-targets`, `cargo test --locked -p ethra-app` (47/47), dan `git diff --check` lulus.
 
 ### `#021` — `[2026-12-18]` Parity Notch Ethra dengan Bloom (Visual, Morph, Notification, Control, Shelf, Media, Calendar)
 - **Status:** `COMPLETED`

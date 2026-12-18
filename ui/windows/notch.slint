@@ -21,7 +21,13 @@ export component NotchWindow inherits Window {
     in-out property <bool> panel-content-visible: false;
     in-out property <float> panel-content-opacity: 0;
     in-out property <float> shell-open-progress: 0;
-    property <length> idle-shell-width: 254px;
+    in-out property <length> tab-content-offset-x: 0px;
+    in-out property <float> tab-content-opacity: 1.0;
+    in-out property <int> tab-switch-direction: 1;
+    property <length> idle-shell-width: 176px
+        + (root.media-is-playing ? 34px : 0px)
+        + (root.shelf-items.length > 0 ? 36px : 0px)
+        + (root.notification-unread-count > 0 ? 26px : 0px);
     in property <[int]> calendar-days;
     in property <string> idle-date-label;
     in property <string> calendar-month-label;
@@ -116,6 +122,7 @@ export component NotchWindow inherits Window {
     callback set-brightness(int);
 
     function activate-tab(index: int) {
+        root.tab-switch-direction = index >= root.selected-tab ? 1 : -1;
         root.selected-tab = index;
         root.select-tab(index);
         root.focus-requested();
@@ -126,6 +133,7 @@ export component NotchWindow inherits Window {
     }
 
     function cycle-tab(step: int) {
+        root.tab-switch-direction = step > 0 ? 1 : -1;
         if (step > 0) {
             root.selected-tab = root.selected-tab == 4 ? 0 : root.selected-tab + 1;
         } else {
@@ -170,8 +178,8 @@ export component NotchWindow inherits Window {
             stroke: EthraTheme.notch-border;
             stroke-width: 1px;
 
-            MoveTo { x: 0; y: 0; }
-            LineTo { x: shell-root.w; y: 0; }
+            MoveTo { x: -1; y: -1; }
+            LineTo { x: shell-root.w + 1; y: -1; }
             CubicTo {
                 control-1-x: shell-root.w - shell-root.ear * 0.5523;
                 control-1-y: 0;
@@ -204,8 +212,8 @@ export component NotchWindow inherits Window {
                 control-1-y: shell-root.ear * 0.4477;
                 control-2-x: shell-root.ear * 0.5523;
                 control-2-y: 0;
-                x: 0;
-                y: 0;
+                x: -1;
+                y: -1;
             }
             Close {}
         }
@@ -249,18 +257,18 @@ export component NotchWindow inherits Window {
         }
 
         Rectangle {
-            x: shell-root.ear * 1px + 6px;
+            x: shell-root.ear * 1px + 2px;
             y: 0px;
-            width: max(0px, parent.width - (shell-root.ear * 2px) - 12px);
+            width: max(0px, parent.width - (shell-root.ear * 2px) - 4px);
             height: 30px;
-            opacity: 1 - root.shell-open-progress;
-            visible: root.shell-open-progress < 0.98;
+            opacity: max(0.0, 1.0 - root.shell-open-progress * 1.8);
+            visible: root.shell-open-progress < 0.6;
             background: transparent;
 
             HorizontalLayout {
                 width: parent.width;
                 height: parent.height;
-                spacing: 6px;
+                spacing: 5px;
                 alignment: center;
 
                 if root.media-is-playing: HorizontalLayout {
@@ -359,7 +367,6 @@ export component NotchWindow inherits Window {
                     font-size: 10.5px;
                     font-weight: 700;
                     height: 30px;
-                    horizontal-stretch: 1;
                     horizontal-alignment: center;
                     vertical-alignment: center;
                     overflow: elide;
@@ -407,10 +414,16 @@ export component NotchWindow inherits Window {
             height: max(0px, (shell-root.h * 1px) - 14px);
             spacing: 6px;
 
-            HorizontalLayout {
+            Rectangle {
                 height: 36px;
-                spacing: 6px;
-                opacity: root.shell-open-progress;
+                clip: true;
+                background: transparent;
+                opacity: clamp((root.shell-open-progress - 0.2) / 0.8, 0.0, 1.0);
+
+                HorizontalLayout {
+                    width: parent.width;
+                    height: parent.height;
+                    spacing: 6px;
 
                 Rectangle {
                     height: 34px;
@@ -432,14 +445,16 @@ export component NotchWindow inherits Window {
                             background: root.selected-tab == index
                                 ? EthraTheme.accent-soft
                                 : (tab-touch.has-hover ? #ffffff0f : transparent);
-                            border-width: root.selected-tab == index ? 1px : 0px;
-                            border-color: EthraTheme.item-selected-border;
-                            animate background { duration: 150ms; }
+                            border-width: 1px;
+                            border-color: root.selected-tab == index ? EthraTheme.item-selected-border : transparent;
+                            animate background { duration: 180ms; easing: ease-out; }
+                            animate border-color { duration: 180ms; easing: ease-out; }
 
                             HorizontalLayout {
                                 padding-left: 8px;
                                 padding-right: 8px;
-                                spacing: 6px;
+                                spacing: root.selected-tab == index ? 6px : 0px;
+                                animate spacing { duration: 220ms; easing: cubic-bezier(0.32, 0.72, 0, 1); }
 
                                 Rectangle {
                                     width: 14px;
@@ -457,16 +472,28 @@ export component NotchWindow inherits Window {
                                         colorize: root.selected-tab == index
                                             ? EthraTheme.accent
                                             : (tab-touch.has-hover ? EthraTheme.text-primary : EthraTheme.text-muted);
+                                        animate colorize { duration: 160ms; easing: ease-out; }
                                     }
                                 }
 
-                                if root.selected-tab == index: Text {
-                                    text: tab;
-                                    color: #ffffff;
-                                    font-size: 11px;
-                                    font-weight: 600;
+                                Rectangle {
+                                    clip: true;
+                                    width: root.selected-tab == index ? tab-label.preferred-width : 0px;
                                     height: 26px;
-                                    vertical-alignment: center;
+                                    opacity: root.selected-tab == index ? 1.0 : 0.0;
+                                    background: transparent;
+                                    animate width { duration: 220ms; easing: cubic-bezier(0.32, 0.72, 0, 1); }
+                                    animate opacity { duration: 160ms; easing: ease-out; }
+
+                                    tab-label := Text {
+                                        x: 0px;
+                                        text: tab;
+                                        color: #ffffff;
+                                        font-size: 11px;
+                                        font-weight: 600;
+                                        height: 26px;
+                                        vertical-alignment: center;
+                                    }
                                 }
 
                                 if index == 0 && root.notification-unread-count > 0 && root.selected-tab != index: Rectangle {
@@ -595,14 +622,24 @@ export component NotchWindow inherits Window {
                         }
                     }
                 }
+                }
             }
 
             if root.panel-content-visible: Rectangle {
                 width: parent.width;
                 height: max(0px, parent.height - 42px);
                 border-radius: 16px;
+                clip: true;
                 background: transparent;
                 opacity: root.panel-content-opacity;
+
+                Rectangle {
+                    x: root.tab-content-offset-x;
+                    y: 0px;
+                    width: parent.width;
+                    height: parent.height;
+                    background: transparent;
+                    opacity: root.tab-content-opacity;
 
                 if root.selected-tab == 1: ControlPanel {
                     x: 8px;
@@ -719,6 +756,7 @@ export component NotchWindow inherits Window {
                     select-all => { root.select-all-shelf(); }
                     clear-selection => { root.clear-shelf-selection(); }
                     remove-selected => { root.remove-selected-shelf(); }
+                }
                 }
             }
         }
