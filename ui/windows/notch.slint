@@ -10,7 +10,7 @@ export component NotchWindow inherits Window {
     no-frame: true;
     always-on-top: true;
     background: transparent;
-    preferred-width: root.expanded || root.hover-active ? 460px : 254px;
+    preferred-width: root.expanded || root.hover-active ? 460px : root.idle-shell-width;
     preferred-height: root.expanded || root.hover-active ? (root.selected-tab == 3 ? 400px : root.selected-tab == 2 ? 360px : 220px) : 44px;
 
     in-out property <bool> expanded: false;
@@ -18,6 +18,7 @@ export component NotchWindow inherits Window {
     in-out property <int> selected-tab: 0;
     in-out property <bool> panel-content-visible: false;
     in-out property <float> panel-content-opacity: 0;
+    property <length> idle-shell-width: 254px;
     in property <[int]> calendar-days;
     in property <string> idle-date-label;
     in property <string> calendar-month-label;
@@ -90,11 +91,12 @@ export component NotchWindow inherits Window {
         height: parent.height;
         background: transparent;
         border-width: 0px;
-        if !root.expanded && !root.hover-active: Rectangle {
-            x: 22px;
+        Rectangle {
+            x: (parent.width - root.idle-shell-width) / 2 + 22px;
             y: 0px;
-            width: parent.width - 44px;
+            width: root.idle-shell-width - 44px;
             height: 30px;
+            opacity: 1 - root.panel-content-opacity;
             border-radius: 12px;
             background: #000000;
             drop-shadow-blur: 9px;
@@ -102,27 +104,28 @@ export component NotchWindow inherits Window {
             drop-shadow-color: #00000099;
         }
 
-        if !root.expanded && !root.hover-active: Path {
-            x: 0px;
+        Path {
+            x: (parent.width - root.idle-shell-width) / 2;
             y: 0px;
-            width: parent.width;
+            width: root.idle-shell-width;
             height: 30px;
-            viewbox-width: root.width / 1px;
+            opacity: 1 - root.panel-content-opacity;
+            viewbox-width: root.idle-shell-width / 1px;
             viewbox-height: 30;
             fill: #000000;
             stroke: transparent;
             MoveTo { x: 0; y: -1; }
-            LineTo { x: root.width / 1px; y: -1; }
+            LineTo { x: root.idle-shell-width / 1px; y: -1; }
             CubicTo {
-                control-1-x: (root.width - 10px) / 1px; control-1-y: -1;
-                control-2-x: (root.width - 10px) / 1px; control-2-y: 8;
-                x: (root.width - 11px) / 1px; y: 15;
+                control-1-x: (root.idle-shell-width - 10px) / 1px; control-1-y: -1;
+                control-2-x: (root.idle-shell-width - 10px) / 1px; control-2-y: 8;
+                x: (root.idle-shell-width - 11px) / 1px; y: 15;
             }
-            LineTo { x: (root.width - 12px) / 1px; y: 20; }
+            LineTo { x: (root.idle-shell-width - 12px) / 1px; y: 20; }
             CubicTo {
-                control-1-x: (root.width - 14px) / 1px; control-1-y: 27;
-                control-2-x: (root.width - 18px) / 1px; control-2-y: 30;
-                x: (root.width - 23px) / 1px; y: 30;
+                control-1-x: (root.idle-shell-width - 14px) / 1px; control-1-y: 27;
+                control-2-x: (root.idle-shell-width - 18px) / 1px; control-2-y: 30;
+                x: (root.idle-shell-width - 23px) / 1px; y: 30;
             }
             LineTo { x: 23; y: 30; }
             CubicTo { control-1-x: 18; control-1-y: 30; control-2-x: 14; control-2-y: 27; x: 12; y: 20; }
@@ -131,11 +134,12 @@ export component NotchWindow inherits Window {
             Close {}
         }
 
-        if root.expanded || root.hover-active: Path {
+        Path {
             x: 0px;
             y: 0px;
             width: parent.width;
             height: parent.height;
+            opacity: root.panel-content-opacity;
             viewbox-width: root.width / 1px;
             viewbox-height: root.height / 1px;
             fill: EthraTheme.surface-bg;
@@ -174,11 +178,12 @@ export component NotchWindow inherits Window {
             clicked => { root.focus-requested(); }
         }
 
-        if !root.expanded && !root.hover-active: Rectangle {
-            x: 25px;
+        Rectangle {
+            x: (parent.width - root.idle-shell-width) / 2 + 25px;
             y: 0px;
-            width: parent.width - 50px;
+            width: root.idle-shell-width - 50px;
             height: 30px;
+            opacity: 1 - root.panel-content-opacity;
             background: transparent;
 
             HorizontalLayout {
@@ -271,17 +276,18 @@ export component NotchWindow inherits Window {
 
         VerticalLayout {
             visible: root.expanded || root.hover-active || root.panel-content-visible;
-            padding: root.expanded || root.hover-active ? 10px : 0px;
+            padding: 10px;
             spacing: 8px;
 
             HorizontalLayout {
-                height: root.expanded || root.hover-active ? 48px : 30px;
-                spacing: root.expanded || root.hover-active ? 6px : 4px;
+                height: 48px;
+                spacing: 6px;
+                opacity: root.panel-content-opacity;
 
-                if root.expanded || root.hover-active: HorizontalLayout {
+                HorizontalLayout {
                     spacing: 6px;
                     for tab[index] in ["Notifications", "Control", "Media", "Calendar", "Shelf"]: Rectangle {
-                    width: !(root.expanded || root.hover-active) ? 0px : root.selected-tab == index ? 104px : 28px;
+                    width: root.selected-tab == index ? 104px : 28px;
                     height: 30px;
                     border-radius: 15px;
                     background: root.selected-tab == index ? EthraTheme.item-selected-bg : transparent;
@@ -291,9 +297,7 @@ export component NotchWindow inherits Window {
                     animate background { duration: 120ms; }
 
                     Text {
-                        text: !(root.expanded || root.hover-active)
-                            ? ""
-                            : root.selected-tab == index
+                        text: root.selected-tab == index
                                 ? tab
                                 : (index == 0 ? "🔔" : index == 1 ? "☷" : index == 2 ? "▷" : index == 3 ? "▦" : "▱");
                         color: root.selected-tab == index ? EthraTheme.text-primary : EthraTheme.text-muted;

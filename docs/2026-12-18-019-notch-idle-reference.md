@@ -19,9 +19,9 @@
 | Fase | Lingkup | Status | Checkpoint | Catatan |
 |---|---|---|---|---|
 | A | Geometri native idle dan tes | DONE | `f7bcfeb` | `notch.rs`, target 254×44 |
-| B | Kontur dan header Slint idle | DONE | checkpoint Fase B | `notch.slint`, body 30 px dalam window 254×44 |
-| C | QA independen | TODO | - | Check, Clippy, test, caller audit |
-| D | Smoke visual Windows | TODO | - | Screenshot referensi dan interaksi |
+| B | Kontur dan header Slint idle | DONE | `d509833` | `notch.slint`, body 30 px dalam window 254×44 |
+| C | QA independen | PASS | - | Check, Clippy, 41 tes, caller audit; PASS ulang setelah 3B |
+| D | Smoke visual Windows | IN_PROGRESS | - | Idle dan klik luar terlihat; transisi perlu remediasi |
 | E | Dokumentasi akhir | TODO | - | Work log dan modul Notch |
 
 ## 3. Log progres dan debugging
@@ -36,7 +36,19 @@
 
 - **File:** `ui/windows/notch.slint`.
 - **Perubahan:** preferred idle 254×44; body hitam 30 px dengan kontur menyempit, bayangan, indikator magenta kiri, tanggal tebal, dan badge angka unread kanan.
-- **Verifikasi:** `cargo check --locked -p ethra-app` dan `git diff --check` PASS; verifikasi morph dan bayangan menunggu smoke visual.
+- **Verifikasi:** `cargo check --locked -p ethra-app` dan `git diff --check` PASS; verifikasi morph dan bayangan menunggu smoke visual. **Commit:** `d509833`.
+
+### 2026-12-18 — Fase C/D: QA awal dan smoke Windows
+
+- **QA software:** `cargo check`, Clippy, 41/41 tes `ethra-app`, audit caller CodeGraph, dan diff-check PASS; dua warning Clippy lama tetap.
+- **Smoke:** `ethra-app --notch` berjalan dengan fixture APPDATA terisolasi; tampilan idle menjadi ringkas dan klik luar mengembalikannya dari panel terbuka. Badge berisi dan DPI lain belum diuji.
+- **Temuan:** path/header idle dan terbuka dipilih langsung oleh state hover, sementara ukuran native bermorph 220 ms. Fase 3B akan menyelaraskan fade kontur dengan progres morph sebelum QA ulang.
+
+### 2026-12-18 — Fase 3B: sinkronkan transisi kontur
+
+- **File:** `ui/windows/notch.slint`.
+- **Perubahan:** kontur, bayangan, dan header idle memudar sesuai `panel-content-opacity`; kontur/header panel terbuka muncul dengan progres yang sama. Lebar idle tetap 254 px dan terpusat saat window membesar.
+- **QA ulang:** `cargo check`, Clippy, 41/41 tes `ethra-app`, dan diff-check PASS; hanya dua warning Clippy lama. Smoke visual ulang masih diperlukan.
 
 ## 4. Ringkasan file final
 
