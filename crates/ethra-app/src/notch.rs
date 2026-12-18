@@ -993,6 +993,16 @@ fn should_visualizer_be_active(expanded: bool, hovered: bool, selected_tab: i32)
     (expanded || hovered) && selected_tab == 2
 }
 
+fn media_snapshot_interval(visualizer_active: bool, media_playing: bool) -> Duration {
+    if visualizer_active && media_playing {
+        Duration::from_millis(500)
+    } else if visualizer_active {
+        Duration::from_secs(2)
+    } else {
+        Duration::from_secs(3)
+    }
+}
+
 fn point_is_within_rect(x: i32, y: i32, left: i32, top: i32, right: i32, bottom: i32) -> bool {
     x >= left && x < right && y >= top && y < bottom
 }
@@ -1158,20 +1168,19 @@ fn spawn_media_worker(commands: Receiver<MediaCommand>, weak_window: slint::Weak
         let mut levels_visible = false;
         loop {
             let now = Instant::now();
-            if visualizer_active && now >= next_snapshot_at {
+            if now >= next_snapshot_at {
                 match client.snapshot() {
                     Ok(snapshot) => {
                         media_playing = snapshot.is_playing;
-                        let delay = if media_playing {
-                            Duration::from_millis(500)
-                        } else {
-                            Duration::from_secs(2)
-                        };
-                        next_snapshot_at = now + delay;
+                        next_snapshot_at = now + media_snapshot_interval(visualizer_active, media_playing);
                         let weak = weak_window.clone();
                         if slint::invoke_from_event_loop(move || {
                             if let Some(window) = weak.upgrade() {
-                                apply_media_snapshot(&window, snapshot);
+                                if window.get_expanded() || window.get_hover_active() {
+                                    apply_media_snapshot(&window, snapshot);
+                                } else {
+                                    window.set_media_is_playing(snapshot.is_playing);
+                                }
                             }
                         })
                         .is_err()
@@ -1181,7 +1190,13 @@ fn spawn_media_worker(commands: Receiver<MediaCommand>, weak_window: slint::Weak
                     }
                     Err(error) => {
                         media_playing = false;
-                        next_snapshot_at = now + Duration::from_secs(2);
+                        next_snapshot_at = now + media_snapshot_interval(visualizer_active, media_playing);
+                        let weak = weak_window.clone();
+                        let _ = slint::invoke_from_event_loop(move || {
+                            if let Some(window) = weak.upgrade() {
+                                window.set_media_is_playing(false);
+                            }
+                        });
                         eprintln!("Could not read media session: {error}");
                     }
                 }
@@ -2461,6 +2476,13 @@ mod calendar_tests {
         assert_eq!(notch_window_size(true, 3), (460, 560));
         assert_eq!(notch_window_size(true, 0), (460, 220));
         assert_eq!(notch_window_size(true, 4), (460, 220));
+    }
+
+    #[test]
+    fn media_snapshots_are_bounded_while_idle_and_faster_for_active_playback() {
+        assert_eq!(media_snapshot_interval(false, true), Duration::from_secs(3));
+        assert_eq!(media_snapshot_interval(true, false), Duration::from_secs(2));
+        assert_eq!(media_snapshot_interval(true, true), Duration::from_millis(500));
     }
 
     #[test]

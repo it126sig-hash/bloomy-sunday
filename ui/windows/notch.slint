@@ -51,6 +51,7 @@ export component NotchWindow inherits Window {
     in property <bool> shelf-drag-hovering;
     in property <int> calendar-selected-day;
     in property <string> calendar-holiday-label;
+    property <bool> media-pulse: false;
 
     callback toggle-expanded();
     callback focus-requested();
@@ -85,13 +86,40 @@ export component NotchWindow inherits Window {
         y: 0px;
         width: parent.width;
         height: parent.height;
-        border-radius: root.expanded || root.hover-active ? 20px : 14px;
-        background: EthraTheme.surface-bg;
-        border-width: 1px;
-        border-color: EthraTheme.surface-border;
+        background: transparent;
+        border-width: 0px;
         animate width { duration: 220ms; easing: cubic-bezier(0.32, 0.72, 0, 1); }
         animate height { duration: 220ms; easing: cubic-bezier(0.32, 0.72, 0, 1); }
-        animate border-radius { duration: 220ms; easing: cubic-bezier(0.32, 0.72, 0, 1); }
+
+        Path {
+            x: 0px;
+            y: 0px;
+            width: parent.width;
+            height: parent.height;
+            viewbox-width: root.width / 1px;
+            viewbox-height: root.height / 1px;
+            fill: EthraTheme.surface-bg;
+            stroke: EthraTheme.surface-border;
+            stroke-width: 1px;
+            // The top edge starts narrower than the body, so both side shoulders
+            // flare outward as they descend from the screen edge.
+            MoveTo { x: 24; y: 0; }
+            LineTo { x: (root.width - 24px) / 1px; y: 0; }
+            ArcTo { radius-x: 24; radius-y: 24; x: root.width / 1px; y: 24; sweep: true; }
+            LineTo { x: root.width / 1px; y: (root.height - 20px) / 1px; }
+            ArcTo { radius-x: 20; radius-y: 20; x: (root.width - 20px) / 1px; y: root.height / 1px; sweep: true; }
+            LineTo { x: 20; y: root.height / 1px; }
+            ArcTo { radius-x: 20; radius-y: 20; x: 0; y: (root.height - 20px) / 1px; sweep: true; }
+            LineTo { x: 0; y: 24; }
+            ArcTo { radius-x: 24; radius-y: 24; x: 24; y: 0; sweep: true; }
+            Close {}
+        }
+
+        Timer {
+            running: root.media-is-playing && !root.expanded && !root.hover-active;
+            interval: 240ms;
+            triggered => { root.media-pulse = !root.media-pulse; }
+        }
 
         TouchArea {
             x: 0px; y: 0px; width: parent.width; height: parent.height;
@@ -107,7 +135,7 @@ export component NotchWindow inherits Window {
 
             HorizontalLayout {
                 height: root.expanded || root.hover-active ? 48px : 40px;
-                spacing: 10px;
+                spacing: root.expanded || root.hover-active ? 6px : 8px;
 
                 if !root.expanded && !root.hover-active: Text {
                     text: root.idle-date-label + "  •  " + root.calendar-clock-label;
@@ -118,31 +146,51 @@ export component NotchWindow inherits Window {
                     horizontal-stretch: 1;
                 }
 
-                if !root.expanded && !root.hover-active: Text {
-                    text: "🔔";
-                    color: EthraTheme.text-secondary;
-                    font-size: 12px;
-                    vertical-alignment: center;
-                }
-
-                if !root.expanded && !root.hover-active && root.notification-unread-count > 0: Rectangle {
-                    min-width: 18px;
-                    height: 18px;
-                    border-radius: 9px;
-                    background: EthraTheme.accent;
+                if !root.expanded && !root.hover-active: Rectangle {
+                    width: 18px;
+                    height: 20px;
+                    background: transparent;
                     Text {
-                        text: root.notification-unread-count > 99 ? "99+" : root.notification-unread-count;
-                        color: EthraTheme.text-primary;
-                        font-size: 9px;
+                        text: "🔔";
+                        color: EthraTheme.text-secondary;
+                        font-size: 12px;
                         horizontal-alignment: center;
                         vertical-alignment: center;
                     }
+                    if root.notification-unread-count > 0: Rectangle {
+                        x: 12px;
+                        y: 1px;
+                        width: 6px;
+                        height: 6px;
+                        border-radius: 3px;
+                        background: #ff453a;
+                    }
+                }
+
+                if !root.expanded && !root.hover-active && root.media-is-playing: HorizontalLayout {
+                    width: 18px;
+                    height: 18px;
+                    spacing: 2px;
+                    for bar[index] in [0, 1, 2]: Rectangle {
+                        width: 3px;
+                        height: root.media-pulse ? (index == 1 ? 14px : 8px) : (index == 1 ? 7px : 12px);
+                        border-radius: 2px;
+                        background: EthraTheme.accent;
+                        animate height { duration: 180ms; easing: ease-in-out; }
+                    }
+                }
+
+                if !root.expanded && !root.hover-active && root.shelf-items.length > 0: Text {
+                    text: "▱";
+                    color: EthraTheme.text-secondary;
+                    font-size: 14px;
+                    vertical-alignment: center;
                 }
 
                 for tab[index] in ["Notifications", "Control", "Media", "Calendar", "Shelf"]: Rectangle {
-                    width: !(root.expanded || root.hover-active) ? 0px : root.selected-tab == index ? 112px : 34px;
-                    height: 32px;
-                    border-radius: 16px;
+                    width: !(root.expanded || root.hover-active) ? 0px : root.selected-tab == index ? 104px : 28px;
+                    height: 30px;
+                    border-radius: 15px;
                     background: root.selected-tab == index ? EthraTheme.item-selected-bg : transparent;
                     border-width: root.selected-tab == index ? 1px : 0px;
                     border-color: EthraTheme.item-selected-border;
@@ -150,7 +198,11 @@ export component NotchWindow inherits Window {
                     animate background { duration: 120ms; }
 
                     Text {
-                        text: (root.expanded || root.hover-active) && root.selected-tab == index ? tab : (index == 0 ? "🔔" : index == 1 ? "☷" : index == 2 ? "▷" : index == 3 ? "▦" : "▱");
+                        text: !(root.expanded || root.hover-active)
+                            ? ""
+                            : root.selected-tab == index
+                                ? tab
+                                : (index == 0 ? "🔔" : index == 1 ? "☷" : index == 2 ? "▷" : index == 3 ? "▦" : "▱");
                         color: root.selected-tab == index ? EthraTheme.text-primary : EthraTheme.text-muted;
                         horizontal-alignment: center;
                         vertical-alignment: center;

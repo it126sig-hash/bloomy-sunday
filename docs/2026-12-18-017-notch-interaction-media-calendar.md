@@ -20,7 +20,7 @@
 | Fase | Lingkup | Agen | Status | Checkpoint Commit | Catatan |
 |---|---|---|---|---|---|
 | A | Interaksi hover/fokus dan klik luar | bloom-rust + bloom-frontend | `DONE` | `b79b597` | `GetAsyncKeyState` pada timer Notch mendeteksi klik luar tanpa mengonsumsi klik; klik shell/tab mengunci fokus. |
-| B | Shell idle, status, kontur dan jarak tab | bloom-frontend | `TODO` | `-` | Terapkan pada Slint runtime. |
+| B | Shell idle, status, kontur dan jarak tab | bloom-frontend + bloom-rust | `DONE` | `486164e` | Snapshot media idle berjalan tiap 3 detik agar indikator playback aktual; tab/ikon disembunyikan sepenuhnya saat idle. |
 | C | Kontrol media dan selector sesi scroll | bloom-frontend + bloom-rust | `TODO` | `-` | Reuse daftar sumber dan commands backend yang sudah ada. |
 | D | Calendar ringkas dua kolom | bloom-frontend + bloom-rust | `TODO` | `-` | Reuse holiday/TODO state yang tersedia. |
 | E | Sinkronisasi dan kelancaran morph native/UI | bloom-rust + bloom-frontend | `TODO` | `-` | Tambah tes geometri/timing bila dapat diuji murni. |
@@ -40,6 +40,12 @@
 - **File:** `crates/ethra-app/src/notch.rs`, `ui/windows/notch.slint`.
 - Klik shell/tab menetapkan state expanded/focused; hover-only tetap memakai grace period 140 ms. Klik luar memeriksa current/target bounds, melepas fokus, dan memulai collapse tanpa menangkap klik aplikasi di bawah.
 - **Verifikasi:** `cargo check --locked -p ethra-app`, 39 tes, Clippy, dan `git diff --check` PASS; dua warning lama di `audio.rs` dan `weather.rs`. **Commit:** `b79b597`.
+
+### 2026-12-18 — Fase B — Shell idle dan status (`bloom-frontend` + `bloom-rust`)
+
+- **File:** `ui/windows/notch.slint`, `crates/ethra-app/src/notch.rs`.
+- Bahu shell atas melebar ke luar; tab tersembunyi penuh saat idle; bell unread memakai dot merah; media memakai pulse bars saat playing; Shelf hanya muncul jika terisi. Idle media state diperbarui tiap 3 detik tanpa mengubah IPC/event/settings.
+- **Verifikasi:** `cargo check --locked -p ethra-app`, 40 tes, Clippy, `git diff --check` PASS; dua warning pre-existing di `audio.rs` dan `weather.rs`. **Commit:** `486164e`.
 
 ## 4. Ringkasan File Final
 
