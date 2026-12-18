@@ -5,7 +5,7 @@
 - **Base commit:** `e83bcdc`
 - **Modul/surface:** notch Slint mandiri
 - **Mode tugas:** BUGFIX + UI_POLISH
-- **Status keseluruhan:** IN_PROGRESS
+- **Status keseluruhan:** COMPLETED — QA software dan smoke utama PASS; badge unread positif/DPI lain belum diuji
 - **Rencana:** [bugfix_plan.md](../bugfix_plan.md)
 
 ## 1. Tujuan dan keputusan
@@ -20,9 +20,9 @@
 |---|---|---|---|---|
 | A | Geometri native idle dan tes | DONE | `f7bcfeb` | `notch.rs`, target 254×44 |
 | B | Kontur dan header Slint idle | DONE | `d509833` | `notch.slint`, body 30 px dalam window 254×44 |
-| C | QA independen | PASS | - | Check, Clippy, 41 tes, caller audit; PASS ulang setelah 3B |
-| D | Smoke visual Windows | IN_PROGRESS | - | Idle dan klik luar terlihat; transisi perlu remediasi |
-| E | Dokumentasi akhir | TODO | - | Work log dan modul Notch |
+| C | QA independen | DONE | `8dcc2af` | Check, Clippy, 41 tes dan caller audit PASS setelah 3B |
+| D | Smoke visual Windows | DONE | `8dcc2af` | Idle, Control, Media, Calendar, tab terbuka, klik luar dan exit PASS; batas uji dicatat |
+| E | Dokumentasi akhir | DONE | menunggu checkpoint docs | Work log dan modul Notch disinkronkan |
 
 ## 3. Log progres dan debugging
 
@@ -56,6 +56,17 @@
 - **Temuan dan perbaikan:** opacity konten diulang dari nol saat berganti tab terbuka; progres kontur kini memakai properti sendiri, diinterpolasi timer native dari nilai saat ini ke 0/1 sehingga tab terbuka tetap memakai shell terbuka.
 - **Verifikasi:** QA independen PASS: check, Clippy, 41/41 tes, diff-check dan audit caller; hanya dua warning Clippy lama. Smoke build terbaru menunggu.
 
+### 2026-12-18 — Fase D/E: smoke final dan dokumentasi
+
+- **Smoke final:** build terbaru berjalan dengan APPDATA fixture; idle 254×44 dan badan hitam sekitar 30 px terlihat, Control/Media/Calendar serta perpindahan tab terbuka berfungsi, klik luar kembali ke idle, proses keluar dengan kode 0.
+- **Batas verifikasi:** belum ada unread positif untuk menilai badge berisi; DPI selain skala monitor uji belum diperiksa. Binding angka badge dan kontrak progress shell telah lulus kompilasi/audit.
+- **Dokumentasi:** `docs/work-log.md` dan `docs/modules/notch/MODULE.md` diperbarui; tidak ada key settings, file kode baru, command atau event yang perlu dicatat di `SETTINGS.md`/`docs/code-inventory.md`.
+
 ## 4. Ringkasan file final
 
-Diisi setelah verifikasi.
+- `bugfix_plan.md` — plan #019 yang disetujui.
+- `crates/ethra-app/src/notch.rs` — target idle 254×44, test geometri, dan progress shell terpisah.
+- `ui/windows/notch.slint` — kontur, bayangan, header idle, badge angka dan crossfade shell.
+- `docs/2026-12-18-019-notch-idle-reference.md` — log fase, QA dan smoke.
+- `docs/work-log.md` — entri #019 (file ini juga memiliki perubahan sebelum tugas #019 yang tidak boleh ikut checkpoint tugas ini).
+- `docs/modules/notch/MODULE.md` — ukuran dan gotcha morph terbaru.

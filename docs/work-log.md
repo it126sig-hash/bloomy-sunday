@@ -25,6 +25,7 @@
 | `#016` | `2026-12-17` | `notch` / `Slint` | `BUGFIX + UI_POLISH` / `FULL` | Stabilkan hover Notch dan sesuaikan shell idle | `COMPLETED` — QA software PASS; smoke pointer manual pending | [plan #016](./2026-12-17-016-notch-hover-shell-plan.md), [work doc #016](./2026-12-17-016-notch-hover-shell.md) | `c70ef6e`, `351b2fa`, `c0edf3a` (docs) |
 | `#017` | `2026-12-18` | `notch` / `Slint` | `BUGFIX + UI_POLISH` / `FULL` | Stabilkan interaksi Notch, kontrol media, dan Calendar dua kolom | `COMPLETED` — QA software PASS; smoke visual terbatas; checklist manual pointer/idle/multi-source pending | [plan #017](./2026-12-18-017-notch-interaction-media-calendar-plan.md), [work doc #017](./2026-12-18-017-notch-interaction-media-calendar.md) | A `585cc85`, B `4e87515`, C `204caad`, D `5542353`, E `1a473c2`, QA `1dca8a2`; F2 docs `4b5d3de` |
 | `#018` | `2026-12-18` | `notch` / `Slint` | `UI_POLISH` / `LITE` | Rapikan header idle dan kontur tepi Notch | `COMPLETED` — check Slint dan diff-check PASS; pemeriksaan visual Windows pending | [catatan modul Notch](./modules/notch/MODULE.md) | `1aa8568` |
+| `#019` | `2026-12-18` | `notch` / `Slint` | `BUGFIX + UI_POLISH` / `FULL` | Sesuaikan bentuk dan isi notch idle dengan referensi | `COMPLETED` — QA software PASS; smoke idle, tab terbuka dan klik luar PASS; badge berisi/DPI lain belum diuji | [plan #019](../bugfix_plan.md), [work doc #019](./2026-12-18-019-notch-idle-reference.md) | A `f7bcfeb`, B `d509833`, 3B `6790b2e` / `8dcc2af`; docs checkpoint |
 
 ---
 
@@ -214,3 +215,10 @@
 - **Rencana:** 1) ratakan tanggal dan indikator idle dalam satu kelompok; 2) hapus tombol `+` dan ruang kosong dari slot tab idle; 3) bentuk ulang bahu notch dengan Bézier dan tutup hairline pada tepi layar; 4) jalankan check Slint, diff-check, lalu sinkronkan catatan modul.
 - **Hasil:** label tanggal dan ikon idle disejajarkan, kelompok status dirapatkan, tab tersembunyi tidak lagi mengambil slot layout, `+` dihilangkan dan `×` hanya muncul saat panel fokus. Kontur bahu diperpanjang ke luar, dengan path menimpa 1 px pada tepi atas.
 - **QA:** `cargo check --locked -p ethra-app` dan `git diff --check` PASS. Visual contour, posisi edge-to-edge, serta alignment pada monitor Windows tetap perlu dikonfirmasi manual. Tidak ada kontrak IPC/event/setting yang berubah.
+
+### `#019` — `[2026-12-18]` Sesuaikan notch idle dengan referensi
+
+- **Apa saja yang dikerjakan:** ukuran native/Slint idle berubah dari 280×56 menjadi 254×44; badan hitam sekitar 30 px dibuat menyempit ke bawah dengan bayangan, indikator magenta di kiri, tanggal putih tebal, dan badge angka unread aktual di kanan.
+- **Transisi:** `shell-open-progress` dianimasikan terpisah dari opacity konten agar hover/collapse halus dan perpindahan antar tab terbuka tidak memunculkan shell idle.
+- **QA:** `cargo check --locked -p ethra-app`, `cargo clippy --locked -p ethra-app --all-targets`, `cargo test --locked -p ethra-app` (41/41), CodeGraph caller audit, dan diff-check PASS. Dua warning Clippy lama di `audio.rs` dan `weather.rs`.
+- **Smoke Windows:** fixture APPDATA terisolasi; idle, Control, Media, Calendar, perpindahan tab terbuka, klik luar/collapse, dan exit 0 teramati. Badge dengan unread positif dan skala DPI selain yang dipakai saat uji belum diuji. Tidak ada IPC, event, setting, AppBar, atau lifecycle yang diubah.

@@ -5,7 +5,7 @@
 - **Modul/surface:** notch Slint mandiri (`ethra-app --notch`)
 - **Mode dan tier:** BUGFIX + UI_POLISH / FULL
 - **Work doc saat implementasi:** `docs/2026-12-18-019-notch-idle-reference.md`
-- **Status:** disetujui pengguna; implementasi berjalan
+- **Status:** implementasi selesai; QA software dan smoke Windows utama PASS (rincian batas uji di work doc)
 
 ## 1. Tujuan dan penyebab
 
