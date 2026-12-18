@@ -1,4 +1,4 @@
-import { Slider } from "std-widgets.slint";
+import { ScrollView, Slider } from "std-widgets.slint";
 
 export struct MediaSourceEntry {
     id: string,
@@ -33,16 +33,16 @@ export component MediaWidget inherits Rectangle {
     border-radius: 16px;
 
     VerticalLayout {
-        padding: 18px;
-        spacing: 14px;
+        padding: 12px;
+        spacing: 8px;
 
         HorizontalLayout {
-            height: 108px;
-            spacing: 16px;
+            height: 84px;
+            spacing: 12px;
 
             Rectangle {
-                width: 108px;
-                height: 108px;
+                width: 84px;
+                height: 84px;
                 border-radius: 12px;
                 background: #ffffff12;
                 Image {
@@ -63,7 +63,7 @@ export component MediaWidget inherits Rectangle {
                     text: root.has-media ? root.title : "No active media session";
                     color: #f1f5fb;
                     font-family: "Syne";
-                    font-size: 19px;
+                    font-size: 17px;
                     font-weight: 700;
                     overflow: elide;
                     vertical-stretch: 1;
@@ -86,32 +86,40 @@ export component MediaWidget inherits Rectangle {
             }
         }
 
-        if root.sources.length > 0: HorizontalLayout {
-            height: 28px;
-            spacing: 6px;
-            for source in root.sources: Rectangle {
-                width: 92px;
-                height: 26px;
-                border-radius: 9px;
-                background: source.is-selected ? #8b9dff30 : #ffffff0c;
-                Text {
-                    text: source.app-name;
-                    color: source.is-selected ? #e0e5ff : #aeb9c8;
-                    font-size: 10px;
-                    horizontal-alignment: center;
-                    vertical-alignment: center;
-                    overflow: elide;
+        if root.sources.length > 0: ScrollView {
+            height: 44px;
+            content-width: root.sources.length * 106px;
+            content-height: 34px;
+            horizontal-scrollbar-policy: as-needed;
+            vertical-scrollbar-policy: always-off;
+            HorizontalLayout {
+                width: root.sources.length * 106px;
+                height: 34px;
+                spacing: 6px;
+                for source in root.sources: Rectangle {
+                    width: 100px;
+                    height: 30px;
+                    border-radius: 9px;
+                    background: source.is-selected ? #8b9dff30 : #ffffff0c;
+                    Text {
+                        text: source.app-name + " · " + source.title;
+                        color: source.is-selected ? #e0e5ff : #aeb9c8;
+                        font-size: 9px;
+                        horizontal-alignment: center;
+                        vertical-alignment: center;
+                        overflow: elide;
+                    }
+                    TouchArea { clicked => { root.select-source(source.id); } }
                 }
-                TouchArea { clicked => { root.select-source(source.id); } }
             }
         }
 
         HorizontalLayout {
-            height: 26px;
-            spacing: 8px;
+            height: 22px;
+            spacing: 6px;
             Text {
                 text: root.position-label;
-                width: 46px;
+                width: 40px;
                 color: #98a5b6;
                 font-size: 10px;
                 vertical-alignment: center;
@@ -126,7 +134,7 @@ export component MediaWidget inherits Rectangle {
             }
             Text {
                 text: root.duration-label;
-                width: 46px;
+                width: 40px;
                 color: #98a5b6;
                 font-size: 10px;
                 horizontal-alignment: right;
@@ -135,31 +143,31 @@ export component MediaWidget inherits Rectangle {
         }
 
         HorizontalLayout {
-            height: 48px;
+            height: 42px;
             spacing: 14px;
 
             Rectangle {
-                width: 44px;
-                height: 44px;
-                border-radius: 22px;
+                width: 40px;
+                height: 38px;
+                border-radius: 19px;
                 background: #ffffff12;
                 Text { text: "‹"; color: #e4eaf2; font-size: 24px; horizontal-alignment: center; vertical-alignment: center; }
                 TouchArea { clicked => { root.previous(); } }
             }
 
             Rectangle {
-                width: 48px;
-                height: 48px;
-                border-radius: 24px;
+                width: 44px;
+                height: 42px;
+                border-radius: 21px;
                 background: #8b9dff;
                 Text { text: root.is-playing ? "Ⅱ" : "▶"; color: #111722; font-size: 17px; horizontal-alignment: center; vertical-alignment: center; }
                 TouchArea { clicked => { root.play-pause(); } }
             }
 
             Rectangle {
-                width: 44px;
-                height: 44px;
-                border-radius: 22px;
+                width: 40px;
+                height: 38px;
+                border-radius: 19px;
                 background: #ffffff12;
                 Text { text: "›"; color: #e4eaf2; font-size: 24px; horizontal-alignment: center; vertical-alignment: center; }
                 TouchArea { clicked => { root.next(); } }
@@ -167,18 +175,18 @@ export component MediaWidget inherits Rectangle {
         }
 
         HorizontalLayout {
-            height: 34px;
+            height: 24px;
             spacing: 5px;
             for level in root.visualizer-levels: Rectangle {
                 width: 9px;
-                height: 32px;
+                height: 22px;
                 border-radius: 5px;
                 background: #ffffff08;
                 Rectangle {
                     x: 0px;
-                    y: parent.height - (3px + 28px * level);
+                    y: parent.height - (3px + 18px * level);
                     width: parent.width;
-                    height: 3px + 28px * level;
+                    height: 3px + 18px * level;
                     border-radius: 5px;
                     background: #8b9dff;
                 }

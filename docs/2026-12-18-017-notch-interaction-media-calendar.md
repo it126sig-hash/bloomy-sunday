@@ -21,7 +21,7 @@
 |---|---|---|---|---|---|
 | A | Interaksi hover/fokus dan klik luar | bloom-rust + bloom-frontend | `DONE` | `b79b597` | `GetAsyncKeyState` pada timer Notch mendeteksi klik luar tanpa mengonsumsi klik; klik shell/tab mengunci fokus. |
 | B | Shell idle, status, kontur dan jarak tab | bloom-frontend + bloom-rust | `DONE` | `486164e` | Snapshot media idle berjalan tiap 3 detik agar indikator playback aktual; tab/ikon disembunyikan sepenuhnya saat idle. |
-| C | Kontrol media dan selector sesi scroll | bloom-frontend + bloom-rust | `TODO` | `-` | Reuse daftar sumber dan commands backend yang sudah ada. |
+| C | Kontrol media dan selector sesi scroll | bloom-frontend + bloom-rust | `DONE` | `4c9352d` | 460×360; selector sesi horizontal-scroll; kontrol playback/seek/visualizer muat bersama. |
 | D | Calendar ringkas dua kolom | bloom-frontend + bloom-rust | `TODO` | `-` | Reuse holiday/TODO state yang tersedia. |
 | E | Sinkronisasi dan kelancaran morph native/UI | bloom-rust + bloom-frontend | `TODO` | `-` | Tambah tes geometri/timing bila dapat diuji murni. |
 | F1 | QA independen | bloom-qa | `TODO` | `-` | Manual pointer/audio smoke dicatat terpisah. |
@@ -46,6 +46,12 @@
 - **File:** `ui/windows/notch.slint`, `crates/ethra-app/src/notch.rs`.
 - Bahu shell atas melebar ke luar; tab tersembunyi penuh saat idle; bell unread memakai dot merah; media memakai pulse bars saat playing; Shelf hanya muncul jika terisi. Idle media state diperbarui tiap 3 detik tanpa mengubah IPC/event/settings.
 - **Verifikasi:** `cargo check --locked -p ethra-app`, 40 tes, Clippy, `git diff --check` PASS; dua warning pre-existing di `audio.rs` dan `weather.rs`. **Commit:** `486164e`.
+
+### 2026-12-18 — Fase C — Kontrol dan sumber media (`bloom-frontend` + `bloom-rust`)
+
+- **File:** `ui/panels/media_widget.slint`, `ui/windows/notch.slint`, `crates/ethra-app/src/notch.rs`.
+- Panel Media 460×360 memuat album art, horizontal-scroll source selector, seek, previous/play-pause/next, dan visualizer tanpa mengubah kontrak backend sesi terpilih.
+- **Verifikasi:** `cargo check --locked -p ethra-app`, 40 tes, Clippy, `git diff --check` PASS; dua warning pre-existing di `audio.rs` dan `weather.rs`. Uji multi-session manual masih tertunda. **Commit:** `4c9352d`.
 
 ## 4. Ringkasan File Final
 
