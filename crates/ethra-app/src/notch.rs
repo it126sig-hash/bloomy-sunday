@@ -1187,9 +1187,7 @@ fn notch_window_size(expanded: bool, selected_tab: i32) -> NotchWindowSize {
     if !expanded {
         (254, 44)
     } else if selected_tab == 3 {
-        (560, 400)
-    } else if selected_tab == 2 {
-        (460, 360)
+        (460, 260)
     } else {
         (460, 220)
     }
@@ -3417,10 +3415,12 @@ mod calendar_tests {
 
     #[test]
     fn notch_window_size_matches_idle_and_expanded_tabs() {
+        assert_eq!(notch_window_size(false, 0), (254, 44));
         assert_eq!(notch_window_size(false, 3), (254, 44));
-        assert_eq!(notch_window_size(true, 3), (560, 400));
-        assert_eq!(notch_window_size(true, 2), (460, 360));
         assert_eq!(notch_window_size(true, 0), (460, 220));
+        assert_eq!(notch_window_size(true, 1), (460, 220));
+        assert_eq!(notch_window_size(true, 2), (460, 220));
+        assert_eq!(notch_window_size(true, 3), (460, 260));
         assert_eq!(notch_window_size(true, 4), (460, 220));
     }
 

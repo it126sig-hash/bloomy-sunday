@@ -1,5 +1,5 @@
 import { ScrollView } from "std-widgets.slint";
-import { WeatherWidget } from "./weather_widget.slint";
+import { EthraTheme } from "../theme/tokens.slint";
 
 export struct TodoEntry {
     id: string,
@@ -32,179 +32,290 @@ export component CalendarPanel inherits Rectangle {
     callback toggle-todo(string);
     callback delete-todo(string);
 
-    background: #ffffff08;
-    border-radius: 16px;
+    background: transparent;
 
-    VerticalLayout {
-        padding: 12px;
-        spacing: 8px;
+    HorizontalLayout {
+        padding-left: 4px;
+        padding-right: 4px;
+        padding-top: 2px;
+        padding-bottom: 2px;
+        spacing: 10px;
 
-        HorizontalLayout {
-            height: 26px;
-            spacing: 6px;
-            Text {
-                text: root.clock-label;
-                color: #f1f5fb;
-                font-family: "Syne";
-                font-size: 16px;
-                font-weight: 700;
-                vertical-alignment: center;
-            }
-            Text {
-                text: root.date-label;
-                color: #aeb9c8;
-                font-size: 12px;
-                vertical-alignment: center;
-                horizontal-stretch: 1;
-                horizontal-alignment: right;
-            }
-        }
+        // Left Column: Month Navigation + 7x6 Calendar Grid
+        VerticalLayout {
+            width: 184px;
+            spacing: 4px;
 
-        if root.weather-enabled: WeatherWidget {
-            width: parent.width;
-            temperature: root.weather-temperature;
-            condition: root.weather-condition;
-            city: root.weather-city;
-            icon: root.weather-icon;
-            status: root.weather-status;
-            loading: root.weather-loading;
-            refresh => { root.refresh-weather(); }
-        }
-
-        HorizontalLayout {
-            vertical-stretch: 1;
-            spacing: 12px;
-
-            VerticalLayout {
-                horizontal-stretch: 1;
+            HorizontalLayout {
+                height: 24px;
                 spacing: 4px;
 
-                HorizontalLayout {
-                    height: 26px;
-                    spacing: 6px;
-                    Rectangle {
-                        width: 26px;
-                        height: 26px;
-                        border-radius: 13px;
-                        background: #ffffff16;
-                        Text { text: "‹"; color: #ffffff; horizontal-alignment: center; vertical-alignment: center; }
-                        TouchArea { clicked => { root.previous-month(); } }
-                    }
+                Rectangle {
+                    width: 22px;
+                    height: 22px;
+                    border-radius: 11px;
+                    background: prev-month-touch.has-hover ? EthraTheme.group-bg-hover : EthraTheme.group-bg;
+                    border-width: 1px;
+                    border-color: EthraTheme.surface-border;
+                    animate background { duration: 120ms; }
+
                     Text {
-                        text: root.month-label;
-                        color: #f1f5fb;
-                        font-family: "Syne";
-                        font-size: 14px;
-                        font-weight: 700;
+                        text: "‹";
+                        color: prev-month-touch.has-hover ? EthraTheme.text-primary : EthraTheme.text-secondary;
+                        font-size: 13px;
                         horizontal-alignment: center;
                         vertical-alignment: center;
-                        horizontal-stretch: 1;
-                        overflow: elide;
                     }
-                    Rectangle {
-                        width: 26px;
-                        height: 26px;
-                        border-radius: 13px;
-                        background: #ffffff16;
-                        Text { text: "›"; color: #ffffff; horizontal-alignment: center; vertical-alignment: center; }
-                        TouchArea { clicked => { root.next-month(); } }
+
+                    prev-month-touch := TouchArea {
+                        mouse-cursor: pointer;
+                        clicked => { root.previous-month(); }
                     }
                 }
 
-                HorizontalLayout {
-                    height: 16px;
-                    for label in ["Sn", "Sl", "Rb", "Km", "Jm", "Sb", "Mg"]: Text {
-                        text: label;
-                        color: #aeb9c8;
-                        font-size: 10px;
+                Text {
+                    text: root.month-label;
+                    color: EthraTheme.text-primary;
+                    font-family: "Syne";
+                    font-size: 11.5px;
+                    font-weight: 700;
+                    horizontal-alignment: center;
+                    vertical-alignment: center;
+                    horizontal-stretch: 1;
+                    overflow: elide;
+                }
+
+                Rectangle {
+                    width: 22px;
+                    height: 22px;
+                    border-radius: 11px;
+                    background: next-month-touch.has-hover ? EthraTheme.group-bg-hover : EthraTheme.group-bg;
+                    border-width: 1px;
+                    border-color: EthraTheme.surface-border;
+                    animate background { duration: 120ms; }
+
+                    Text {
+                        text: "›";
+                        color: next-month-touch.has-hover ? EthraTheme.text-primary : EthraTheme.text-secondary;
+                        font-size: 13px;
                         horizontal-alignment: center;
+                        vertical-alignment: center;
+                    }
+
+                    next-month-touch := TouchArea {
+                        mouse-cursor: pointer;
+                        clicked => { root.next-month(); }
                     }
                 }
+            }
 
-                GridLayout {
-                    height: 142px;
-                    spacing: 3px;
-                    for day[index] in root.days: Rectangle {
-                        row: index / 7;
-                        col: Math.mod(index, 7);
-                        height: 21px;
-                        border-radius: 11px;
-                        background: day == root.selected-day ? #8b9dff : transparent;
+            HorizontalLayout {
+                height: 14px;
+                for label[idx] in ["Sn", "Sl", "Rb", "Km", "Jm", "Sb", "Mg"]: Text {
+                    text: label;
+                    color: idx >= 5 ? EthraTheme.accent : EthraTheme.text-muted;
+                    font-size: 9px;
+                    font-weight: 600;
+                    horizontal-alignment: center;
+                    vertical-alignment: center;
+                    horizontal-stretch: 1;
+                }
+            }
 
-                        Text {
-                            text: day == 0 ? "" : day;
-                            color: day == root.selected-day ? #111722 : (Math.mod(index, 7) >= 5 ? #d5b9c9 : #e4eaf2);
-                            font-size: 10px;
-                            horizontal-alignment: center;
-                            vertical-alignment: center;
-                        }
+            GridLayout {
+                vertical-stretch: 1;
+                spacing: 2px;
 
-                        TouchArea {
-                            clicked => {
-                                if (day > 0) { root.select-day(day); }
+                for day[index] in root.days: Rectangle {
+                    row: index / 7;
+                    col: Math.mod(index, 7);
+                    height: 20px;
+                    border-radius: 10px;
+                    background: day > 0 && day == root.selected-day
+                        ? EthraTheme.accent
+                        : (day > 0 && day-touch.has-hover ? EthraTheme.group-bg-hover : transparent);
+                    animate background { duration: 100ms; }
+
+                    Text {
+                        text: day == 0 ? "" : day;
+                        color: day > 0 && day == root.selected-day
+                            ? #ffffff
+                            : (Math.mod(index, 7) >= 5 ? EthraTheme.accent : EthraTheme.text-primary);
+                        font-size: 9.5px;
+                        font-weight: day > 0 && day == root.selected-day ? 700 : 500;
+                        horizontal-alignment: center;
+                        vertical-alignment: center;
+                    }
+
+                    day-touch := TouchArea {
+                        mouse-cursor: day > 0 ? pointer : default;
+                        clicked => {
+                            if (day > 0) {
+                                root.select-day(day);
                             }
                         }
                     }
                 }
             }
+        }
 
-            Rectangle {
-                width: 1px;
-                vertical-stretch: 1;
-                background: #ffffff14;
-            }
+        // Subtle Vertical Divider
+        Rectangle {
+            width: 1px;
+            vertical-stretch: 1;
+            background: EthraTheme.surface-border;
+        }
 
-            VerticalLayout {
-                horizontal-stretch: 1;
+        // Right Column: Date/Holiday, Compact Weather & Scrollable TODO List
+        VerticalLayout {
+            horizontal-stretch: 1;
+            spacing: 5px;
+
+            HorizontalLayout {
+                height: 18px;
                 spacing: 6px;
+
                 Text {
-                    text: "Agenda";
-                    color: #f1f5fb;
+                    text: root.date-label;
+                    color: EthraTheme.text-primary;
                     font-family: "Syne";
-                    font-size: 14px;
+                    font-size: 10.5px;
+                    font-weight: 700;
+                    vertical-alignment: center;
+                    horizontal-stretch: 1;
+                    overflow: elide;
+                }
+
+                Text {
+                    text: root.clock-label;
+                    color: EthraTheme.accent;
+                    font-size: 10px;
                     font-weight: 700;
                     vertical-alignment: center;
                 }
-                if root.holiday-label != "": Text {
-                    text: root.holiday-label;
-                    color: #f0c79b;
-                    font-size: 11px;
-                    wrap: word-wrap;
-                    max-height: 38px;
-                }
+            }
+
+            if root.weather-enabled: Rectangle {
+                height: 22px;
+                border-radius: 8px;
+                background: EthraTheme.group-bg;
+                border-width: 1px;
+                border-color: EthraTheme.surface-border;
 
                 HorizontalLayout {
-                    height: 30px;
-                    spacing: 6px;
-                    Rectangle {
-                        height: 30px;
-                        border-radius: 8px;
-                        background: #ffffff12;
+                    padding-left: 7px;
+                    padding-right: 4px;
+                    spacing: 5px;
+
+                    Text {
+                        text: root.weather-icon == "sun" ? "☀"
+                            : root.weather-icon == "moon" ? "☾"
+                            : root.weather-icon == "cloud" ? "☁"
+                            : root.weather-icon == "fog" ? "≋"
+                            : root.weather-icon == "drizzle" ? "☂"
+                            : root.weather-icon == "rain" ? "☔"
+                            : root.weather-icon == "snow" ? "❄"
+                            : root.weather-icon == "storm" ? "ϟ" : "°";
+                        color: EthraTheme.accent;
+                        font-size: 11px;
+                        vertical-alignment: center;
+                    }
+
+                    Text {
+                        text: root.weather-temperature;
+                        color: EthraTheme.text-primary;
+                        font-size: 10px;
+                        font-weight: 700;
+                        vertical-alignment: center;
+                    }
+
+                    Text {
+                        text: root.weather-condition != ""
+                            ? (root.weather-city != "" ? root.weather-condition + " · " + root.weather-city : root.weather-condition)
+                            : (root.weather-status != "" ? root.weather-status : root.weather-city);
+                        color: EthraTheme.text-muted;
+                        font-size: 9px;
+                        vertical-alignment: center;
                         horizontal-stretch: 1;
-                        if root.todo-input == "": Text {
-                            x: 8px;
-                            text: "Add a task";
-                            color: #9aa7b8;
+                        overflow: elide;
+                    }
+
+                    Rectangle {
+                        width: 16px;
+                        height: 16px;
+                        border-radius: 6px;
+                        background: weather-refresh-touch.has-hover ? EthraTheme.group-bg-hover : transparent;
+
+                        Text {
+                            text: root.weather-loading ? "…" : "↻";
+                            color: weather-refresh-touch.has-hover ? EthraTheme.text-primary : EthraTheme.text-muted;
                             font-size: 10px;
+                            horizontal-alignment: center;
                             vertical-alignment: center;
                         }
-                        TextInput {
-                            x: 8px;
-                            width: parent.width - 16px;
-                            height: parent.height;
-                            text <=> root.todo-input;
-                            color: #f1f5fb;
-                            font-size: 10px;
+
+                        weather-refresh-touch := TouchArea {
+                            mouse-cursor: pointer;
+                            clicked => { root.refresh-weather(); }
                         }
                     }
-                    Rectangle {
-                        width: 30px;
-                        height: 30px;
-                        border-radius: 15px;
-                        background: #8b9dff;
-                        Text { text: "+"; color: #111722; font-size: 18px; horizontal-alignment: center; vertical-alignment: center; }
-                        TouchArea {
-                            clicked => {
+                }
+            }
+
+            if root.holiday-label != "": Rectangle {
+                height: 18px;
+                border-radius: 7px;
+                background: EthraTheme.accent-soft;
+                border-width: 1px;
+                border-color: EthraTheme.item-selected-border;
+
+                HorizontalLayout {
+                    padding-left: 7px;
+                    padding-right: 7px;
+
+                    Text {
+                        text: root.holiday-label;
+                        color: EthraTheme.text-primary;
+                        font-size: 9px;
+                        font-weight: 600;
+                        vertical-alignment: center;
+                        overflow: elide;
+                    }
+                }
+            }
+
+            // Compact TODO input row
+            HorizontalLayout {
+                height: 26px;
+                spacing: 5px;
+
+                Rectangle {
+                    height: 26px;
+                    border-radius: 8px;
+                    background: EthraTheme.group-bg;
+                    border-width: 1px;
+                    border-color: EthraTheme.surface-border;
+                    horizontal-stretch: 1;
+
+                    if root.todo-input == "": Text {
+                        x: 8px;
+                        text: "Add a task...";
+                        color: EthraTheme.text-muted;
+                        font-size: 9.5px;
+                        vertical-alignment: center;
+                    }
+
+                    TextInput {
+                        x: 8px;
+                        width: parent.width - 16px;
+                        height: parent.height;
+                        text <=> root.todo-input;
+                        color: EthraTheme.text-primary;
+                        font-size: 9.5px;
+                        single-line: true;
+                        vertical-alignment: center;
+                        accepted => {
+                            if (root.todo-input != "") {
                                 root.add-todo(root.todo-input);
                                 root.todo-input = "";
                             }
@@ -212,41 +323,156 @@ export component CalendarPanel inherits Rectangle {
                     }
                 }
 
-                ScrollView {
-                    vertical-stretch: 1;
-                    content-width: parent.width;
-                    content-height: root.todos.length * 28px;
-                    vertical-scrollbar-policy: as-needed;
-                    horizontal-scrollbar-policy: always-off;
-                    VerticalLayout {
+                Rectangle {
+                    width: 26px;
+                    height: 26px;
+                    border-radius: 8px;
+                    background: EthraTheme.accent;
+                    opacity: add-todo-touch.has-hover ? 0.88 : 1.0;
+                    animate opacity { duration: 120ms; }
+
+                    Text {
+                        text: "+";
+                        color: #ffffff;
+                        font-size: 15px;
+                        font-weight: 700;
+                        horizontal-alignment: center;
+                        vertical-alignment: center;
+                    }
+
+                    add-todo-touch := TouchArea {
+                        mouse-cursor: pointer;
+                        clicked => {
+                            if (root.todo-input != "") {
+                                root.add-todo(root.todo-input);
+                                root.todo-input = "";
+                            }
+                        }
+                    }
+                }
+            }
+
+            // Scrollable TODO list
+            todo-list-container := Rectangle {
+                vertical-stretch: 1;
+                background: transparent;
+
+                property <length> content-total-height: root.todos.length * 24px + max(0, root.todos.length - 1) * 3px;
+                property <bool> is-scrollable: self.content-total-height > self.height;
+
+                if root.todos.length == 0: Text {
+                    text: "No tasks yet";
+                    color: EthraTheme.text-muted;
+                    font-size: 9.5px;
+                    horizontal-alignment: center;
+                    vertical-alignment: center;
+                }
+
+                if root.todos.length > 0: Rectangle {
+                    x: 0px;
+                    y: 0px;
+                    width: parent.width;
+                    height: parent.height;
+                    background: transparent;
+
+                    TouchArea {
+                        scroll-event(ev) => {
+                            if (todo-list-container.is-scrollable) {
+                                todo-scroll.content-y = max(
+                                    todo-list-container.height - todo-list-container.content-total-height,
+                                    min(0px, todo-scroll.content-y + ev.delta-y)
+                                );
+                                return accept;
+                            }
+                            return reject;
+                        }
+                    }
+
+                    todo-scroll := ScrollView {
+                        x: 0px;
+                        y: 0px;
                         width: parent.width;
-                        spacing: 2px;
-                        for todo in root.todos: HorizontalLayout {
-                            height: 26px;
-                            spacing: 5px;
-                            Rectangle {
-                                width: 20px;
-                                height: 20px;
-                                border-radius: 6px;
-                                background: todo.done ? #8b9dff : #ffffff12;
-                                Text { text: todo.done ? "✓" : ""; color: #111722; horizontal-alignment: center; vertical-alignment: center; }
-                                TouchArea { clicked => { root.toggle-todo(todo.id); } }
-                            }
-                            Text {
-                                text: todo.text;
-                                color: todo.done ? #8b96a8 : #e4eaf2;
-                                font-size: 10px;
-                                horizontal-stretch: 1;
-                                vertical-alignment: center;
-                                overflow: elide;
-                            }
-                            Rectangle {
-                                width: 20px;
-                                height: 20px;
-                                border-radius: 10px;
-                                background: transparent;
-                                Text { text: "×"; color: #c5ceda; font-size: 14px; horizontal-alignment: center; vertical-alignment: center; }
-                                TouchArea { clicked => { root.delete-todo(todo.id); } }
+                        height: parent.height;
+                        content-width: parent.width;
+                        content-height: max(todo-list-container.height, todo-list-container.content-total-height);
+                        vertical-scrollbar-policy: as-needed;
+                        horizontal-scrollbar-policy: always-off;
+
+                        VerticalLayout {
+                            width: parent.width;
+                            spacing: 3px;
+
+                            for todo in root.todos: Rectangle {
+                                height: 24px;
+                                border-radius: 7px;
+                                background: todo-row-touch.has-hover ? EthraTheme.group-bg-hover : EthraTheme.group-bg;
+                                border-width: 1px;
+                                border-color: EthraTheme.surface-border;
+                                animate background { duration: 100ms; }
+
+                                todo-row-touch := TouchArea {
+                                    mouse-cursor: pointer;
+                                    clicked => { root.toggle-todo(todo.id); }
+                                }
+
+                                HorizontalLayout {
+                                    padding-left: 6px;
+                                    padding-right: 4px;
+                                    spacing: 5px;
+
+                                    VerticalLayout {
+                                        alignment: center;
+                                        Rectangle {
+                                            width: 14px;
+                                            height: 14px;
+                                            border-radius: 4px;
+                                            background: todo.done ? EthraTheme.accent : transparent;
+                                            border-width: 1px;
+                                            border-color: todo.done ? EthraTheme.accent : EthraTheme.surface-border;
+
+                                            if todo.done: Text {
+                                                text: "✓";
+                                                color: #ffffff;
+                                                font-size: 9px;
+                                                font-weight: 700;
+                                                horizontal-alignment: center;
+                                                vertical-alignment: center;
+                                            }
+                                        }
+                                    }
+
+                                    Text {
+                                        text: todo.text;
+                                        color: todo.done ? EthraTheme.text-muted : EthraTheme.text-primary;
+                                        font-size: 9.5px;
+                                        horizontal-stretch: 1;
+                                        vertical-alignment: center;
+                                        overflow: elide;
+                                    }
+
+                                    VerticalLayout {
+                                        alignment: center;
+                                        Rectangle {
+                                            width: 16px;
+                                            height: 16px;
+                                            border-radius: 6px;
+                                            background: del-touch.has-hover ? #ff453a28 : transparent;
+
+                                            Text {
+                                                text: "×";
+                                                color: del-touch.has-hover ? EthraTheme.danger : EthraTheme.text-muted;
+                                                font-size: 12px;
+                                                horizontal-alignment: center;
+                                                vertical-alignment: center;
+                                            }
+
+                                            del-touch := TouchArea {
+                                                mouse-cursor: pointer;
+                                                clicked => { root.delete-todo(todo.id); }
+                                            }
+                                        }
+                                    }
+                                }
                             }
                         }
                     }
