@@ -18,6 +18,7 @@ export component NotchWindow inherits Window {
     in-out property <int> selected-tab: 0;
     in-out property <bool> panel-content-visible: false;
     in-out property <float> panel-content-opacity: 0;
+    in-out property <float> shell-open-progress: 0;
     property <length> idle-shell-width: 254px;
     in property <[int]> calendar-days;
     in property <string> idle-date-label;
@@ -96,7 +97,7 @@ export component NotchWindow inherits Window {
             y: 0px;
             width: root.idle-shell-width - 44px;
             height: 30px;
-            opacity: 1 - root.panel-content-opacity;
+            opacity: 1 - root.shell-open-progress;
             border-radius: 12px;
             background: #000000;
             drop-shadow-blur: 9px;
@@ -109,7 +110,7 @@ export component NotchWindow inherits Window {
             y: 0px;
             width: root.idle-shell-width;
             height: 30px;
-            opacity: 1 - root.panel-content-opacity;
+            opacity: 1 - root.shell-open-progress;
             viewbox-width: root.idle-shell-width / 1px;
             viewbox-height: 30;
             fill: #000000;
@@ -139,7 +140,7 @@ export component NotchWindow inherits Window {
             y: 0px;
             width: parent.width;
             height: parent.height;
-            opacity: root.panel-content-opacity;
+            opacity: root.shell-open-progress;
             viewbox-width: root.width / 1px;
             viewbox-height: root.height / 1px;
             fill: EthraTheme.surface-bg;
@@ -183,7 +184,7 @@ export component NotchWindow inherits Window {
             y: 0px;
             width: root.idle-shell-width - 50px;
             height: 30px;
-            opacity: 1 - root.panel-content-opacity;
+            opacity: 1 - root.shell-open-progress;
             background: transparent;
 
             HorizontalLayout {
@@ -282,7 +283,7 @@ export component NotchWindow inherits Window {
             HorizontalLayout {
                 height: 48px;
                 spacing: 6px;
-                opacity: root.panel-content-opacity;
+                opacity: root.shell-open-progress;
 
                 HorizontalLayout {
                     spacing: 6px;

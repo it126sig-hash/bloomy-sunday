@@ -984,6 +984,8 @@ struct NotchMorphTransition {
     started: Instant,
     panel_opacity_start: f32,
     panel_opacity_target: f32,
+    shell_progress_start: f32,
+    shell_progress_target: f32,
 }
 type NotchMorphTransitionState = Option<NotchMorphTransition>;
 
@@ -1083,11 +1085,13 @@ fn begin_notch_morph(
         let is_open = target != idle;
         window.set_panel_content_visible(is_open);
         window.set_panel_content_opacity(if is_open { 1.0 } else { 0.0 });
+        window.set_shell_open_progress(if is_open { 1.0 } else { 0.0 });
         return;
     }
 
     let target_is_open = target != idle;
     let current_opacity = window.get_panel_content_opacity().clamp(0.0, 1.0);
+    let shell_progress_start = window.get_shell_open_progress().clamp(0.0, 1.0);
     let opacity_start = if target_is_open && current_opacity >= 0.99 {
         0.0
     } else {
@@ -1101,6 +1105,8 @@ fn begin_notch_morph(
         started: Instant::now(),
         panel_opacity_start: opacity_start,
         panel_opacity_target: if target_is_open { 1.0 } else { 0.0 },
+        shell_progress_start,
+        shell_progress_target: if target_is_open { 1.0 } else { 0.0 },
     });
 }
 
@@ -1778,6 +1784,9 @@ pub fn run() -> Result<(), Box<dyn Error>> {
             let panel_opacity = active.panel_opacity_start
                 + (active.panel_opacity_target - active.panel_opacity_start) * eased;
             window.set_panel_content_opacity(panel_opacity.clamp(0.0, 1.0));
+            let shell_progress = active.shell_progress_start
+                + (active.shell_progress_target - active.shell_progress_start) * eased;
+            window.set_shell_open_progress(shell_progress.clamp(0.0, 1.0));
             window
                 .window()
                 .set_size(slint::PhysicalSize::new(width, height));
@@ -1785,6 +1794,7 @@ pub fn run() -> Result<(), Box<dyn Error>> {
             if progress >= 1.0 {
                 let is_open = active.target != notch_window_size(false, window.get_selected_tab());
                 window.set_panel_content_opacity(if is_open { 1.0 } else { 0.0 });
+                window.set_shell_open_progress(active.shell_progress_target);
                 window.set_panel_content_visible(is_open);
                 *transition.borrow_mut() = None;
             }

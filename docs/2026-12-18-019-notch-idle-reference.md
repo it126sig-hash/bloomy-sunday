@@ -48,7 +48,13 @@
 
 - **File:** `ui/windows/notch.slint`.
 - **Perubahan:** kontur, bayangan, dan header idle memudar sesuai `panel-content-opacity`; kontur/header panel terbuka muncul dengan progres yang sama. Lebar idle tetap 254 px dan terpusat saat window membesar.
-- **QA ulang:** `cargo check`, Clippy, 41/41 tes `ethra-app`, dan diff-check PASS; hanya dua warning Clippy lama. Smoke visual ulang masih diperlukan.
+- **QA ulang:** `cargo check`, Clippy, 41/41 tes `ethra-app`, dan diff-check PASS; hanya dua warning Clippy lama. **Commit:** `6790b2e`. Smoke visual ulang masih diperlukan.
+
+### 2026-12-18 — Fase 3B lanjutan: pisahkan progres shell dari opacity konten
+
+- **File:** `crates/ethra-app/src/notch.rs`, `ui/windows/notch.slint`.
+- **Temuan dan perbaikan:** opacity konten diulang dari nol saat berganti tab terbuka; progres kontur kini memakai properti sendiri, diinterpolasi timer native dari nilai saat ini ke 0/1 sehingga tab terbuka tetap memakai shell terbuka.
+- **Verifikasi:** QA independen PASS: check, Clippy, 41/41 tes, diff-check dan audit caller; hanya dua warning Clippy lama. Smoke build terbaru menunggu.
 
 ## 4. Ringkasan file final
 
