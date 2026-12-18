@@ -12,13 +12,14 @@ export component NotchWindow inherits Window {
     always-on-top: true;
     background: transparent;
     preferred-width: root.expanded || root.hover-active ? 460px : (root.notch-hidden ? 160px : root.idle-shell-width);
-    preferred-height: root.expanded || root.hover-active ? (root.selected-tab == 3 ? 260px : 220px) : (root.notch-hidden ? 14px : 44px);
+    preferred-height: root.expanded || root.hover-active ? (root.selected-tab == 3 ? 260px : 220px) : (root.notch-hidden ? 14px : 49px);
 
     in-out property <bool> expanded: false;
     in-out property <bool> hover-active: false;
     in-out property <bool> pinned: false;
     in-out property <bool> notch-hidden: false;
     in-out property <bool> notch-bottom: false;
+    in-out property <float> visibility-progress: 1.0;
     in-out property <int> selected-tab: 0;
     in-out property <bool> panel-content-visible: false;
     in-out property <float> panel-content-opacity: 0;
@@ -144,12 +145,46 @@ export component NotchWindow inherits Window {
         root.select-tab(root.selected-tab);
     }
 
-    shell-root := Rectangle {
-        visible: !(root.notch-hidden && !(root.expanded || root.hover-active));
+    if root.visibility-progress < 0.98 && !(root.expanded || root.hover-active): Rectangle {
         x: 0px;
         y: 0px;
         width: parent.width;
         height: parent.height;
+        background: transparent;
+        opacity: clamp(1.0 - root.visibility-progress, 0.0, 1.0);
+
+        trigger-touch := TouchArea {
+            changed has-hover => {
+                root.hover-changed(self.has-hover);
+            }
+            clicked => {
+                root.focus-requested();
+            }
+        }
+
+        Rectangle {
+            x: (parent.width - self.width) / 2;
+            y: root.notch-bottom ? parent.height - self.height : 0px;
+            width: 112px;
+            height: 4px;
+            border-radius: 2px;
+            background: EthraTheme.accent;
+            opacity: trigger-touch.has-hover ? 1.0 : 0.78;
+            drop-shadow-blur: 5px;
+            drop-shadow-color: EthraTheme.accent;
+            animate opacity { duration: 150ms; easing: ease-out; }
+        }
+    }
+
+    shell-root := Rectangle {
+        visible: root.visibility-progress > 0.02 || root.expanded || root.hover-active;
+        x: 0px;
+        y: (root.expanded || root.hover-active)
+            ? 0px
+            : (root.notch-bottom ? (1.0 - root.visibility-progress) * 16px : -(1.0 - root.visibility-progress) * 16px);
+        width: parent.width;
+        height: parent.height;
+        opacity: (root.expanded || root.hover-active) ? 1.0 : clamp(root.visibility-progress, 0.0, 1.0);
         background: transparent;
         border-width: 0px;
 
@@ -235,7 +270,7 @@ export component NotchWindow inherits Window {
 
         TouchArea {
             x: 0px; y: 0px; width: parent.width;
-            height: root.expanded || root.hover-active ? parent.height : 30px;
+            height: root.expanded || root.hover-active ? parent.height : 35px;
             changed has-hover => {
                 root.hover-changed(self.has-hover);
             }
@@ -263,7 +298,7 @@ export component NotchWindow inherits Window {
             x: shell-root.ear * 1px + 2px;
             y: 0px;
             width: max(0px, parent.width - (shell-root.ear * 2px) - 4px);
-            height: 30px;
+            height: 35px;
             opacity: max(0.0, 1.0 - root.shell-open-progress * 1.8);
             visible: root.shell-open-progress < 0.6;
             background: transparent;
@@ -276,14 +311,14 @@ export component NotchWindow inherits Window {
 
                 if root.media-is-playing: HorizontalLayout {
                     spacing: 4px;
-                    height: 30px;
+                    height: 35px;
 
                     Rectangle {
                         width: 13px;
-                        height: 30px;
+                        height: 35px;
                         background: transparent;
                         Image {
-                            y: 8.5px;
+                            y: 11px;
                             width: 13px;
                             height: 13px;
                             source: @image-url("../assets/icons/disc.svg");
@@ -293,10 +328,10 @@ export component NotchWindow inherits Window {
 
                     Rectangle {
                         width: 13px;
-                        height: 30px;
+                        height: 35px;
                         background: transparent;
                         HorizontalLayout {
-                            y: 9px;
+                            y: 11.5px;
                             width: parent.width;
                             height: 12px;
                             spacing: 2px;
@@ -312,7 +347,7 @@ export component NotchWindow inherits Window {
                 }
 
                 if root.shelf-items.length > 0: Rectangle {
-                    height: 30px;
+                    height: 35px;
                     background: transparent;
                     VerticalLayout {
                         alignment: center;
@@ -351,10 +386,10 @@ export component NotchWindow inherits Window {
 
                 Rectangle {
                     width: 13px;
-                    height: 30px;
+                    height: 35px;
                     background: transparent;
                     Image {
-                        y: 8.5px;
+                        y: 11px;
                         width: 13px;
                         height: 13px;
                         source: @image-url("../assets/icons/chevron-down.svg");
@@ -369,7 +404,7 @@ export component NotchWindow inherits Window {
                     color: EthraTheme.text-primary;
                     font-size: 10.5px;
                     font-weight: 700;
-                    height: 30px;
+                    height: 35px;
                     horizontal-alignment: center;
                     vertical-alignment: center;
                     overflow: elide;
@@ -377,11 +412,11 @@ export component NotchWindow inherits Window {
 
                 if root.notification-unread-count > 0: Rectangle {
                     width: 22px;
-                    height: 30px;
+                    height: 35px;
                     background: transparent;
                     Image {
                         x: 2px;
-                        y: 9px;
+                        y: 11.5px;
                         width: 12px;
                         height: 12px;
                         source: @image-url("../assets/icons/bell.svg");
@@ -389,7 +424,7 @@ export component NotchWindow inherits Window {
                     }
                     Rectangle {
                         x: 9px;
-                        y: 3px;
+                        y: 5.5px;
                         width: root.notification-unread-count > 99 ? 20px : root.notification-unread-count > 9 ? 16px : 13px;
                         height: 13px;
                         border-radius: 6.5px;
@@ -421,7 +456,8 @@ export component NotchWindow inherits Window {
                 height: 36px;
                 clip: true;
                 background: transparent;
-                opacity: clamp((root.shell-open-progress - 0.2) / 0.8, 0.0, 1.0);
+                property <float> stagger-tabs: clamp((root.shell-open-progress - 0.12) / 0.55, 0.0, 1.0);
+                property <float> stagger-actions: clamp((root.shell-open-progress - 0.24) / 0.55, 0.0, 1.0);
 
                 HorizontalLayout {
                     width: parent.width;
@@ -430,6 +466,8 @@ export component NotchWindow inherits Window {
 
                 Rectangle {
                     height: 34px;
+                    y: (1.0 - stagger-tabs) * -6px;
+                    opacity: stagger-tabs;
                     border-radius: 17px;
                     background: EthraTheme.notch-pill-bg;
                     border-width: 1px;
@@ -559,6 +597,8 @@ export component NotchWindow inherits Window {
                 HorizontalLayout {
                     spacing: 4px;
                     height: 34px;
+                    y: (1.0 - stagger-actions) * -6px;
+                    opacity: stagger-actions;
 
                     Rectangle {
                         width: 26px;
@@ -634,11 +674,12 @@ export component NotchWindow inherits Window {
                 border-radius: 16px;
                 clip: true;
                 background: transparent;
-                opacity: root.panel-content-opacity;
+                property <float> stagger-body: clamp((root.shell-open-progress - 0.34) / 0.66, 0.0, 1.0);
+                opacity: root.panel-content-opacity * self.stagger-body;
 
                 Rectangle {
                     x: root.tab-content-offset-x;
-                    y: 0px;
+                    y: (1.0 - parent.stagger-body) * 10px;
                     width: parent.width;
                     height: parent.height;
                     background: transparent;
@@ -761,46 +802,6 @@ export component NotchWindow inherits Window {
                     remove-selected => { root.remove-selected-shelf(); }
                 }
                 }
-            }
-        }
-    }
-
-    if root.notch-hidden && !(root.expanded || root.hover-active): Rectangle {
-        x: 0px;
-        y: 0px;
-        width: parent.width;
-        height: parent.height;
-        background: transparent;
-
-        trigger-touch := TouchArea {
-            x: 0px;
-            y: 0px;
-            width: parent.width;
-            height: parent.height;
-            changed has-hover => {
-                root.hover-changed(self.has-hover);
-            }
-            clicked => {
-                root.focus-requested();
-            }
-        }
-
-        Rectangle {
-            width: trigger-touch.has-hover ? 132px : 112px;
-            height: trigger-touch.has-hover ? 6px : 4px;
-            x: (parent.width - self.width) / 2;
-            y: root.notch-bottom ? parent.height - self.height : 0px;
-            border-top-left-radius: root.notch-bottom ? 3px : 0px;
-            border-top-right-radius: root.notch-bottom ? 3px : 0px;
-            border-bottom-left-radius: root.notch-bottom ? 0px : 3px;
-            border-bottom-right-radius: root.notch-bottom ? 0px : 3px;
-            background: EthraTheme.accent;
-            opacity: trigger-touch.has-hover ? 1.0 : 0.78;
-            drop-shadow-blur: trigger-touch.has-hover ? 8px : 4px;
-            drop-shadow-color: EthraTheme.accent;
-            animate width, height, opacity {
-                duration: 180ms;
-                easing: cubic-bezier(0.16, 1, 0.3, 1);
             }
         }
     }

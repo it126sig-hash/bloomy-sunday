@@ -1198,17 +1198,31 @@ struct NotchMorphTransition {
     panel_opacity_target: f32,
     shell_progress_start: f32,
     shell_progress_target: f32,
+    visibility_progress_start: f32,
+    visibility_progress_target: f32,
 }
 type NotchMorphTransitionState = Option<NotchMorphTransition>;
 
 const NOTCH_MORPH_DURATION: Duration = Duration::from_millis(220);
 const TAB_SWITCH_DURATION: Duration = Duration::from_millis(190);
+const VISIBILITY_TRANSITION_DURATION: Duration = Duration::from_millis(200);
 const TAB_SWITCH_SLIDE_PX: f32 = 28.0;
+const IDLE_WINDOW_HEIGHT: u32 = 49;
+const IDLE_BODY_HEIGHT: i32 = 35;
 
 #[derive(Clone, Copy, Debug)]
 struct TabSwitchTransition {
     started: Instant,
     direction: f32,
+}
+
+#[derive(Clone, Copy, Debug)]
+struct VisibilityTransition {
+    start: NotchWindowSize,
+    target: NotchWindowSize,
+    started: Instant,
+    progress_start: f32,
+    progress_target: f32,
 }
 
 fn smoothstep_progress(progress: f32) -> f32 {
@@ -1229,7 +1243,7 @@ fn idle_shell_width(media_playing: bool, has_shelf: bool, has_unread: bool) -> u
 
 fn notch_window_size(expanded: bool, selected_tab: i32) -> NotchWindowSize {
     if !expanded {
-        (176, 44)
+        (176, IDLE_WINDOW_HEIGHT)
     } else if selected_tab == 3 {
         (460, 260)
     } else {
@@ -1251,7 +1265,7 @@ fn notch_window_size_for_window(
             window.get_shelf_items().row_count() > 0,
             window.get_notification_unread_count() > 0,
         );
-        (idle_width, 44)
+        (idle_width, IDLE_WINDOW_HEIGHT)
     } else {
         notch_window_size(true, selected_tab)
     }
@@ -1364,7 +1378,7 @@ unsafe extern "system" fn enum_overlap_window_proc(hwnd: HWND, lparam: LPARAM) -
     }
 
     if (IsZoomed(hwnd).as_bool() && on_notch_monitor)
-        || rects_overlap_with_margin(ctx.notch_rect, win_rect, 4)
+        || rects_overlap_with_margin(ctx.notch_rect, win_rect, 0)
     {
         ctx.overlapped = true;
         return BOOL(0);
@@ -1474,16 +1488,25 @@ fn begin_notch_morph(
     let size = window.window().size();
     let current = (size.width, size.height);
     let idle = notch_window_size_for_window(window, false, selected_tab);
+    let target_is_open = target != idle;
+    let visibility_target = if target_is_open || !window.get_notch_hidden() {
+        1.0
+    } else {
+        0.0
+    };
     if current == target {
         *transition.borrow_mut() = None;
-        let is_open = target != idle;
-        window.set_panel_content_visible(is_open);
-        window.set_panel_content_opacity(if is_open { 1.0 } else { 0.0 });
-        window.set_shell_open_progress(if is_open { 1.0 } else { 0.0 });
+        window.set_panel_content_visible(target_is_open);
+        window.set_panel_content_opacity(if target_is_open { 1.0 } else { 0.0 });
+        window.set_shell_open_progress(if target_is_open { 1.0 } else { 0.0 });
+        window.set_visibility_progress(visibility_target);
         return;
     }
 
-    let target_is_open = target != idle;
+    let visibility_start = window.get_visibility_progress().clamp(0.0, 1.0);
+    if target_is_open {
+        window.set_visibility_progress(1.0);
+    }
     let current_opacity = window.get_panel_content_opacity().clamp(0.0, 1.0);
     let shell_progress_start = window.get_shell_open_progress().clamp(0.0, 1.0);
     let opacity_start = if target_is_open && current_opacity >= 0.99 {
@@ -1501,6 +1524,8 @@ fn begin_notch_morph(
         panel_opacity_target: if target_is_open { 1.0 } else { 0.0 },
         shell_progress_start,
         shell_progress_target: if target_is_open { 1.0 } else { 0.0 },
+        visibility_progress_start: if target_is_open { 1.0 } else { visibility_start },
+        visibility_progress_target: visibility_target,
     });
 }
 
@@ -2624,10 +2649,13 @@ pub fn run() -> Result<(), Box<dyn Error>> {
     let morph_transition: Rc<RefCell<NotchMorphTransitionState>> = Rc::new(RefCell::new(None));
     let tab_switch_transition: Rc<RefCell<Option<TabSwitchTransition>>> =
         Rc::new(RefCell::new(None));
+    let visibility_transition: Rc<RefCell<Option<VisibilityTransition>>> =
+        Rc::new(RefCell::new(None));
     let morph_timer = Timer::default();
     {
         let transition = Rc::clone(&morph_transition);
         let tab_transition = Rc::clone(&tab_switch_transition);
+        let vis_transition = Rc::clone(&visibility_transition);
         let weak = window.as_weak();
         let morph_shelf_state = Arc::clone(&shelf_state);
         let morph_self_drag_active = Arc::clone(&self_drag_active);
@@ -2671,9 +2699,37 @@ pub fn run() -> Result<(), Box<dyn Error>> {
             let Some(active) = active else {
                 if outside_click {
                     if let Some(window) = weak.upgrade() {
+                        *vis_transition.borrow_mut() = None;
                         window.set_expanded(false);
                         window.set_hover_active(false);
                         begin_notch_morph(&window, &transition, window.get_hover_active(), window.get_selected_tab());
+                    }
+                } else if let Some(vis_anim) = *vis_transition.borrow() {
+                    if let Some(window) = weak.upgrade() {
+                        if window.get_expanded() || window.get_hover_active() {
+                            window.set_visibility_progress(1.0);
+                            *vis_transition.borrow_mut() = None;
+                        } else {
+                            let progress = (vis_anim.started.elapsed().as_secs_f32()
+                                / VISIBILITY_TRANSITION_DURATION.as_secs_f32())
+                            .clamp(0.0, 1.0);
+                            let eased = smoothstep_progress(progress);
+                            let interpolate = |from: u32, to: u32| {
+                                (from as f32 + (to as f32 - from as f32) * eased).round() as u32
+                            };
+                            let (width, height) = (
+                                interpolate(vis_anim.start.0, vis_anim.target.0),
+                                interpolate(vis_anim.start.1, vis_anim.target.1),
+                            );
+                            let vis_progress = vis_anim.progress_start
+                                + (vis_anim.progress_target - vis_anim.progress_start) * eased;
+                            window.set_visibility_progress(vis_progress.clamp(0.0, 1.0));
+                            set_notch_window_bounds(&window, bounds, width, height, bottom);
+                            if progress >= 1.0 {
+                                window.set_visibility_progress(vis_anim.progress_target);
+                                *vis_transition.borrow_mut() = None;
+                            }
+                        }
                     }
                 } else if let Some(window) = weak.upgrade() {
                     if !(window.get_expanded() || window.get_hover_active()) {
@@ -2696,6 +2752,7 @@ pub fn run() -> Result<(), Box<dyn Error>> {
                 }
                 return;
             };
+            *vis_transition.borrow_mut() = None;
             let Some(window) = weak.upgrade() else {
                 return;
             };
@@ -2722,12 +2779,16 @@ pub fn run() -> Result<(), Box<dyn Error>> {
             let shell_progress = active.shell_progress_start
                 + (active.shell_progress_target - active.shell_progress_start) * eased;
             window.set_shell_open_progress(shell_progress.clamp(0.0, 1.0));
+            let vis_progress = active.visibility_progress_start
+                + (active.visibility_progress_target - active.visibility_progress_start) * eased;
+            window.set_visibility_progress(vis_progress.clamp(0.0, 1.0));
             set_notch_window_bounds(&window, bounds, width, height, bottom);
             if progress >= 1.0 {
                 let is_open = active.target
                     != notch_window_size_for_window(&window, false, window.get_selected_tab());
                 window.set_panel_content_opacity(if is_open { 1.0 } else { 0.0 });
                 window.set_shell_open_progress(active.shell_progress_target);
+                window.set_visibility_progress(active.visibility_progress_target);
                 window.set_panel_content_visible(is_open);
                 *transition.borrow_mut() = None;
             }
@@ -2740,10 +2801,12 @@ pub fn run() -> Result<(), Box<dyn Error>> {
     {
         let weak = window.as_weak();
         let transition = Rc::clone(&morph_transition);
+        let vis_transition = Rc::clone(&visibility_transition);
         let vis_shelf_state = Arc::clone(&shelf_state);
         let vis_self_drag_active = Arc::clone(&self_drag_active);
         let mut cached_mode = initial_visibility_mode;
         let mut settings_refresh_ticks = 0u8;
+        let mut overlap_streak = 0u8;
         visibility_timer.start(TimerMode::Repeated, Duration::from_millis(250), move || {
             let Some(window) = weak.upgrade() else {
                 return;
@@ -2762,11 +2825,15 @@ pub fn run() -> Result<(), Box<dyn Error>> {
                 || window.get_pinned()
                 || is_shelf_drag_active(&vis_self_drag_active, &vis_shelf_state);
             if is_open {
+                overlap_streak = 0;
                 return;
             }
 
             let should_hide = match cached_mode {
-                NotchVisibilityMode::Always => false,
+                NotchVisibilityMode::Always => {
+                    overlap_streak = 0;
+                    false
+                }
                 NotchVisibilityMode::Peek => true,
                 NotchVisibilityMode::Smart => {
                     let Some(hwnd) = hwnd_from_handle(&window.window().window_handle()) else {
@@ -2777,17 +2844,38 @@ pub fn run() -> Result<(), Box<dyn Error>> {
                         window.get_shelf_items().row_count() > 0,
                         window.get_notification_unread_count() > 0,
                     );
-                    let (left, top) =
-                        notch_window_position(bounds, idle_width as i32, 44, bottom);
-                    let notch_rect = (left, top, left + idle_width as i32, top + 44);
-                    is_notch_overlapped_by_other_window(hwnd, notch_rect, bounds)
+                    let (left, top) = notch_window_position(
+                        bounds,
+                        idle_width as i32,
+                        IDLE_WINDOW_HEIGHT as i32,
+                        bottom,
+                    );
+                    let body_top = if bottom {
+                        top + (IDLE_WINDOW_HEIGHT as i32 - IDLE_BODY_HEIGHT)
+                    } else {
+                        top
+                    };
+                    let notch_rect = (
+                        left + 12,
+                        body_top,
+                        left + idle_width as i32 - 12,
+                        body_top + IDLE_BODY_HEIGHT,
+                    );
+                    if is_notch_overlapped_by_other_window(hwnd, notch_rect, bounds) {
+                        overlap_streak = overlap_streak.saturating_add(1);
+                        overlap_streak >= 2
+                    } else {
+                        overlap_streak = 0;
+                        false
+                    }
                 }
             };
 
             if should_hide != window.get_notch_hidden() {
                 window.set_notch_hidden(should_hide);
                 if transition.borrow().is_none() {
-                    let (width, height) = if should_hide {
+                    let size = window.window().size();
+                    let target = if should_hide {
                         (160, 14)
                     } else {
                         (
@@ -2796,10 +2884,16 @@ pub fn run() -> Result<(), Box<dyn Error>> {
                                 window.get_shelf_items().row_count() > 0,
                                 window.get_notification_unread_count() > 0,
                             ),
-                            44,
+                            IDLE_WINDOW_HEIGHT,
                         )
                     };
-                    set_notch_window_bounds(&window, bounds, width, height, bottom);
+                    *vis_transition.borrow_mut() = Some(VisibilityTransition {
+                        start: (size.width, size.height),
+                        target,
+                        started: Instant::now(),
+                        progress_start: window.get_visibility_progress().clamp(0.0, 1.0),
+                        progress_target: if should_hide { 0.0 } else { 1.0 },
+                    });
                 }
             }
         });
@@ -3779,8 +3873,8 @@ mod calendar_tests {
 
     #[test]
     fn notch_window_size_matches_idle_and_expanded_tabs() {
-        assert_eq!(notch_window_size(false, 0), (176, 44));
-        assert_eq!(notch_window_size(false, 3), (176, 44));
+        assert_eq!(notch_window_size(false, 0), (176, 49));
+        assert_eq!(notch_window_size(false, 3), (176, 49));
         assert_eq!(idle_shell_width(false, false, false), 176);
         assert_eq!(idle_shell_width(true, true, true), 272);
         assert_eq!(notch_window_size(true, 0), (460, 220));

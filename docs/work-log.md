@@ -31,13 +31,24 @@
 | `#021` | `2026-12-18` | `notch` / `Slint` | `BUGFIX + UI_POLISH` / `FULL` | Parity Notch Ethra dengan Bloom (Visual, Morph, Notification, Control, Shelf, Media, Calendar) | `COMPLETED` — QA PASS; seluruh Fase A–E selesai; work doc, work log, MODULE, dan code inventory tersinkron | [work doc #021](./2026-12-18-021-notch-bloom-parity.md) | `cfdc5a7`, `2f86c58`, `96af9d0`, `284590a`, `c502b94`, `afa0f9b` |
 | `#022` | `2026-12-18` | `notch` / `Slint` | `BUGFIX + UI_POLISH` / `LITE` | Rapatkan tepi atas 1px, kurangi whitespace idle, & haluskan animasi tab/konten | `COMPLETED` — QA `PASS` (`cargo check/clippy/test` 47/47, `git diff --check`) | [catatan modul Notch](./modules/notch/MODULE.md) | `7256ee0` |
 | `#024` | `2026-12-18` | `notch` / `Win32` / `Slint` | `FEATURE + BUGFIX` / `FULL` | OLE initialization untuk shelf drop target dan notch auto-hide serta peek/smart visibility | `COMPLETED` — QA PASS (`44fd7a9`); seluruh Fase A–B selesai; work doc, work log, dan module inventory tersinkron | [work doc #024](./2026-12-18-024-notch-shelf-drop-and-autohide.md) | `e00e8f6`, `44fd7a9` |
+| `#025` | `2026-12-19` | `notch` / `Slint` | `UI_POLISH + BUGFIX` / `LITE` | Stabilkan trigger bar, tambah easing hide/show, kurangi sensitivitas autohide, idle +5px, & stagger konten | `COMPLETED` — QA `PASS` (`cargo check/clippy/test` 49/49, `git diff --check`) | [catatan modul Notch](./modules/notch/MODULE.md) | `checkpoint` |
 | `#023` | `2026-12-18` | `notch` / `ethra-app` | `BUGFIX` / `LITE` | Perbaiki force close pindah tab (`BorrowMutError`) & aktifkan `femtovg-wgpu` 60+ fps | `COMPLETED` — QA `PASS` (`cargo check/clippy/test` 47/47, `git diff --check`) | [catatan modul Notch](./modules/notch/MODULE.md) | `checkpoint` |
 | `#024` | `2026-12-18` | `notch` / `Win32` / `Slint` | `FEATURE + BUGFIX` / `FULL` | OLE initialization untuk shelf drop target dan notch auto-hide serta peek/smart visibility | `COMPLETED` — QA PASS (`44fd7a9`); seluruh Fase A–B selesai; work doc, work log, dan module inventory tersinkron | [work doc #024](./2026-12-18-024-notch-shelf-drop-and-autohide.md) | `e00e8f6`, `44fd7a9` |
+| `#025` | `2026-12-19` | `notch` / `Slint` | `UI_POLISH + BUGFIX` / `LITE` | Stabilkan trigger bar, tambah easing hide/show, kurangi sensitivitas autohide, idle +5px, & stagger konten | `COMPLETED` — QA `PASS` (`cargo check/clippy/test` 49/49, `git diff --check`) | [catatan modul Notch](./modules/notch/MODULE.md) | `checkpoint` |
 | `#023` | `2026-12-18` | `overlay` / `Slint` | `UI_POLISH` / `LITE` | Ubah background Alt+Tab jadi solid senada Notch & hapus label ETHRA di search | `COMPLETED` — QA `PASS` (`cargo check/clippy`, `git diff --check`) | [catatan modul Overlay](./modules/overlay/MODULE.md) | `checkpoint` |
 
 ---
 
 ## Rincian Pekerjaan yang Sudah Dikerjakan
+
+### `#025` — `[2026-12-19]` Stabilkan trigger bar, tambah easing hide/show, kurangi sensitivitas autohide, idle +5px, & stagger konten
+- **Status:** `COMPLETED`
+- **Apa saja yang dikerjakan:**
+  1. Menghapus blok duplikat trigger bar lama dan membuat bar indikator trigger statis `112×4 px` di `ui/windows/notch.slint` agar tidak bergoyang saat Notch hide/hover.
+  2. Menambahkan animasi easing 200 ms (`visibility-progress` + `VisibilityTransition` di `crates/ethra-app/src/notch.rs` dan `NotchMorphTransition` saat tutup ke `notch_hidden == true`) untuk transisi hide/show Notch.
+  3. Menaikkan tinggi Notch saat idle `+5 px` (`44 px → 49 px` window, `30 px → 35 px` badan notch) dan mengurangi sensitivitas autohide overlap (rect badan notch `35 px` dengan inset horizontal 12 px, `margin = 0`, dan debounce 2 tick berturut-turut / ~500 ms).
+  4. Menambahkan animasi staggered reveal 3 tahap pada konten Notch saat hover/expand (`stagger-tabs`, `stagger-actions`, `stagger-body` dari `shell-open-progress`).
+  5. QA independen (`bloom-qa`) `PASS`: `cargo check --workspace --locked`, `cargo clippy --locked -p ethra-app --all-targets`, `cargo test --locked -p ethra-app` (49/49), dan `git diff --check` lulus.
 
 ### `#024` — `[2026-12-18]` OLE initialization untuk shelf drop target dan notch auto-hide serta peek/smart visibility
 - **Status:** `COMPLETED`
