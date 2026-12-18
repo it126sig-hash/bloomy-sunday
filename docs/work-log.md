@@ -19,18 +19,31 @@
 | `#008` | `2026-12-14` | `slint-migration` / `settings` | `BUGFIX` / `LITE` | Pusatkan toggle vertikal pada baris Settings Slint | `COMPLETED` — `cargo check --locked -p ethra-app` PASS; verifikasi visual setelah build belum dilakukan | [komponen toggle](../ui/components/settings_controls.slint) | menunggu checkpoint |
 | `#009` | `2026-12-15` | `slint-migration` / `ethra-overlay` | `REFACTOR` / `FULL` | Diagnosis launch Overlay Slint tanpa window terdeteksi | `COMPLETED` — HWND terlihat/aktif; CUA tidak menginventarisasikannya; #003 tetap `PENDING_MANUAL` | [plan #009](../implementation_plan-009-overlay-launch-diagnosis.md), [work doc #009](./2026-12-15-009-overlay-launch-diagnosis.md) | menunggu checkpoint docs |
 | `#010` | `2026-12-15` | `overlay` / `Tauri startup` | `BUGFIX` / `FULL` | Perbaiki startup Overlay Slint hybrid | `COMPLETED` — hybrid hidup dengan sidecar; Bluetooth error hilang; taskbar pulih saat Ctrl+C; smoke visual/domain #003 tetap pending | [plan #010](../implementation_plan-010-hybrid-overlay-startup.md), [work doc #010](./2026-12-15-010-hybrid-overlay-startup.md) | kode `0060fa6`; docs checkpoint |
-| `#011` | `2026-12-15` | `overlay` / `input` / `performance` | `BUGFIX` / `FULL` | Perbaiki edge trigger, pencarian, menu konteks dan kelancaran Overlay | `COMPLETED` — QA software PASS; user konfirmasi edge/search/menu dan kelancaran WGPU PASS; exact DWM cadence belum diukur; #003 selesai | [plan #011](../implementation_plan-011-overlay-input-performance.md), [work doc #011](./2026-12-15-011-overlay-input-performance.md) | A `b066af6`, B `054fa58`, C `cc23e3a`, kandidat `092dd4a`, default WGPU `9e940ca`; docs checkpoint |
+| `#011` | `2026-12-15` | `overlay` / `input` / `performance` | `BUGFIX` / `FULL` | Perbaiki edge trigger, pencarian, menu konteks dan kelancaran Overlay | `COMPLETED` — QA software dan manual PASS; exact DWM cadence belum diukur sebagai polish #004; #003 selesai | [plan #011](../implementation_plan-011-overlay-input-performance.md), [work doc #011](./2026-12-15-011-overlay-input-performance.md) | A `b066af6`, B `054fa58`, C `cc23e3a`, kandidat `092dd4a`, default WGPU `9e940ca`; docs checkpoint |
+| `#012` | `2026-12-17` | `dock` / `slint-migration` | `AUDIT` / `LITE` | Audit kesiapan Dock dengan pemisahan tanpa hybrid | `COMPLETED` — Fase 5 migrasi Dock belum siap; lihat catatan modul | [catatan Dock](./modules/dock/MODULE.md) | docs audit |
 | `#013` | `2026-12-17` | `slint-migration` / `overlay` / `native-smoke` | `SMOKE` / `LITE` | Tutup smoke manual prasyarat Slint #003 | `COMPLETED` — user mengonfirmasi tiga kelompok smoke PASS; cadence DWM tetap terpisah di #004 | [work doc #003](./2026-12-12-003-slint-prerequisites.md) | docs closeout |
+| `#014` | `2026-12-17` | `slint-migration` / `notch` / `ethra-app` | `REFACTOR` / `FULL` | Implementasikan migrasi Notch Slint tanpa hybrid | `IN PROGRESS` — A–G selesai; H–I tersisa | [plan #014](../implementation_plan.md), [work doc #014](./2026-12-17-014-slint-notch.md) | checkpoint per fase |
 | `#015` | `2026-12-17` | `notch` / `Slint` | `UI_POLISH` / `FULL` | Redesign idle Notch dan morph hover sesuai referensi | `COMPLETED` — QA software PASS; smoke visual manual Windows pending | [plan #015](./2026-12-17-015-notch-visual-plan.md), [work doc #015](./2026-12-17-015-notch-visual.md) | `d173651`, `be6ee0d`, `cdc5201` (docs) |
 | `#016` | `2026-12-17` | `notch` / `Slint` | `BUGFIX + UI_POLISH` / `FULL` | Stabilkan hover Notch dan sesuaikan shell idle | `COMPLETED` — QA software PASS; smoke pointer manual pending | [plan #016](./2026-12-17-016-notch-hover-shell-plan.md), [work doc #016](./2026-12-17-016-notch-hover-shell.md) | `c70ef6e`, `351b2fa`, `c0edf3a` (docs) |
 | `#017` | `2026-12-18` | `notch` / `Slint` | `BUGFIX + UI_POLISH` / `FULL` | Stabilkan interaksi Notch, kontrol media, dan Calendar dua kolom | `COMPLETED` — QA software PASS; smoke visual terbatas; checklist manual pointer/idle/multi-source pending | [plan #017](./2026-12-18-017-notch-interaction-media-calendar-plan.md), [work doc #017](./2026-12-18-017-notch-interaction-media-calendar.md) | A `585cc85`, B `4e87515`, C `204caad`, D `5542353`, E `1a473c2`, QA `1dca8a2`; F2 docs `4b5d3de` |
 | `#018` | `2026-12-18` | `notch` / `Slint` | `UI_POLISH` / `LITE` | Rapikan header idle dan kontur tepi Notch | `COMPLETED` — check Slint dan diff-check PASS; pemeriksaan visual Windows pending | [catatan modul Notch](./modules/notch/MODULE.md) | `1aa8568` |
 | `#019` | `2026-12-18` | `notch` / `Slint` | `BUGFIX + UI_POLISH` / `FULL` | Sesuaikan bentuk dan isi notch idle dengan referensi | `COMPLETED` — QA software PASS; smoke idle, tab terbuka dan klik luar PASS; badge berisi/DPI lain belum diuji | [plan #019](../bugfix_plan.md), [work doc #019](./2026-12-18-019-notch-idle-reference.md) | A `f7bcfeb`, B `d509833`, 3B `6790b2e` / `8dcc2af`; docs checkpoint |
-| `#020` | `2026-12-18` | `notch` / `Slint` | `BUGFIX + UI_POLISH` / `LITE` | Sejajarkan isi idle, bentuk panel expand, dan navigasi scroll tab | `COMPLETED` — check, Clippy, 41 tes, diff-check dan smoke idle/panel/tab Windows PASS | [catatan modul Notch](./modules/notch/MODULE.md) | A `f3d712b`, B `f91bcec`; docs checkpoint |
+| `#021` | `2026-12-18` | `notch` / `Slint` | `BUGFIX + UI_POLISH` / `FULL` | Parity Notch Ethra dengan Bloom (Visual, Morph, Notification, Control, Shelf, Media, Calendar) | `COMPLETED` — QA PASS; seluruh Fase A–E selesai; work doc, work log, MODULE, dan code inventory tersinkron | [work doc #021](./2026-12-18-021-notch-bloom-parity.md) | `cfdc5a7`, `2f86c58`, `96af9d0`, `284590a`, `c502b94`, `afa0f9b` |
 
 ---
 
 ## Rincian Pekerjaan yang Sudah Dikerjakan
+
+### `#021` — `[2026-12-18]` Parity Notch Ethra dengan Bloom (Visual, Morph, Notification, Control, Shelf, Media, Calendar)
+- **Status:** `COMPLETED`
+- **Apa saja yang dikerjakan:**
+  1. **Fase A (`cfdc5a7`):** Menambahkan 23 SVG di `ui/assets/icons/`, sinkronisasi token Caelestia + `EthraTheme` dari settings, shell hitam + concave ears, pill tab bar + Pin/Close, dan atomic `SetWindowPos` morph (220 ms).
+  2. **Fase B (`2f86c58`):** Menambahkan global scroll-event untuk pindah tab di seluruh Notch, modul `ethra-win32::system_metrics` (CPU/RAM/Battery), dan `ui/panels/control_panel.slint` (Wi-Fi/Bluetooth/Volume/Brightness/Metrics) yang terhubung ke `notch.rs`.
+  3. **Fase C (`96af9d0`):** Menambahkan `open_notification_settings` (`ms-settings:notifications`), `open_action_center` (`Win+N`), auto-request + bypass sementara `WS_EX_NOACTIVATE` + polling fallback 3 detik + relative timestamp, serta layout parity `notification_panel.slint`.
+  4. **Fase D (`284590a`):** Menambahkan Shelf auto-expand ke Tab 4 saat drag-enter/drop, `self_drag_active` guard, win32 clipboard native (`copy_text_to_clipboard`), multi-select, dan horizontal grid `shelf_panel.slint`.
+  5. **Fase E (`c502b94`):** Menambahkan 2-kolom vinyl `media_widget.slint` (`460x220`) & compact `calendar_panel.slint` (`460x260`) dengan `EthraTheme`.
+  6. **Fase 3B (`afa0f9b`):** Menambahkan `MediaCommand::Stop` + `media_worker.join()` pada shutdown `notch::run()`.
+  7. **Fase 4 (Docs & Finalisasi):** Memperbarui `docs/work-log.md`, `docs/modules/notch/MODULE.md`, `docs/code-inventory.md`, dan menyelesaikan work doc `docs/2026-12-18-021-notch-bloom-parity.md`.
 
 ### `#013` — `[2026-12-17]` Tutup smoke manual prasyarat Slint #003
 
@@ -188,6 +201,20 @@
 - **Pembaruan 2026-12-17:** setelah software renderer masih terasa sekitar 30 fps, user menguji dev hybrid dengan `ETHRA_OVERLAY_RENDERER=femtovg-wgpu` dan mengonfirmasi animasi lebih halus/oke; transparansi tidak dilaporkan bermasalah. Konfirmasi visual ini terpisah dari pengukuran present-rate DWM, yang belum dilakukan.
 - Kandidat renderer `092dd4a` dilanjutkan default produksi FemtoVG-WGPU/Direct3D (`9e940ca`). Bila inisialisasi default gagal tanpa env override, startup fallback ke software; override eksplisit `software`/`femtovg-wgpu` tetap didukung.
 - Check/Clippy Overlay seluruh target, build debug/release dan QA independen ulang PASS. Manual edge trigger, pencarian dan menu klik kanan sebelumnya juga PASS; sisa gate #003 tetap PENDING_MANUAL.
+
+### `#012` — `[2026-12-17]` Audit kesiapan Dock Slint tanpa hybrid
+
+- LITE / Audit dokumentasi: menilai kesiapan pengembangan Dock Slint dengan keputusan arsitektur pengguna bahwa Bloom Vue/Tauri dan Slint harus menjadi aplikasi terpisah, tanpa mode hybrid.
+- Rencana: 1) cocokkan struktur dan urutan roadmap dengan keputusan tanpa hybrid; 2) periksa host/bridge Dock Slint dan prasyarat migrasi di inventaris serta work log; 3) catat verdict dan blocker untuk Dock.
+- Status: COMPLETED — belum siap memulai Fase 5 sebagai migrasi Dock penuh; lihat [catatan modul Dock](./modules/dock/MODULE.md).
+
+### `#014` — `[2026-12-17]` Implementasi migrasi Notch Slint mandiri
+
+- **Tanggal dan urutan plan:** `2026-12-17`, `#014`.
+- **Rencana:** 1) audit plan dan kontrak, siapkan shell Notch mandiri; 2) migrasikan kalender, persistensi, dan cuaca; 3) implementasikan SMTC/media dan visualizer; 4) migrasikan notifikasi, Shelf, OLE/AppBar/lifecycle; 5) jalankan QA dan smoke serta selaraskan docs.
+- **Status:** IN PROGRESS — fase A–H lulus gate software dan I1 migrasi storage selesai; I2 smoke/parity/cutover masih tertunda.
+- **Pencapaian:** shell, kalender/tugas tersimpan, layanan/widget cuaca, SMTC, panel media, visualizer loopback FFT, notifikasi, Shelf, OLE Shelf inbound/outbound, registrasi AppBar Notch, migrasi localStorage TODO/Shelf, serta fix posisi post-show. Checkpoints: `f9ab897`, `601ccc8`, `d017fb5`, `dc373c7`, `917c7e9`, `8f74046`, `daa7761`, `f215dae`, `a1d7767`, `3d72f44`, `777fb83`, `97581c0`, `8332638`, `6c6fa08`, `b69c2bf`, `19f1ee1`, `f69160d`, `0450315`, `1f3087a`, `0b1677b`, `d18f16b`, `bd705c0`.
+- **QA independen:** PASS untuk software gates; workspace check/Clippy/tests (158), `bun run build`, `git diff --check`. Fix posisi mendapat check, Clippy, diff-check dan 35 tes app PASS. Manual smoke belum lengkap: Escape menghentikan sesi awal setelah duplicate OLE ditemukan; screenshot lanjutan membuktikan `--notch` berjalan tetapi posisi salah. OLE dan posisi sudah diperbaiki secara software; drag langsung serta posisi runtime perlu dikonfirmasi ulang.
 
 ### `#015` — `[2026-12-17]` Redesign idle Notch dan morph hover
 
