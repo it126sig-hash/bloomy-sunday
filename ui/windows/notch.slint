@@ -16,6 +16,8 @@ export component NotchWindow inherits Window {
     in-out property <bool> expanded: false;
     in-out property <bool> hover-active: false;
     in-out property <int> selected-tab: 0;
+    in-out property <bool> panel-content-visible: false;
+    in-out property <float> panel-content-opacity: 0;
     in property <[int]> calendar-days;
     in property <string> idle-date-label;
     in property <string> calendar-month-label;
@@ -88,9 +90,6 @@ export component NotchWindow inherits Window {
         height: parent.height;
         background: transparent;
         border-width: 0px;
-        animate width { duration: 220ms; easing: cubic-bezier(0.32, 0.72, 0, 1); }
-        animate height { duration: 220ms; easing: cubic-bezier(0.32, 0.72, 0, 1); }
-
         Path {
             x: 0px;
             y: 0px;
@@ -254,11 +253,12 @@ export component NotchWindow inherits Window {
                 }
             }
 
-            if root.expanded || root.hover-active: Rectangle {
+            if root.panel-content-visible: Rectangle {
                 width: parent.width;
-                height: parent.height - 68px;
+                height: parent.height > 68px ? parent.height - 68px : 0px;
                 border-radius: 16px;
                 background: transparent;
+                opacity: root.panel-content-opacity;
 
                 if root.selected-tab == 2: MediaWidget {
                     x: 8px;

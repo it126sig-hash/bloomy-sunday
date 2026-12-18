@@ -977,7 +977,22 @@ fn persist_last_tab(tab: i32) {
 }
 
 type NotchWindowSize = (u32, u32);
-type NotchMorphTransition = Option<(NotchWindowSize, NotchWindowSize, Instant)>;
+#[derive(Clone, Copy, Debug)]
+struct NotchMorphTransition {
+    start: NotchWindowSize,
+    target: NotchWindowSize,
+    started: Instant,
+    panel_opacity_start: f32,
+    panel_opacity_target: f32,
+}
+type NotchMorphTransitionState = Option<NotchMorphTransition>;
+
+const NOTCH_MORPH_DURATION: Duration = Duration::from_millis(220);
+
+fn smoothstep_progress(progress: f32) -> f32 {
+    let t = progress.clamp(0.0, 1.0);
+    t * t * (3.0 - 2.0 * t)
+}
 
 fn notch_window_size(expanded: bool, selected_tab: i32) -> NotchWindowSize {
     if !expanded {
@@ -1055,18 +1070,38 @@ fn cursor_is_within_notch(window: &NotchWindow, bounds: ScreenRect, bottom: bool
 
 fn begin_notch_morph(
     window: &NotchWindow,
-    transition: &Rc<RefCell<NotchMorphTransition>>,
+    transition: &Rc<RefCell<NotchMorphTransitionState>>,
     expanded: bool,
     selected_tab: i32,
 ) {
     let target = notch_window_size(expanded, selected_tab);
     let size = window.window().size();
     let current = (size.width, size.height);
+    let idle = notch_window_size(false, selected_tab);
     if current == target {
         *transition.borrow_mut() = None;
+        let is_open = target != idle;
+        window.set_panel_content_visible(is_open);
+        window.set_panel_content_opacity(if is_open { 1.0 } else { 0.0 });
         return;
     }
-    *transition.borrow_mut() = Some((current, target, Instant::now()));
+
+    let target_is_open = target != idle;
+    let current_opacity = window.get_panel_content_opacity().clamp(0.0, 1.0);
+    let opacity_start = if target_is_open && current_opacity >= 0.99 {
+        0.0
+    } else {
+        current_opacity
+    };
+    window.set_panel_content_visible(true);
+    window.set_panel_content_opacity(opacity_start);
+    *transition.borrow_mut() = Some(NotchMorphTransition {
+        start: current,
+        target,
+        started: Instant::now(),
+        panel_opacity_start: opacity_start,
+        panel_opacity_target: if target_is_open { 1.0 } else { 0.0 },
+    });
 }
 
 fn notch_window_position(bounds: ScreenRect, width: i32, height: i32, bottom: bool) -> (i32, i32) {
@@ -1695,7 +1730,7 @@ pub fn run() -> Result<(), Box<dyn Error>> {
 
     let (media_command_tx, media_command_rx) = sync_channel::<MediaCommand>(16);
     spawn_media_worker(media_command_rx, window.as_weak());
-    let morph_transition: Rc<RefCell<NotchMorphTransition>> = Rc::new(RefCell::new(None));
+    let morph_transition: Rc<RefCell<NotchMorphTransitionState>> = Rc::new(RefCell::new(None));
     let morph_timer = Timer::default();
     {
         let transition = Rc::clone(&morph_transition);
@@ -1710,7 +1745,7 @@ pub fn run() -> Result<(), Box<dyn Error>> {
                 });
             left_button_was_down = left_button_is_down;
 
-            let Some((start, target, started)) = *transition.borrow() else {
+            let Some(active) = *transition.borrow() else {
                 if outside_click {
                     if let Some(window) = weak.upgrade() {
                         window.set_expanded(false);
@@ -1729,17 +1764,28 @@ pub fn run() -> Result<(), Box<dyn Error>> {
                 begin_notch_morph(&window, &transition, window.get_hover_active(), window.get_selected_tab());
                 return;
             }
-            let progress = (started.elapsed().as_secs_f32() / 0.22_f32).clamp(0.0, 1.0);
-            let eased = 1.0_f32 - (1.0_f32 - progress).powi(3);
+            let progress = (active.started.elapsed().as_secs_f32()
+                / NOTCH_MORPH_DURATION.as_secs_f32())
+                .clamp(0.0, 1.0);
+            let eased = smoothstep_progress(progress);
             let interpolate = |from: u32, to: u32| {
                 (from as f32 + (to as f32 - from as f32) * eased).round() as u32
             };
-            let (width, height) = (interpolate(start.0, target.0), interpolate(start.1, target.1));
+            let (width, height) = (
+                interpolate(active.start.0, active.target.0),
+                interpolate(active.start.1, active.target.1),
+            );
+            let panel_opacity = active.panel_opacity_start
+                + (active.panel_opacity_target - active.panel_opacity_start) * eased;
+            window.set_panel_content_opacity(panel_opacity.clamp(0.0, 1.0));
             window
                 .window()
                 .set_size(slint::PhysicalSize::new(width, height));
             position_notch_window(&window, bounds, bottom);
             if progress >= 1.0 {
+                let is_open = active.target != notch_window_size(false, window.get_selected_tab());
+                window.set_panel_content_opacity(if is_open { 1.0 } else { 0.0 });
+                window.set_panel_content_visible(is_open);
                 *transition.borrow_mut() = None;
             }
         });
@@ -2479,6 +2525,16 @@ mod calendar_tests {
         assert_eq!(notch_window_size(true, 2), (460, 360));
         assert_eq!(notch_window_size(true, 0), (460, 220));
         assert_eq!(notch_window_size(true, 4), (460, 220));
+    }
+
+    #[test]
+    fn notch_morph_easing_is_smooth_and_bounded() {
+        assert_eq!(smoothstep_progress(-1.0), 0.0);
+        assert_eq!(smoothstep_progress(0.0), 0.0);
+        assert_eq!(smoothstep_progress(0.5), 0.5);
+        assert_eq!(smoothstep_progress(1.0), 1.0);
+        assert_eq!(smoothstep_progress(2.0), 1.0);
+        assert!(smoothstep_progress(0.25) < smoothstep_progress(0.75));
     }
 
     #[test]

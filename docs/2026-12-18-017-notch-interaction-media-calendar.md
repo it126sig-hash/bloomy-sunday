@@ -23,7 +23,7 @@
 | B | Shell idle, status, kontur dan jarak tab | bloom-frontend + bloom-rust | `DONE` | `486164e` | Snapshot media idle berjalan tiap 3 detik agar indikator playback aktual; tab/ikon disembunyikan sepenuhnya saat idle. |
 | C | Kontrol media dan selector sesi scroll | bloom-frontend + bloom-rust | `DONE` | `4c9352d` | 460×360; selector sesi horizontal-scroll; kontrol playback/seek/visualizer muat bersama. |
 | D | Calendar ringkas dua kolom | bloom-frontend + bloom-rust | `DONE` | `8c71be5` | Window 560×400, grid 21 px di kiri dan holiday/TODO agenda scroll di kanan. |
-| E | Sinkronisasi dan kelancaran morph native/UI | bloom-rust + bloom-frontend | `TODO` | `-` | Tambah tes geometri/timing bila dapat diuji murni. |
+| E | Sinkronisasi dan kelancaran morph native/UI | bloom-rust + bloom-frontend | `DONE` | `7064ceb` | Native timer satu-satunya penggerak geometri; panel fade/visibility berbagi smoothstep 220 ms. |
 | F1 | QA independen | bloom-qa | `TODO` | `-` | Manual pointer/audio smoke dicatat terpisah. |
 | F2 | Modul dan work docs | bloom-docs | `TODO` | `-` | Jalankan hanya setelah QA PASS. |
 
@@ -58,6 +58,12 @@
 - **File:** `ui/panels/calendar_panel.slint`, `ui/windows/notch.slint`, `crates/ethra-app/src/notch.rs`.
 - Calendar window diperkecil menjadi 560×400; grid 21 px ditata di kolom kiri, tanggal merah dan TODO selected-date di kolom agenda kanan dengan scroll list.
 - **Verifikasi:** `cargo check --locked -p ethra-app`, 40 tes, Clippy, `git diff --check` PASS; dua warning pre-existing di `audio.rs` dan `weather.rs`. Morph reveal masih untuk Fase E; visual smoke Windows pending. **Commit:** `8c71be5`.
+
+### 2026-12-18 — Fase E — Sinkronkan morph native dan panel (`bloom-rust` + `bloom-frontend`)
+
+- **File:** `crates/ethra-app/src/notch.rs`, `ui/windows/notch.slint`.
+- Timer native menjadi satu-satunya penggerak resize; easing berubah ke smoothstep 220 ms dan panel tetap terpasang saat fade-out lalu disembunyikan saat idle. Content fade mengikuti nilai progres transisi yang sama.
+- **Verifikasi:** `cargo check --locked -p ethra-app`, 41 tes, Clippy, `git diff --check` PASS; dua warning pre-existing di `audio.rs` dan `weather.rs`. Format-check workspace masih gagal karena drift pre-existing luas; file tidak diformat massal. Animasi Windows manual pending. **Commit:** `7064ceb`.
 
 ## 4. Ringkasan File Final
 
