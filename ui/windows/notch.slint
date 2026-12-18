@@ -135,33 +135,16 @@ export component NotchWindow inherits Window {
             Close {}
         }
 
-        Path {
+        Rectangle {
             x: 0px;
             y: 0px;
             width: parent.width;
             height: parent.height;
             opacity: root.shell-open-progress;
-            viewbox-width: root.width / 1px;
-            viewbox-height: root.height / 1px;
-            fill: EthraTheme.surface-bg;
-            stroke: EthraTheme.surface-border;
-            stroke-width: 1px;
-            // Extend the cap by one pixel to avoid a hairline gap at the screen edge.
-            // Long cubic shoulders flare outward into the body instead of reading as a pill.
-            MoveTo { x: 40; y: -1; }
-            LineTo { x: (root.width - 40px) / 1px; y: -1; }
-            CubicTo {
-                control-1-x: (root.width - 12px) / 1px; control-1-y: -1;
-                control-2-x: root.width / 1px; control-2-y: 10;
-                x: root.width / 1px; y: 32;
-            }
-            LineTo { x: root.width / 1px; y: (root.height - 20px) / 1px; }
-            ArcTo { radius-x: 20; radius-y: 20; x: (root.width - 20px) / 1px; y: root.height / 1px; sweep: true; }
-            LineTo { x: 20; y: root.height / 1px; }
-            ArcTo { radius-x: 20; radius-y: 20; x: 0; y: (root.height - 20px) / 1px; sweep: true; }
-            LineTo { x: 0; y: 32; }
-            CubicTo { control-1-x: 0; control-1-y: 10; control-2-x: 12; control-2-y: -1; x: 40; y: -1; }
-            Close {}
+            border-radius: 20px;
+            background: EthraTheme.surface-bg;
+            border-width: 1px;
+            border-color: EthraTheme.surface-border;
         }
 
         Timer {
@@ -194,28 +177,40 @@ export component NotchWindow inherits Window {
 
                 Rectangle {
                     width: 12px;
-                    height: 12px;
-                    border-radius: 6px;
-                    border-width: 1px;
-                    border-color: #ec4be6;
+                    height: 30px;
                     background: transparent;
                     Rectangle {
-                        x: 4px; y: 4px; width: 4px; height: 4px;
-                        border-radius: 2px;
-                        background: #ec4be6;
+                        y: 9px;
+                        width: 12px;
+                        height: 12px;
+                        border-radius: 6px;
+                        border-width: 1px;
+                        border-color: #ec4be6;
+                        background: transparent;
+                        Rectangle {
+                            x: 4px; y: 4px; width: 4px; height: 4px;
+                            border-radius: 2px;
+                            background: #ec4be6;
+                        }
                     }
                 }
 
-                if root.media-is-playing: HorizontalLayout {
+                if root.media-is-playing: Rectangle {
                     width: 15px;
-                    height: 14px;
-                    spacing: 2px;
-                    for bar[index] in [0, 1, 2]: Rectangle {
-                        width: 3px;
-                        height: root.media-pulse ? (index == 1 ? 13px : 8px) : (index == 1 ? 8px : 12px);
-                        border-radius: 2px;
-                        background: #ec4be6;
-                        animate height { duration: 180ms; easing: ease-in-out; }
+                    height: 30px;
+                    background: transparent;
+                    HorizontalLayout {
+                        y: 8px;
+                        width: parent.width;
+                        height: 14px;
+                        spacing: 2px;
+                        for bar[index] in [0, 1, 2]: Rectangle {
+                            width: 3px;
+                            height: root.media-pulse ? (index == 1 ? 13px : 8px) : (index == 1 ? 8px : 12px);
+                            border-radius: 2px;
+                            background: #ec4be6;
+                            animate height { duration: 180ms; easing: ease-in-out; }
+                        }
                     }
                 }
 
@@ -223,6 +218,7 @@ export component NotchWindow inherits Window {
                     text: "▱";
                     color: #ec4be6;
                     font-size: 12px;
+                    height: 30px;
                     vertical-alignment: center;
                 }
 
@@ -230,6 +226,7 @@ export component NotchWindow inherits Window {
                     text: "⌄";
                     color: #ec4be6;
                     font-size: 14px;
+                    height: 30px;
                     vertical-alignment: center;
                 }
 
@@ -238,6 +235,7 @@ export component NotchWindow inherits Window {
                     color: #ffffff;
                     font-size: 10px;
                     font-weight: 700;
+                    height: 30px;
                     horizontal-stretch: 1;
                     horizontal-alignment: center;
                     vertical-alignment: center;
@@ -246,18 +244,19 @@ export component NotchWindow inherits Window {
 
                 Rectangle {
                     width: 18px;
-                    height: 18px;
+                    height: 30px;
                     background: transparent;
                     Text {
                         text: "🔔";
                         color: #ffffff;
                         font-size: 12px;
+                        height: parent.height;
                         horizontal-alignment: center;
                         vertical-alignment: center;
                     }
                     if root.notification-unread-count > 0: Rectangle {
                         x: 7px;
-                        y: -4px;
+                        y: 2px;
                         width: root.notification-unread-count > 99 ? 20px : root.notification-unread-count > 9 ? 16px : 12px;
                         height: 12px;
                         border-radius: 6px;
