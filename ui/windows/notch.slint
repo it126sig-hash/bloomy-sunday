@@ -56,6 +56,7 @@ export component NotchWindow inherits Window {
     in property <int> calendar-selected-day;
     in property <string> calendar-holiday-label;
     property <bool> media-pulse: false;
+    property <bool> tab-scroll-ready: true;
 
     callback toggle-expanded();
     callback focus-requested();
@@ -84,6 +85,16 @@ export component NotchWindow inherits Window {
     callback clear-shelf();
     callback prune-shelf();
     callback begin-shelf-drag(string);
+
+    function activate-tab(index: int) {
+        root.selected-tab = index;
+        root.select-tab(index);
+        root.focus-requested();
+        if (!root.expanded) {
+            root.expanded = true;
+            root.toggle-expanded();
+        }
+    }
 
     Rectangle {
         x: 0px;
@@ -151,6 +162,12 @@ export component NotchWindow inherits Window {
             running: root.media-is-playing && !root.expanded && !root.hover-active;
             interval: 240ms;
             triggered => { root.media-pulse = !root.media-pulse; }
+        }
+
+        Timer {
+            running: !root.tab-scroll-ready;
+            interval: 180ms;
+            triggered => { root.tab-scroll-ready = true; }
         }
 
         TouchArea {
@@ -299,11 +316,27 @@ export component NotchWindow inherits Window {
                     Text {
                         text: root.selected-tab == index
                                 ? tab
-                                : (index == 0 ? "🔔" : index == 1 ? "☷" : index == 2 ? "▷" : index == 3 ? "▦" : "▱");
+                                : (index == 0 ? "🔔" : index == 1 ? "" : index == 2 ? "▷" : index == 3 ? "▦" : "▱");
                         color: root.selected-tab == index ? EthraTheme.text-primary : EthraTheme.text-muted;
                         horizontal-alignment: center;
                         vertical-alignment: center;
                         font-size: 12px;
+                    }
+
+                    if index == 1 && root.selected-tab != index: Rectangle {
+                        x: (parent.width - 12px) / 2;
+                        y: (parent.height - 12px) / 2;
+                        width: 12px;
+                        height: 12px;
+                        background: transparent;
+                        for line in 3: Rectangle {
+                            x: 0px;
+                            y: line * 5px;
+                            width: 12px;
+                            height: 2px;
+                            border-radius: 1px;
+                            background: EthraTheme.text-muted;
+                        }
                     }
 
                     if index == 0 && root.notification-unread-count > 0: Rectangle {
@@ -317,13 +350,19 @@ export component NotchWindow inherits Window {
 
                     TouchArea {
                         clicked => {
-                            root.selected-tab = index;
-                            root.select-tab(index);
-                            root.focus-requested();
-                            if (!root.expanded) {
-                                root.expanded = true;
-                                root.toggle-expanded();
+                            root.activate-tab(index);
+                        }
+                        scroll-event(event) => {
+                            if (!root.expanded || event.delta-y == 0px) {
+                                return reject;
                             }
+                            if (root.tab-scroll-ready) {
+                                root.tab-scroll-ready = false;
+                                root.activate-tab(event.delta-y < 0px
+                                    ? (root.selected-tab == 4 ? 0 : root.selected-tab + 1)
+                                    : (root.selected-tab == 0 ? 4 : root.selected-tab - 1));
+                            }
+                            return accept;
                         }
                     }
                     }
