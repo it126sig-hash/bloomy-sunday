@@ -5,7 +5,7 @@
 - **Base Commit:** `e5d659d`
 - **Modul / Surface Terkait:** `notch` / Slint `ethra-app --notch`
 - **Mode Tugas:** `BUGFIX + UI_POLISH`
-- **Status Keseluruhan:** `IN_PROGRESS`
+- **Status Keseluruhan:** `COMPLETED` untuk implementasi dan QA software; verifikasi interaksi visual manual Windows masih sebagian tertunda.
 
 ## 1. Tujuan & Keputusan yang Disetujui User
 
@@ -19,13 +19,13 @@
 
 | Fase | Lingkup | Agen | Status | Checkpoint Commit | Catatan |
 |---|---|---|---|---|---|
-| A | Interaksi hover/fokus dan klik luar | bloom-rust + bloom-frontend | `DONE` | `b79b597` | `GetAsyncKeyState` pada timer Notch mendeteksi klik luar tanpa mengonsumsi klik; klik shell/tab mengunci fokus. |
-| B | Shell idle, status, kontur dan jarak tab | bloom-frontend + bloom-rust | `DONE` | `486164e` | Snapshot media idle berjalan tiap 3 detik agar indikator playback aktual; tab/ikon disembunyikan sepenuhnya saat idle. |
-| C | Kontrol media dan selector sesi scroll | bloom-frontend + bloom-rust | `DONE` | `4c9352d` | 460×360; selector sesi horizontal-scroll; kontrol playback/seek/visualizer muat bersama. |
-| D | Calendar ringkas dua kolom | bloom-frontend + bloom-rust | `DONE` | `8c71be5` | Window 560×400, grid 21 px di kiri dan holiday/TODO agenda scroll di kanan. |
-| E | Sinkronisasi dan kelancaran morph native/UI | bloom-rust + bloom-frontend | `DONE` | `7064ceb` | Native timer satu-satunya penggerak geometri; panel fade/visibility berbagi smoothstep 220 ms. |
-| F1 | QA independen | bloom-qa | `IN_PROGRESS` | `-` | Build/check/Clippy/tes PASS; diff-check pertama menemukan blank line EOF pada plan dan work doc. |
-| F2 | Modul dan work docs | bloom-docs | `TODO` | `-` | Jalankan hanya setelah QA PASS. |
+| A | Interaksi hover/fokus dan klik luar | bloom-rust + bloom-frontend | `DONE` | `585cc85` | `GetAsyncKeyState` pada timer Notch mendeteksi klik luar tanpa mengonsumsi klik; klik shell/tab mengunci fokus. |
+| B | Shell idle, status, kontur dan jarak tab | bloom-frontend + bloom-rust | `DONE` | `4e87515` | Snapshot media idle berjalan tiap 3 detik agar indikator playback aktual; tab/ikon disembunyikan sepenuhnya saat idle. |
+| C | Kontrol media dan selector sesi scroll | bloom-frontend + bloom-rust | `DONE` | `204caad` | 460×360; selector sesi horizontal-scroll; kontrol playback/seek/visualizer muat bersama. |
+| D | Calendar ringkas dua kolom | bloom-frontend + bloom-rust | `DONE` | `5542353` | Window 560×400, grid 21 px di kiri dan holiday/TODO agenda scroll di kanan. |
+| E | Sinkronisasi dan kelancaran morph native/UI | bloom-rust + bloom-frontend | `DONE` | `1a473c2` | Native timer satu-satunya penggerak geometri; panel fade/visibility berbagi smoothstep 220 ms. |
+| F1 | QA independen | bloom-qa | `DONE` | `1dca8a2` | Check, Clippy, tes, audit kontrak, dan diff-check PASS; smoke visual terbatas dan item manual tercatat pending. |
+| F2 | Modul dan work docs | bloom-docs | `DONE` | `pending` | Finalisasi dokumentasi selesai; checkpoint docs dicatat oleh Orchestrator. |
 
 ## 3. Log Progres & Debugging
 
@@ -70,6 +70,20 @@
 - **Temuan:** check, Clippy, 41 tes, dan caller/contract audit PASS. `git diff --check e5d659d..HEAD` FAIL hanya karena blank line ekstra di EOF plan dan work doc.
 - **RCA/perbaikan:** trailing newlines dua file plan/work doc akan dinormalisasi; tidak ada kegagalan kode, kontrak, atau perubahan lifecycle.
 
+### 2026-12-18 — Fase F1 — QA independen
+
+- **Hasil:** `cargo check --locked -p ethra-app`, `cargo clippy --locked -p ethra-app --all-targets`, 41/41 tes, CodeGraph caller/contract audit, dan `git diff --check e5d659d..HEAD` PASS. Clippy hanya melaporkan dua warning yang sudah ada: `crates/ethra-win32/src/audio.rs:143` dan `crates/ethra-app/src/weather.rs:169`.
+- **Smoke visual:** `cargo run --locked -p ethra-app -- --notch` menampilkan panel Media dengan kontrol dan Calendar dua kolom 560×400; aplikasi dihentikan setelah smoke. Ini tidak memverifikasi seluruh interaksi pointer.
+- **Batas manual:** hover-only leave, klik fokus lalu pointer leave, klik luar, indikator idle, kontur idle, dan pemilihan saat lebih dari satu sumber audio aktif belum diverifikasi. Checklist tersebut tetap pending untuk tes Windows manual.
+- **Checkpoint remediasi EOF:** `1dca8a2`.
+
+### 2026-12-18 — Fase F2 — Sinkronisasi dokumentasi
+
+- Memperbarui kontrak dan ukuran Notch di `docs/modules/notch/MODULE.md`, serta mencatat hasil QA, batas smoke manual, status fase, dan perubahan #017 di work log.
+- Tidak ada perubahan IPC, event, setting, dependency, window config, atau lifecycle/AppBar; `SETTINGS.md` dan code inventory tidak memerlukan pembaruan.
+- **Verifikasi:** `git diff --check` untuk dokumen yang diubah PASS. Checkpoint dokumentasi menunggu Orchestrator.
+
 ## 4. Ringkasan File Final
 
-- Belum diisi sampai QA dan finalisasi docs. Base commit: `e5d659d`.
+- Base commit: `e5d659d`. Perubahan implementasi ter-commit pada fase A–E; QA EOF fix `1dca8a2`. `git diff --name-only e5d659d..HEAD`: `crates/ethra-app/src/notch.rs`, `docs/2026-12-18-017-notch-interaction-media-calendar-plan.md`, `docs/2026-12-18-017-notch-interaction-media-calendar.md`, `ui/panels/calendar_panel.slint`, `ui/panels/media_widget.slint`, `ui/windows/notch.slint`.
+- Dokumen modul dan work log diperbarui pada F2 dan menunggu checkpoint dokumentasi. Status software selesai; smoke visual terbatas PASS, sedangkan seluruh item pada checklist manual di atas tetap pending.

@@ -23,6 +23,7 @@
 | `#013` | `2026-12-17` | `slint-migration` / `overlay` / `native-smoke` | `SMOKE` / `LITE` | Tutup smoke manual prasyarat Slint #003 | `COMPLETED` — user mengonfirmasi tiga kelompok smoke PASS; cadence DWM tetap terpisah di #004 | [work doc #003](./2026-12-12-003-slint-prerequisites.md) | docs closeout |
 | `#015` | `2026-12-17` | `notch` / `Slint` | `UI_POLISH` / `FULL` | Redesign idle Notch dan morph hover sesuai referensi | `COMPLETED` — QA software PASS; smoke visual manual Windows pending | [plan #015](./2026-12-17-015-notch-visual-plan.md), [work doc #015](./2026-12-17-015-notch-visual.md) | `d173651`, `be6ee0d`, `cdc5201` (docs) |
 | `#016` | `2026-12-17` | `notch` / `Slint` | `BUGFIX + UI_POLISH` / `FULL` | Stabilkan hover Notch dan sesuaikan shell idle | `COMPLETED` — QA software PASS; smoke pointer manual pending | [plan #016](./2026-12-17-016-notch-hover-shell-plan.md), [work doc #016](./2026-12-17-016-notch-hover-shell.md) | `c70ef6e`, `351b2fa`, `c0edf3a` (docs) |
+| `#017` | `2026-12-18` | `notch` / `Slint` | `BUGFIX + UI_POLISH` / `FULL` | Stabilkan interaksi Notch, kontrol media, dan Calendar dua kolom | `COMPLETED` — QA software PASS; smoke visual terbatas; checklist manual pointer/idle/multi-source pending | [plan #017](./2026-12-18-017-notch-interaction-media-calendar-plan.md), [work doc #017](./2026-12-18-017-notch-interaction-media-calendar.md) | A `585cc85`, B `4e87515`, C `204caad`, D `5542353`, E `1a473c2`, QA `1dca8a2`; F2 docs pending |
 
 ---
 
@@ -198,3 +199,11 @@
 - **Hasil:** panel tetap terbuka saat pointer berpindah ke tab atau kembali sebelum grace timeout; pin `+` menahan panel, `×` melepasnya. Shell idle memakai surface kecil Alt+Tab-style.
 - **QA:** check PASS, 39 tes PASS, Clippy PASS dengan dua warning lama, CodeGraph dan diff-check PASS. Smoke pointer manual Windows pending.
 - **Reproducer:** `cargo run --locked -p ethra-app -- --notch`; sweep pointer idle→tabs→keluar, uji return-within-grace, pin `+`/`×`, Media/Calendar/Shelf.
+
+### `#017` — `[2026-12-18]` Stabilkan interaksi Notch, kontrol media, dan Calendar dua kolom
+
+- **Status:** `COMPLETED` untuk implementasi dan QA software; verifikasi interaksi visual manual Windows sebagian masih pending.
+- **Hasil:** klik shell/tab mengunci fokus dan klik luar melepasnya; hover-only memakai grace period; shell idle menampilkan status unread/media/Shelf tanpa ikon tab; Media 460×360 menyediakan selector sesi yang bisa digulir dan kontrol playback; Calendar 560×400 memakai grid dan agenda dua kolom; morph native/UI berjalan dari progres transisi bersama.
+- **QA independen:** `cargo check --locked -p ethra-app`, Clippy dan 41/41 tes PASS; CodeGraph caller/contract audit dan `git diff --check e5d659d..HEAD` PASS. Dua warning Clippy yang sudah ada: `crates/ethra-win32/src/audio.rs:143` dan `crates/ethra-app/src/weather.rs:169`.
+- **Smoke visual:** `cargo run --locked -p ethra-app -- --notch` menampilkan panel Media dengan kontrol dan Calendar dua kolom 560×400; aplikasi dihentikan sesudahnya. Hover-only leave, fokus dan klik luar, indikator/kontur idle, serta pemilihan saat beberapa sumber audio aktif belum diuji dan tetap pending.
+- **Perubahan kontrak:** tidak ada IPC, event, setting, dependency, window config, atau jalur lifecycle/AppBar baru/berubah. Checkpoint A `585cc85`, B `4e87515`, C `204caad`, D `5542353`, E `1a473c2`, QA EOF fix `1dca8a2`; checkpoint docs F2 ditangani Orchestrator.
