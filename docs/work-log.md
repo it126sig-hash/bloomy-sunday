@@ -24,7 +24,7 @@
 | `#015` | `2026-12-17` | `notch` / `Slint` | `UI_POLISH` / `FULL` | Redesign idle Notch dan morph hover sesuai referensi | `COMPLETED` — QA software PASS; smoke visual manual Windows pending | [plan #015](./2026-12-17-015-notch-visual-plan.md), [work doc #015](./2026-12-17-015-notch-visual.md) | `d173651`, `be6ee0d`, `cdc5201` (docs) |
 | `#016` | `2026-12-17` | `notch` / `Slint` | `BUGFIX + UI_POLISH` / `FULL` | Stabilkan hover Notch dan sesuaikan shell idle | `COMPLETED` — QA software PASS; smoke pointer manual pending | [plan #016](./2026-12-17-016-notch-hover-shell-plan.md), [work doc #016](./2026-12-17-016-notch-hover-shell.md) | `c70ef6e`, `351b2fa`, `c0edf3a` (docs) |
 | `#017` | `2026-12-18` | `notch` / `Slint` | `BUGFIX + UI_POLISH` / `FULL` | Stabilkan interaksi Notch, kontrol media, dan Calendar dua kolom | `COMPLETED` — QA software PASS; smoke visual terbatas; checklist manual pointer/idle/multi-source pending | [plan #017](./2026-12-18-017-notch-interaction-media-calendar-plan.md), [work doc #017](./2026-12-18-017-notch-interaction-media-calendar.md) | A `585cc85`, B `4e87515`, C `204caad`, D `5542353`, E `1a473c2`, QA `1dca8a2`; F2 docs `4b5d3de` |
-| `#018` | `2026-12-18` | `notch` / `Slint` | `UI_POLISH` / `LITE` | Rapikan header idle dan kontur tepi Notch | `COMPLETED` — check Slint dan diff-check PASS; pemeriksaan visual Windows pending | [catatan modul Notch](./modules/notch/MODULE.md) | checkpoint menunggu Orchestrator |
+| `#018` | `2026-12-18` | `notch` / `Slint` | `UI_POLISH` / `LITE` | Rapikan header idle dan kontur tepi Notch | `COMPLETED` — check Slint dan diff-check PASS; pemeriksaan visual Windows pending | [catatan modul Notch](./modules/notch/MODULE.md) | `1aa8568` |
 
 ---
 
