@@ -332,11 +332,36 @@ fn schedule_window_registration_attempts(
     }
 }
 
+fn select_app_renderer(renderer: &str) -> Result<(), Box<dyn Error>> {
+    let backend = slint::BackendSelector::new().backend_name("winit".into());
+    match renderer {
+        "software" => backend.renderer_name("software".into()).select()?,
+        "femtovg-wgpu" => backend
+            .renderer_name("femtovg-wgpu".into())
+            .require_d3d()
+            .select()?,
+        other => return Err(format!("unsupported ETHRA_APP_RENDERER: {other}").into()),
+    }
+    Ok(())
+}
+
 fn main() -> Result<(), Box<dyn Error>> {
-    slint::BackendSelector::new()
-        .backend_name("winit".into())
-        .renderer_name("software".into())
-        .select()?;
+    let renderer_override = std::env::var("ETHRA_APP_RENDERER").ok();
+    let renderer = match renderer_override.as_deref() {
+        Some(renderer) => {
+            select_app_renderer(renderer)?;
+            renderer
+        }
+        None => match select_app_renderer("femtovg-wgpu") {
+            Ok(()) => "femtovg-wgpu",
+            Err(error) => {
+                eprintln!("Direct3D WGPU renderer unavailable ({error}); falling back to software");
+                select_app_renderer("software")?;
+                "software"
+            }
+        },
+    };
+    eprintln!("ethra-app renderer: winit-{renderer}");
 
     if std::env::args().any(|argument| argument == "--settings") {
         return settings::run();

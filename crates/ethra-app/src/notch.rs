@@ -2451,7 +2451,8 @@ pub fn run() -> Result<(), Box<dyn Error>> {
                 });
             left_button_was_down = left_button_is_down;
 
-            if let Some(tab_anim) = *tab_transition.borrow() {
+            let tab_anim = *tab_transition.borrow();
+            if let Some(tab_anim) = tab_anim {
                 if let Some(window) = weak.upgrade() {
                     let progress = (tab_anim.started.elapsed().as_secs_f32()
                         / TAB_SWITCH_DURATION.as_secs_f32())
@@ -2469,7 +2470,8 @@ pub fn run() -> Result<(), Box<dyn Error>> {
                 }
             }
 
-            let Some(active) = *transition.borrow() else {
+            let active = *transition.borrow();
+            let Some(active) = active else {
                 if outside_click {
                     if let Some(window) = weak.upgrade() {
                         window.set_expanded(false);

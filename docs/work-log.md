@@ -29,7 +29,8 @@
 | `#018` | `2026-12-18` | `notch` / `Slint` | `UI_POLISH` / `LITE` | Rapikan header idle dan kontur tepi Notch | `COMPLETED` — check Slint dan diff-check PASS; pemeriksaan visual Windows pending | [catatan modul Notch](./modules/notch/MODULE.md) | `1aa8568` |
 | `#019` | `2026-12-18` | `notch` / `Slint` | `BUGFIX + UI_POLISH` / `FULL` | Sesuaikan bentuk dan isi notch idle dengan referensi | `COMPLETED` — QA software PASS; smoke idle, tab terbuka dan klik luar PASS; badge berisi/DPI lain belum diuji | [plan #019](../bugfix_plan.md), [work doc #019](./2026-12-18-019-notch-idle-reference.md) | A `f7bcfeb`, B `d509833`, 3B `6790b2e` / `8dcc2af`; docs checkpoint |
 | `#021` | `2026-12-18` | `notch` / `Slint` | `BUGFIX + UI_POLISH` / `FULL` | Parity Notch Ethra dengan Bloom (Visual, Morph, Notification, Control, Shelf, Media, Calendar) | `COMPLETED` — QA PASS; seluruh Fase A–E selesai; work doc, work log, MODULE, dan code inventory tersinkron | [work doc #021](./2026-12-18-021-notch-bloom-parity.md) | `cfdc5a7`, `2f86c58`, `96af9d0`, `284590a`, `c502b94`, `afa0f9b` |
-| `#022` | `2026-12-18` | `notch` / `Slint` | `BUGFIX + UI_POLISH` / `LITE` | Rapatkan tepi atas 1px, kurangi whitespace idle, & haluskan animasi tab/konten | `COMPLETED` — QA `PASS` (`cargo check/clippy/test` 47/47, `git diff --check`) | [catatan modul Notch](./modules/notch/MODULE.md) | `checkpoint` |
+| `#022` | `2026-12-18` | `notch` / `Slint` | `BUGFIX + UI_POLISH` / `LITE` | Rapatkan tepi atas 1px, kurangi whitespace idle, & haluskan animasi tab/konten | `COMPLETED` — QA `PASS` (`cargo check/clippy/test` 47/47, `git diff --check`) | [catatan modul Notch](./modules/notch/MODULE.md) | `7256ee0` |
+| `#023` | `2026-12-18` | `notch` / `ethra-app` | `BUGFIX` / `LITE` | Perbaiki force close pindah tab (`BorrowMutError`) & aktifkan `femtovg-wgpu` 60+ fps | `COMPLETED` — QA `PASS` (`cargo check/clippy/test` 47/47, `git diff --check`) | [catatan modul Notch](./modules/notch/MODULE.md) | `checkpoint` |
 | `#023` | `2026-12-18` | `overlay` / `Slint` | `UI_POLISH` / `LITE` | Ubah background Alt+Tab jadi solid senada Notch & hapus label ETHRA di search | `COMPLETED` — QA `PASS` (`cargo check/clippy`, `git diff --check`) | [catatan modul Overlay](./modules/overlay/MODULE.md) | `checkpoint` |
 
 ---
@@ -43,6 +44,13 @@
   2. Meneruskan `bg: EthraTheme.notch-bg` pada `EdgeSurface` di `ui/panels/alttab.slint` sehingga background Alt+Tab menjadi solid dan senada dengan Notch.
   3. Menghapus blok `Text { text: "ETHRA"; ... }` pada kolom search di `ui/panels/alttab.slint`.
   4. QA independen (`bloom-qa`) `PASS`: `cargo check --workspace --locked`, `cargo clippy --locked -p ethra-overlay --all-targets`, dan `git diff --check` lulus.
+
+### `#023` — `[2026-12-18]` Perbaiki force close pindah tab (`BorrowMutError`) & aktifkan `femtovg-wgpu` 60+ fps
+- **Status:** `COMPLETED`
+- **Apa saja yang dikerjakan:**
+  1. Memperbaiki panic `RefCell` `BorrowMutError` di `crates/ethra-app/src/notch.rs` (`morph_timer`): meng-copy `tab_transition` dan `transition` ke lokal sebelum blok `if let` agar temporary `Ref` dilepas sebelum `borrow_mut() = None`.
+  2. Mengaktifkan feature `renderer-femtovg-wgpu` di `crates/ethra-app/Cargo.toml` dan memakai renderer Direct3D `femtovg-wgpu` dengan fallback `software` (serta override `ETHRA_APP_RENDERER`) di `crates/ethra-app/src/main.rs` agar animasi Notch berjalan mulus di GPU (60+ FPS).
+  3. QA independen (`bloom-qa`) `PASS`: `cargo check --workspace --locked`, `cargo clippy --locked -p ethra-app --all-targets`, `cargo test --locked -p ethra-app` (47/47), dan `git diff --check` lulus.
 
 ### `#022` — `[2026-12-18]` Rapatkan tepi atas 1px, kurangi whitespace idle, & haluskan animasi tab/konten
 - **Status:** `COMPLETED`

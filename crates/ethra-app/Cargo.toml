@@ -9,7 +9,7 @@ ethra-core = { path = "../ethra-core" }
 ethra-win32 = { path = "../ethra-win32" }
 rfd.workspace = true
 serde_json.workspace = true
-slint = { workspace = true, features = ["unstable-winit-030"] }
+slint = { workspace = true, features = ["unstable-winit-030", "renderer-femtovg-wgpu"] }
 tray-icon = { version = "=0.25.1", default-features = false }
 windows.workspace = true
 
