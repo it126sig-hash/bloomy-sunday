@@ -1,3 +1,4 @@
+import { ScrollView } from "std-widgets.slint";
 import { WeatherWidget } from "./weather_widget.slint";
 
 export struct TodoEntry {
@@ -35,17 +36,17 @@ export component CalendarPanel inherits Rectangle {
     border-radius: 16px;
 
     VerticalLayout {
-        padding: 16px;
-        spacing: 10px;
+        padding: 12px;
+        spacing: 8px;
 
         HorizontalLayout {
-            height: 34px;
-            spacing: 8px;
+            height: 26px;
+            spacing: 6px;
             Text {
                 text: root.clock-label;
                 color: #f1f5fb;
                 font-family: "Syne";
-                font-size: 18px;
+                font-size: 16px;
                 font-weight: 700;
                 vertical-alignment: center;
             }
@@ -71,143 +72,185 @@ export component CalendarPanel inherits Rectangle {
         }
 
         HorizontalLayout {
-            height: 30px;
-            spacing: 10px;
+            vertical-stretch: 1;
+            spacing: 12px;
 
-            Rectangle {
-                width: 30px;
-                height: 30px;
-                border-radius: 15px;
-                background: #ffffff16;
-                Text { text: "‹"; color: #ffffff; horizontal-alignment: center; vertical-alignment: center; }
-                TouchArea { clicked => { root.previous-month(); } }
-            }
-
-            Text {
-                text: root.month-label;
-                color: #f1f5fb;
-                font-family: "Syne";
-                font-size: 16px;
-                font-weight: 700;
-                horizontal-alignment: center;
-                vertical-alignment: center;
+            VerticalLayout {
                 horizontal-stretch: 1;
+                spacing: 4px;
+
+                HorizontalLayout {
+                    height: 26px;
+                    spacing: 6px;
+                    Rectangle {
+                        width: 26px;
+                        height: 26px;
+                        border-radius: 13px;
+                        background: #ffffff16;
+                        Text { text: "‹"; color: #ffffff; horizontal-alignment: center; vertical-alignment: center; }
+                        TouchArea { clicked => { root.previous-month(); } }
+                    }
+                    Text {
+                        text: root.month-label;
+                        color: #f1f5fb;
+                        font-family: "Syne";
+                        font-size: 14px;
+                        font-weight: 700;
+                        horizontal-alignment: center;
+                        vertical-alignment: center;
+                        horizontal-stretch: 1;
+                        overflow: elide;
+                    }
+                    Rectangle {
+                        width: 26px;
+                        height: 26px;
+                        border-radius: 13px;
+                        background: #ffffff16;
+                        Text { text: "›"; color: #ffffff; horizontal-alignment: center; vertical-alignment: center; }
+                        TouchArea { clicked => { root.next-month(); } }
+                    }
+                }
+
+                HorizontalLayout {
+                    height: 16px;
+                    for label in ["Sn", "Sl", "Rb", "Km", "Jm", "Sb", "Mg"]: Text {
+                        text: label;
+                        color: #aeb9c8;
+                        font-size: 10px;
+                        horizontal-alignment: center;
+                    }
+                }
+
+                GridLayout {
+                    height: 142px;
+                    spacing: 3px;
+                    for day[index] in root.days: Rectangle {
+                        row: index / 7;
+                        col: Math.mod(index, 7);
+                        height: 21px;
+                        border-radius: 11px;
+                        background: day == root.selected-day ? #8b9dff : transparent;
+
+                        Text {
+                            text: day == 0 ? "" : day;
+                            color: day == root.selected-day ? #111722 : (Math.mod(index, 7) >= 5 ? #d5b9c9 : #e4eaf2);
+                            font-size: 10px;
+                            horizontal-alignment: center;
+                            vertical-alignment: center;
+                        }
+
+                        TouchArea {
+                            clicked => {
+                                if (day > 0) { root.select-day(day); }
+                            }
+                        }
+                    }
+                }
             }
 
             Rectangle {
-                width: 30px;
-                height: 30px;
-                border-radius: 15px;
-                background: #ffffff16;
-                Text { text: "›"; color: #ffffff; horizontal-alignment: center; vertical-alignment: center; }
-                TouchArea { clicked => { root.next-month(); } }
+                width: 1px;
+                vertical-stretch: 1;
+                background: #ffffff14;
             }
-        }
 
-        HorizontalLayout {
-            height: 18px;
-            for label in ["Sn", "Sl", "Rb", "Km", "Jm", "Sb", "Mg"]: Text {
-                text: label;
-                color: #aeb9c8;
-                font-size: 11px;
-                horizontal-alignment: center;
-            }
-        }
-
-        GridLayout {
-            spacing: 4px;
-            for day[index] in root.days: Rectangle {
-                row: index / 7;
-                col: Math.mod(index, 7);
-                height: 30px;
-                border-radius: 15px;
-                background: day == root.selected-day ? #8b9dff : transparent;
-
+            VerticalLayout {
+                horizontal-stretch: 1;
+                spacing: 6px;
                 Text {
-                    text: day == 0 ? "" : day;
-                    color: day == root.selected-day ? #111722 : (Math.mod(index, 7) >= 5 ? #d5b9c9 : #e4eaf2);
-                    horizontal-alignment: center;
-                    vertical-alignment: center;
-                }
-
-                TouchArea {
-                    clicked => {
-                        if (day > 0) { root.select-day(day); }
-                    }
-                }
-            }
-        }
-
-        Text {
-            text: root.holiday-label;
-            color: #f0c79b;
-            font-size: 12px;
-            wrap: word-wrap;
-        }
-
-        HorizontalLayout {
-            height: 34px;
-            spacing: 8px;
-            Rectangle {
-                height: 34px;
-                border-radius: 8px;
-                background: #ffffff12;
-                horizontal-stretch: 1;
-                if root.todo-input == "": Text {
-                    x: 8px;
-                    text: "Add a task";
-                    color: #9aa7b8;
-                    vertical-alignment: center;
-                }
-                TextInput {
-                    x: 8px;
-                    width: parent.width - 16px;
-                    height: parent.height;
-                    text <=> root.todo-input;
+                    text: "Agenda";
                     color: #f1f5fb;
+                    font-family: "Syne";
+                    font-size: 14px;
+                    font-weight: 700;
+                    vertical-alignment: center;
                 }
-            }
-            Rectangle {
-                width: 34px;
-                height: 34px;
-                border-radius: 17px;
-                background: #8b9dff;
-                Text { text: "+"; color: #111722; font-size: 20px; horizontal-alignment: center; vertical-alignment: center; }
-                TouchArea {
-                    clicked => {
-                        root.add-todo(root.todo-input);
-                        root.todo-input = "";
+                if root.holiday-label != "": Text {
+                    text: root.holiday-label;
+                    color: #f0c79b;
+                    font-size: 11px;
+                    wrap: word-wrap;
+                    max-height: 38px;
+                }
+
+                HorizontalLayout {
+                    height: 30px;
+                    spacing: 6px;
+                    Rectangle {
+                        height: 30px;
+                        border-radius: 8px;
+                        background: #ffffff12;
+                        horizontal-stretch: 1;
+                        if root.todo-input == "": Text {
+                            x: 8px;
+                            text: "Add a task";
+                            color: #9aa7b8;
+                            font-size: 10px;
+                            vertical-alignment: center;
+                        }
+                        TextInput {
+                            x: 8px;
+                            width: parent.width - 16px;
+                            height: parent.height;
+                            text <=> root.todo-input;
+                            color: #f1f5fb;
+                            font-size: 10px;
+                        }
+                    }
+                    Rectangle {
+                        width: 30px;
+                        height: 30px;
+                        border-radius: 15px;
+                        background: #8b9dff;
+                        Text { text: "+"; color: #111722; font-size: 18px; horizontal-alignment: center; vertical-alignment: center; }
+                        TouchArea {
+                            clicked => {
+                                root.add-todo(root.todo-input);
+                                root.todo-input = "";
+                            }
+                        }
                     }
                 }
-            }
-        }
 
-        for todo in root.todos: HorizontalLayout {
-            height: 26px;
-            spacing: 8px;
-            Rectangle {
-                width: 22px;
-                height: 22px;
-                border-radius: 7px;
-                background: todo.done ? #8b9dff : #ffffff12;
-                Text { text: todo.done ? "✓" : ""; color: #111722; horizontal-alignment: center; vertical-alignment: center; }
-                TouchArea { clicked => { root.toggle-todo(todo.id); } }
-            }
-            Text {
-                text: todo.text;
-                color: todo.done ? #8b96a8 : #e4eaf2;
-                font-size: 12px;
-                horizontal-stretch: 1;
-                vertical-alignment: center;
-                overflow: elide;
-            }
-            Rectangle {
-                width: 24px;
-                height: 24px;
-                border-radius: 12px;
-                background: transparent;
-                Text { text: "×"; color: #c5ceda; font-size: 16px; horizontal-alignment: center; vertical-alignment: center; }
-                TouchArea { clicked => { root.delete-todo(todo.id); } }
+                ScrollView {
+                    vertical-stretch: 1;
+                    content-width: parent.width;
+                    content-height: root.todos.length * 28px;
+                    vertical-scrollbar-policy: as-needed;
+                    horizontal-scrollbar-policy: always-off;
+                    VerticalLayout {
+                        width: parent.width;
+                        spacing: 2px;
+                        for todo in root.todos: HorizontalLayout {
+                            height: 26px;
+                            spacing: 5px;
+                            Rectangle {
+                                width: 20px;
+                                height: 20px;
+                                border-radius: 6px;
+                                background: todo.done ? #8b9dff : #ffffff12;
+                                Text { text: todo.done ? "✓" : ""; color: #111722; horizontal-alignment: center; vertical-alignment: center; }
+                                TouchArea { clicked => { root.toggle-todo(todo.id); } }
+                            }
+                            Text {
+                                text: todo.text;
+                                color: todo.done ? #8b96a8 : #e4eaf2;
+                                font-size: 10px;
+                                horizontal-stretch: 1;
+                                vertical-alignment: center;
+                                overflow: elide;
+                            }
+                            Rectangle {
+                                width: 20px;
+                                height: 20px;
+                                border-radius: 10px;
+                                background: transparent;
+                                Text { text: "×"; color: #c5ceda; font-size: 14px; horizontal-alignment: center; vertical-alignment: center; }
+                                TouchArea { clicked => { root.delete-todo(todo.id); } }
+                            }
+                        }
+                    }
+                }
             }
         }
     }

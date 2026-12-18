@@ -11,7 +11,7 @@ export component NotchWindow inherits Window {
     always-on-top: true;
     background: transparent;
     preferred-width: root.expanded || root.hover-active ? 460px : 280px;
-    preferred-height: root.expanded || root.hover-active ? (root.selected-tab == 3 ? 560px : root.selected-tab == 2 ? 360px : 220px) : 56px;
+    preferred-height: root.expanded || root.hover-active ? (root.selected-tab == 3 ? 400px : root.selected-tab == 2 ? 360px : 220px) : 56px;
 
     in-out property <bool> expanded: false;
     in-out property <bool> hover-active: false;

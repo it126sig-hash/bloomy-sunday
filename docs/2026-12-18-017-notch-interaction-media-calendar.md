@@ -22,7 +22,7 @@
 | A | Interaksi hover/fokus dan klik luar | bloom-rust + bloom-frontend | `DONE` | `b79b597` | `GetAsyncKeyState` pada timer Notch mendeteksi klik luar tanpa mengonsumsi klik; klik shell/tab mengunci fokus. |
 | B | Shell idle, status, kontur dan jarak tab | bloom-frontend + bloom-rust | `DONE` | `486164e` | Snapshot media idle berjalan tiap 3 detik agar indikator playback aktual; tab/ikon disembunyikan sepenuhnya saat idle. |
 | C | Kontrol media dan selector sesi scroll | bloom-frontend + bloom-rust | `DONE` | `4c9352d` | 460×360; selector sesi horizontal-scroll; kontrol playback/seek/visualizer muat bersama. |
-| D | Calendar ringkas dua kolom | bloom-frontend + bloom-rust | `TODO` | `-` | Reuse holiday/TODO state yang tersedia. |
+| D | Calendar ringkas dua kolom | bloom-frontend + bloom-rust | `DONE` | `8c71be5` | Window 560×400, grid 21 px di kiri dan holiday/TODO agenda scroll di kanan. |
 | E | Sinkronisasi dan kelancaran morph native/UI | bloom-rust + bloom-frontend | `TODO` | `-` | Tambah tes geometri/timing bila dapat diuji murni. |
 | F1 | QA independen | bloom-qa | `TODO` | `-` | Manual pointer/audio smoke dicatat terpisah. |
 | F2 | Modul dan work docs | bloom-docs | `TODO` | `-` | Jalankan hanya setelah QA PASS. |
@@ -52,6 +52,12 @@
 - **File:** `ui/panels/media_widget.slint`, `ui/windows/notch.slint`, `crates/ethra-app/src/notch.rs`.
 - Panel Media 460×360 memuat album art, horizontal-scroll source selector, seek, previous/play-pause/next, dan visualizer tanpa mengubah kontrak backend sesi terpilih.
 - **Verifikasi:** `cargo check --locked -p ethra-app`, 40 tes, Clippy, `git diff --check` PASS; dua warning pre-existing di `audio.rs` dan `weather.rs`. Uji multi-session manual masih tertunda. **Commit:** `4c9352d`.
+
+### 2026-12-18 — Fase D — Kalender ringkas dan agenda (`bloom-frontend` + `bloom-rust`)
+
+- **File:** `ui/panels/calendar_panel.slint`, `ui/windows/notch.slint`, `crates/ethra-app/src/notch.rs`.
+- Calendar window diperkecil menjadi 560×400; grid 21 px ditata di kolom kiri, tanggal merah dan TODO selected-date di kolom agenda kanan dengan scroll list.
+- **Verifikasi:** `cargo check --locked -p ethra-app`, 40 tes, Clippy, `git diff --check` PASS; dua warning pre-existing di `audio.rs` dan `weather.rs`. Morph reveal masih untuk Fase E; visual smoke Windows pending. **Commit:** `8c71be5`.
 
 ## 4. Ringkasan File Final
 
