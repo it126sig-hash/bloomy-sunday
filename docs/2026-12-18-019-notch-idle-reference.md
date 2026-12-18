@@ -18,8 +18,8 @@
 
 | Fase | Lingkup | Status | Checkpoint | Catatan |
 |---|---|---|---|---|
-| A | Geometri native idle dan tes | DONE | checkpoint Fase A | `notch.rs`, target 254×44 |
-| B | Kontur dan header Slint idle | TODO | - | `notch.slint` |
+| A | Geometri native idle dan tes | DONE | `f7bcfeb` | `notch.rs`, target 254×44 |
+| B | Kontur dan header Slint idle | DONE | checkpoint Fase B | `notch.slint`, body 30 px dalam window 254×44 |
 | C | QA independen | TODO | - | Check, Clippy, test, caller audit |
 | D | Smoke visual Windows | TODO | - | Screenshot referensi dan interaksi |
 | E | Dokumentasi akhir | TODO | - | Work log dan modul Notch |
@@ -30,7 +30,13 @@
 
 - **File:** `crates/ethra-app/src/notch.rs`.
 - **Perubahan:** target idle dan assertion tes berubah dari 280×56 menjadi 254×44; target panel terbuka tetap.
-- **Verifikasi:** `cargo check --locked -p ethra-app`, Clippy seluruh target, 41 tes `ethra-app`, dan `git diff --check` PASS. Dua warning Clippy lama di `audio.rs` dan `weather.rs`.
+- **Verifikasi:** `cargo check --locked -p ethra-app`, Clippy seluruh target, 41 tes `ethra-app`, dan `git diff --check` PASS. Dua warning Clippy lama di `audio.rs` dan `weather.rs`. **Commit:** `f7bcfeb`.
+
+### 2026-12-18 — Fase B: kontur dan header idle Slint
+
+- **File:** `ui/windows/notch.slint`.
+- **Perubahan:** preferred idle 254×44; body hitam 30 px dengan kontur menyempit, bayangan, indikator magenta kiri, tanggal tebal, dan badge angka unread kanan.
+- **Verifikasi:** `cargo check --locked -p ethra-app` dan `git diff --check` PASS; verifikasi morph dan bayangan menunggu smoke visual.
 
 ## 4. Ringkasan file final
 

@@ -10,8 +10,8 @@ export component NotchWindow inherits Window {
     no-frame: true;
     always-on-top: true;
     background: transparent;
-    preferred-width: root.expanded || root.hover-active ? 460px : 280px;
-    preferred-height: root.expanded || root.hover-active ? (root.selected-tab == 3 ? 400px : root.selected-tab == 2 ? 360px : 220px) : 56px;
+    preferred-width: root.expanded || root.hover-active ? 460px : 254px;
+    preferred-height: root.expanded || root.hover-active ? (root.selected-tab == 3 ? 400px : root.selected-tab == 2 ? 360px : 220px) : 44px;
 
     in-out property <bool> expanded: false;
     in-out property <bool> hover-active: false;
@@ -90,7 +90,48 @@ export component NotchWindow inherits Window {
         height: parent.height;
         background: transparent;
         border-width: 0px;
-        Path {
+        if !root.expanded && !root.hover-active: Rectangle {
+            x: 22px;
+            y: 0px;
+            width: parent.width - 44px;
+            height: 30px;
+            border-radius: 12px;
+            background: #000000;
+            drop-shadow-blur: 9px;
+            drop-shadow-offset-y: 6px;
+            drop-shadow-color: #00000099;
+        }
+
+        if !root.expanded && !root.hover-active: Path {
+            x: 0px;
+            y: 0px;
+            width: parent.width;
+            height: 30px;
+            viewbox-width: root.width / 1px;
+            viewbox-height: 30;
+            fill: #000000;
+            stroke: transparent;
+            MoveTo { x: 0; y: -1; }
+            LineTo { x: root.width / 1px; y: -1; }
+            CubicTo {
+                control-1-x: (root.width - 10px) / 1px; control-1-y: -1;
+                control-2-x: (root.width - 10px) / 1px; control-2-y: 8;
+                x: (root.width - 11px) / 1px; y: 15;
+            }
+            LineTo { x: (root.width - 12px) / 1px; y: 20; }
+            CubicTo {
+                control-1-x: (root.width - 14px) / 1px; control-1-y: 27;
+                control-2-x: (root.width - 18px) / 1px; control-2-y: 30;
+                x: (root.width - 23px) / 1px; y: 30;
+            }
+            LineTo { x: 23; y: 30; }
+            CubicTo { control-1-x: 18; control-1-y: 30; control-2-x: 14; control-2-y: 27; x: 12; y: 20; }
+            LineTo { x: 11; y: 15; }
+            CubicTo { control-1-x: 10; control-1-y: 8; control-2-x: 10; control-2-y: -1; x: 0; y: -1; }
+            Close {}
+        }
+
+        if root.expanded || root.hover-active: Path {
             x: 0px;
             y: 0px;
             width: parent.width;
@@ -125,74 +166,117 @@ export component NotchWindow inherits Window {
         }
 
         TouchArea {
-            x: 0px; y: 0px; width: parent.width; height: parent.height;
+            x: 0px; y: 0px; width: parent.width;
+            height: root.expanded || root.hover-active ? parent.height : 30px;
             changed has-hover => {
                 root.hover-changed(self.has-hover);
             }
             clicked => { root.focus-requested(); }
         }
 
-        VerticalLayout {
-            padding: root.expanded || root.hover-active ? 10px : 8px;
-            spacing: 8px;
+        if !root.expanded && !root.hover-active: Rectangle {
+            x: 25px;
+            y: 0px;
+            width: parent.width - 50px;
+            height: 30px;
+            background: transparent;
 
             HorizontalLayout {
-                height: root.expanded || root.hover-active ? 48px : 40px;
-                spacing: root.expanded || root.hover-active ? 6px : 4px;
+                width: parent.width;
+                height: parent.height;
+                spacing: 4px;
 
-                if !root.expanded && !root.hover-active: Rectangle {
-                    horizontal-stretch: 1;
+                Rectangle {
+                    width: 12px;
+                    height: 12px;
+                    border-radius: 6px;
+                    border-width: 1px;
+                    border-color: #ec4be6;
                     background: transparent;
+                    Rectangle {
+                        x: 4px; y: 4px; width: 4px; height: 4px;
+                        border-radius: 2px;
+                        background: #ec4be6;
+                    }
                 }
 
-                if !root.expanded && !root.hover-active: Text {
-                    text: root.idle-date-label + "  •  " + root.calendar-clock-label;
-                    color: EthraTheme.text-secondary;
-                    font-size: 11px;
-                    horizontal-alignment: center;
+                if root.media-is-playing: HorizontalLayout {
+                    width: 15px;
+                    height: 14px;
+                    spacing: 2px;
+                    for bar[index] in [0, 1, 2]: Rectangle {
+                        width: 3px;
+                        height: root.media-pulse ? (index == 1 ? 13px : 8px) : (index == 1 ? 8px : 12px);
+                        border-radius: 2px;
+                        background: #ec4be6;
+                        animate height { duration: 180ms; easing: ease-in-out; }
+                    }
+                }
+
+                if root.shelf-items.length > 0: Text {
+                    text: "▱";
+                    color: #ec4be6;
+                    font-size: 12px;
                     vertical-alignment: center;
                 }
 
-                if !root.expanded && !root.hover-active: Rectangle {
+                Text {
+                    text: "⌄";
+                    color: #ec4be6;
+                    font-size: 14px;
+                    vertical-alignment: center;
+                }
+
+                Text {
+                    text: root.idle-date-label + " · " + root.calendar-clock-label;
+                    color: #ffffff;
+                    font-size: 10px;
+                    font-weight: 700;
+                    horizontal-stretch: 1;
+                    horizontal-alignment: center;
+                    vertical-alignment: center;
+                    overflow: elide;
+                }
+
+                Rectangle {
                     width: 18px;
                     height: 18px;
                     background: transparent;
                     Text {
                         text: "🔔";
-                        color: EthraTheme.text-secondary;
+                        color: #ffffff;
                         font-size: 12px;
                         horizontal-alignment: center;
                         vertical-alignment: center;
                     }
                     if root.notification-unread-count > 0: Rectangle {
-                        x: 12px;
-                        y: 1px;
-                        width: 6px;
-                        height: 6px;
-                        border-radius: 3px;
-                        background: #ff453a;
+                        x: 7px;
+                        y: -4px;
+                        width: root.notification-unread-count > 99 ? 20px : root.notification-unread-count > 9 ? 16px : 12px;
+                        height: 12px;
+                        border-radius: 6px;
+                        background: #f32750;
+                        Text {
+                            text: root.notification-unread-count > 99 ? "99+" : "" + root.notification-unread-count;
+                            color: #ffffff;
+                            font-size: 8px;
+                            font-weight: 700;
+                            horizontal-alignment: center;
+                            vertical-alignment: center;
+                        }
                     }
                 }
+            }
+        }
 
-                if !root.expanded && !root.hover-active && root.media-is-playing: HorizontalLayout {
-                    width: 18px;
-                    height: 18px;
-                    spacing: 2px;
-                    for bar[index] in [0, 1, 2]: Rectangle {
-                        width: 3px;
-                        height: root.media-pulse ? (index == 1 ? 14px : 8px) : (index == 1 ? 7px : 12px);
-                        border-radius: 2px;
-                        background: EthraTheme.accent;
-                        animate height { duration: 180ms; easing: ease-in-out; }
-                    }
-                }
+        VerticalLayout {
+            visible: root.expanded || root.hover-active || root.panel-content-visible;
+            padding: root.expanded || root.hover-active ? 10px : 0px;
+            spacing: 8px;
 
-                if !root.expanded && !root.hover-active && root.shelf-items.length > 0: Text {
-                    text: "▱";
-                    color: EthraTheme.text-secondary;
-                    font-size: 14px;
-                    vertical-alignment: center;
-                }
+            HorizontalLayout {
+                height: root.expanded || root.hover-active ? 48px : 30px;
+                spacing: root.expanded || root.hover-active ? 6px : 4px;
 
                 if root.expanded || root.hover-active: HorizontalLayout {
                     spacing: 6px;
