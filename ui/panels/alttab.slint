@@ -75,7 +75,7 @@ export component AltTabPanel inherits Rectangle {
     animate opacity { duration: 180ms; easing: ease-out; }
 
     background: transparent;
-    EdgeSurface { width: parent.width; height: parent.height; position: root.position; radius: 22px; }
+    EdgeSurface { width: parent.width; height: parent.height; position: root.position; radius: 22px; bg: EthraTheme.notch-bg; }
     Rectangle {
         width: parent.width;
         height: parent.height;
@@ -145,14 +145,6 @@ export component AltTabPanel inherits Rectangle {
                     padding-left: 14px;
                     padding-right: 14px;
                     spacing: 8px;
-
-                    Text {
-                        text: "ETHRA";
-                        color: EthraTheme.accent;
-                        font-size: 10px;
-                        font-weight: 700;
-                        vertical-alignment: center;
-                    }
 
                     Rectangle {
                         horizontal-stretch: 1;

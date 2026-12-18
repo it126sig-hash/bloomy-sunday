@@ -4,6 +4,7 @@ import { EthraTheme } from "../theme/tokens.slint";
 export component EdgeSurface inherits Rectangle {
     in property <string> position: "right";
     in property <length> radius: 20px;
+    in property <color> bg: EthraTheme.surface-bg;
     background: transparent;
 
     Rectangle {
@@ -13,7 +14,7 @@ export component EdgeSurface inherits Rectangle {
         border-bottom-left-radius: root.position == "left" ? 0px : root.radius;
         border-top-right-radius: root.position == "left" ? root.radius : 0px;
         border-bottom-right-radius: root.position == "left" ? root.radius : 0px;
-        background: EthraTheme.surface-bg;
+        background: root.bg;
     }
 
     // The ears extend outside the panel, into the screen edge.
@@ -24,7 +25,7 @@ export component EdgeSurface inherits Rectangle {
         height: root.radius;
         viewbox-width: 100;
         viewbox-height: 100;
-        fill: EthraTheme.surface-bg;
+        fill: root.bg;
         MoveTo { x: root.position == "left" ? 0 : 100; y: 100; }
         LineTo { x: root.position == "left" ? 100 : 0; y: 100; }
         ArcTo { radius-x: 100; radius-y: 100; x: root.position == "left" ? 0 : 100; y: 0; sweep: root.position == "left"; }
@@ -37,7 +38,7 @@ export component EdgeSurface inherits Rectangle {
         height: root.radius;
         viewbox-width: 100;
         viewbox-height: 100;
-        fill: EthraTheme.surface-bg;
+        fill: root.bg;
         MoveTo { x: root.position == "left" ? 0 : 100; y: 0; }
         LineTo { x: root.position == "left" ? 100 : 0; y: 0; }
         ArcTo { radius-x: 100; radius-y: 100; x: root.position == "left" ? 0 : 100; y: 100; sweep: root.position != "left"; }

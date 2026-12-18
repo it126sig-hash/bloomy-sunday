@@ -30,10 +30,19 @@
 | `#019` | `2026-12-18` | `notch` / `Slint` | `BUGFIX + UI_POLISH` / `FULL` | Sesuaikan bentuk dan isi notch idle dengan referensi | `COMPLETED` — QA software PASS; smoke idle, tab terbuka dan klik luar PASS; badge berisi/DPI lain belum diuji | [plan #019](../bugfix_plan.md), [work doc #019](./2026-12-18-019-notch-idle-reference.md) | A `f7bcfeb`, B `d509833`, 3B `6790b2e` / `8dcc2af`; docs checkpoint |
 | `#021` | `2026-12-18` | `notch` / `Slint` | `BUGFIX + UI_POLISH` / `FULL` | Parity Notch Ethra dengan Bloom (Visual, Morph, Notification, Control, Shelf, Media, Calendar) | `COMPLETED` — QA PASS; seluruh Fase A–E selesai; work doc, work log, MODULE, dan code inventory tersinkron | [work doc #021](./2026-12-18-021-notch-bloom-parity.md) | `cfdc5a7`, `2f86c58`, `96af9d0`, `284590a`, `c502b94`, `afa0f9b` |
 | `#022` | `2026-12-18` | `notch` / `Slint` | `BUGFIX + UI_POLISH` / `LITE` | Rapatkan tepi atas 1px, kurangi whitespace idle, & haluskan animasi tab/konten | `COMPLETED` — QA `PASS` (`cargo check/clippy/test` 47/47, `git diff --check`) | [catatan modul Notch](./modules/notch/MODULE.md) | `checkpoint` |
+| `#023` | `2026-12-18` | `overlay` / `Slint` | `UI_POLISH` / `LITE` | Ubah background Alt+Tab jadi solid senada Notch & hapus label ETHRA di search | `COMPLETED` — QA `PASS` (`cargo check/clippy`, `git diff --check`) | [catatan modul Overlay](./modules/overlay/MODULE.md) | `checkpoint` |
 
 ---
 
 ## Rincian Pekerjaan yang Sudah Dikerjakan
+
+### `#023` — `[2026-12-18]` Ubah background Alt+Tab jadi solid senada Notch & hapus label ETHRA di search
+- **Status:** `COMPLETED`
+- **Apa saja yang dikerjakan:**
+  1. Menambahkan properti `in property <color> bg: EthraTheme.surface-bg;` pada `EdgeSurface` di `ui/panels/edge_surface.slint` (diterapkan ke `Rectangle.background` dan kedua `Path.fill` ear) agar pemanggil lain seperti `controls_osd.slint` tetap memakai default.
+  2. Meneruskan `bg: EthraTheme.notch-bg` pada `EdgeSurface` di `ui/panels/alttab.slint` sehingga background Alt+Tab menjadi solid dan senada dengan Notch.
+  3. Menghapus blok `Text { text: "ETHRA"; ... }` pada kolom search di `ui/panels/alttab.slint`.
+  4. QA independen (`bloom-qa`) `PASS`: `cargo check --workspace --locked`, `cargo clippy --locked -p ethra-overlay --all-targets`, dan `git diff --check` lulus.
 
 ### `#022` — `[2026-12-18]` Rapatkan tepi atas 1px, kurangi whitespace idle, & haluskan animasi tab/konten
 - **Status:** `COMPLETED`
