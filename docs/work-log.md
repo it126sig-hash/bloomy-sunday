@@ -30,12 +30,21 @@
 | `#019` | `2026-12-18` | `notch` / `Slint` | `BUGFIX + UI_POLISH` / `FULL` | Sesuaikan bentuk dan isi notch idle dengan referensi | `COMPLETED` — QA software PASS; smoke idle, tab terbuka dan klik luar PASS; badge berisi/DPI lain belum diuji | [plan #019](../bugfix_plan.md), [work doc #019](./2026-12-18-019-notch-idle-reference.md) | A `f7bcfeb`, B `d509833`, 3B `6790b2e` / `8dcc2af`; docs checkpoint |
 | `#021` | `2026-12-18` | `notch` / `Slint` | `BUGFIX + UI_POLISH` / `FULL` | Parity Notch Ethra dengan Bloom (Visual, Morph, Notification, Control, Shelf, Media, Calendar) | `COMPLETED` — QA PASS; seluruh Fase A–E selesai; work doc, work log, MODULE, dan code inventory tersinkron | [work doc #021](./2026-12-18-021-notch-bloom-parity.md) | `cfdc5a7`, `2f86c58`, `96af9d0`, `284590a`, `c502b94`, `afa0f9b` |
 | `#022` | `2026-12-18` | `notch` / `Slint` | `BUGFIX + UI_POLISH` / `LITE` | Rapatkan tepi atas 1px, kurangi whitespace idle, & haluskan animasi tab/konten | `COMPLETED` — QA `PASS` (`cargo check/clippy/test` 47/47, `git diff --check`) | [catatan modul Notch](./modules/notch/MODULE.md) | `7256ee0` |
+| `#024` | `2026-12-18` | `notch` / `Win32` / `Slint` | `FEATURE + BUGFIX` / `FULL` | OLE initialization untuk shelf drop target dan notch auto-hide serta peek/smart visibility | `COMPLETED` — QA PASS (`44fd7a9`); seluruh Fase A–B selesai; work doc, work log, dan module inventory tersinkron | [work doc #024](./2026-12-18-024-notch-shelf-drop-and-autohide.md) | `e00e8f6`, `44fd7a9` |
 | `#023` | `2026-12-18` | `notch` / `ethra-app` | `BUGFIX` / `LITE` | Perbaiki force close pindah tab (`BorrowMutError`) & aktifkan `femtovg-wgpu` 60+ fps | `COMPLETED` — QA `PASS` (`cargo check/clippy/test` 47/47, `git diff --check`) | [catatan modul Notch](./modules/notch/MODULE.md) | `checkpoint` |
+| `#024` | `2026-12-18` | `notch` / `Win32` / `Slint` | `FEATURE + BUGFIX` / `FULL` | OLE initialization untuk shelf drop target dan notch auto-hide serta peek/smart visibility | `COMPLETED` — QA PASS (`44fd7a9`); seluruh Fase A–B selesai; work doc, work log, dan module inventory tersinkron | [work doc #024](./2026-12-18-024-notch-shelf-drop-and-autohide.md) | `e00e8f6`, `44fd7a9` |
 | `#023` | `2026-12-18` | `overlay` / `Slint` | `UI_POLISH` / `LITE` | Ubah background Alt+Tab jadi solid senada Notch & hapus label ETHRA di search | `COMPLETED` — QA `PASS` (`cargo check/clippy`, `git diff --check`) | [catatan modul Overlay](./modules/overlay/MODULE.md) | `checkpoint` |
 
 ---
 
 ## Rincian Pekerjaan yang Sudah Dikerjakan
+
+### `#024` — `[2026-12-18]` OLE initialization untuk shelf drop target dan notch auto-hide serta peek/smart visibility
+- **Status:** `COMPLETED`
+- **Apa saja yang dikerjakan:**
+  1. **Fase A (`e00e8f6`)**: Menambahkan inisialisasi `OleInitialize(None)` di awal fungsi `main()` (`crates/ethra-app/src/main.rs`) agar COM/OLE terinisialisasi untuk fungsionalitas drag-and-drop shelf; mengaudit dan mengamankan error child HWND di `replace_notch_drop_target` (`crates/ethra-win32/src/shelf.rs`); serta mendaftarkan ulang `replace_notch_drop_target` dalam `startup_position_timer` setiap 100ms (`crates/ethra-app/src/notch.rs`).
+  2. **Fase B (`44fd7a9`)**: Menambahkan state `notch-hidden`, `notch-bottom`, serta bar indikator trigger `160×14 px` (`112->132px`, `4->6px` saat hover) di `ui/windows/notch.slint`; menambahkan pengaturan `NotchVisibilityMode` (`smart`/`peek`/`always`), fungsi `is_notch_overlapped_by_other_window`, dan `visibility_timer` berkala 250ms di `crates/ethra-app/src/notch.rs`.
+  3. **Fase 3 QA & Fase 4 Dokumen (`COMPLETED`)**: QA `PASS` (pasca-Fase B, `44fd7a9`), verifikasi inventaris, work log, dan finalisasi work doc `docs/2026-12-18-024-notch-shelf-drop-and-autohide.md`.
 
 ### `#023` — `[2026-12-18]` Ubah background Alt+Tab jadi solid senada Notch & hapus label ETHRA di search
 - **Status:** `COMPLETED`
