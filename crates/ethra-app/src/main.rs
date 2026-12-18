@@ -346,6 +346,11 @@ fn select_app_renderer(renderer: &str) -> Result<(), Box<dyn Error>> {
 }
 
 fn main() -> Result<(), Box<dyn Error>> {
+    // Ensure STA/OLE is initialized on the main thread before Slint/winit creates windows.
+    unsafe {
+        let _ = windows::Win32::System::Ole::OleInitialize(None);
+    }
+
     let renderer_override = std::env::var("ETHRA_APP_RENDERER").ok();
     let renderer = match renderer_override.as_deref() {
         Some(renderer) => {

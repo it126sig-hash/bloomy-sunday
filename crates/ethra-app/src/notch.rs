@@ -2393,24 +2393,48 @@ pub fn run() -> Result<(), Box<dyn Error>> {
     // The native position request can be ignored during initial window setup,
     // leaving the Notch centered until the next resize or user interaction.
     position_notch_window(&window, bounds, bottom);
+    let drop_target_owner: Rc<RefCell<Option<ethra_win32::shelf::ShelfDropTargetRegistration>>> =
+        Rc::new(RefCell::new(
+            hwnd_from_handle(&window.window().window_handle()).and_then(|hwnd| {
+                match ethra_win32::shelf::replace_notch_drop_target(
+                    hwnd,
+                    Arc::clone(&shelf_event_sink),
+                ) {
+                    Ok(owner) => Some(owner),
+                    Err(error) => {
+                        eprintln!("Notch Shelf drop target setup failed: {error}");
+                        None
+                    }
+                }
+            }),
+        ));
     let startup_position_timer = Timer::default();
     let startup_position_window = window.as_weak();
+    let startup_drop_target_owner = Rc::clone(&drop_target_owner);
+    let startup_shelf_event_sink = Arc::clone(&shelf_event_sink);
     startup_position_timer.start(TimerMode::SingleShot, Duration::from_millis(100), move || {
         if let Some(window) = startup_position_window.upgrade() {
             position_notch_window(&window, bounds, bottom);
-        }
-    });
-    let mut drop_target_owner =
-        hwnd_from_handle(&window.window().window_handle()).and_then(|hwnd| {
-            match ethra_win32::shelf::replace_notch_drop_target(hwnd, Arc::clone(&shelf_event_sink))
-            {
-                Ok(owner) => Some(owner),
-                Err(error) => {
-                    eprintln!("Notch Shelf drop target setup failed: {error}");
-                    None
+            if let Some(hwnd) = hwnd_from_handle(&window.window().window_handle()) {
+                if let Some(mut previous) = startup_drop_target_owner.borrow_mut().take() {
+                    if let Err(error) = previous.stop() {
+                        eprintln!("Could not revoke previous Notch Shelf drop target: {error}");
+                    }
+                }
+                match ethra_win32::shelf::replace_notch_drop_target(
+                    hwnd,
+                    Arc::clone(&startup_shelf_event_sink),
+                ) {
+                    Ok(owner) => {
+                        *startup_drop_target_owner.borrow_mut() = Some(owner);
+                    }
+                    Err(error) => {
+                        eprintln!("Notch Shelf drop target setup failed: {error}");
+                    }
                 }
             }
-        });
+        }
+    });
 
     let (media_command_tx, media_command_rx) = sync_channel::<MediaCommand>(16);
     let media_worker = spawn_media_worker(media_command_rx, window.as_weak());
@@ -3333,7 +3357,7 @@ pub fn run() -> Result<(), Box<dyn Error>> {
     });
 
     let result = slint::run_event_loop();
-    if let Some(owner) = drop_target_owner.as_mut() {
+    if let Some(mut owner) = drop_target_owner.borrow_mut().take() {
         if let Err(error) = owner.stop() {
             eprintln!("Could not revoke Notch Shelf drop target: {error}");
         }

@@ -233,12 +233,18 @@ pub fn replace_notch_drop_target(
 
     unsafe extern "system" fn replace_child(child: HWND, data: LPARAM) -> BOOL {
         let context = unsafe { &mut *(data.0 as *mut ChildReplaceContext) };
+        let owner = unsafe { &mut *context.owner };
         match unsafe { RevokeDragDrop(child) } {
             Ok(()) => {}
             Err(error) if is_not_registered_error(error.code()) => {}
-            Err(_) => return BOOL(1),
+            Err(error) => {
+                owner
+                    .registration_errors
+                    .push(format!("revoke {:?}: {error}", child));
+                return BOOL(1);
+            }
         }
-        unsafe { &mut *context.owner }.try_register(child, context.sink.clone());
+        owner.try_register(child, context.sink.clone());
         BOOL(1)
     }
 
@@ -255,7 +261,11 @@ pub fn replace_notch_drop_target(
     }
 
     if owner.targets.is_empty() {
-        let errors = owner.registration_errors.join("; ");
+        let errors = if owner.registration_errors.is_empty() {
+            "no Notch HWNDs accepted an OLE drop target".to_owned()
+        } else {
+            owner.registration_errors.join("; ")
+        };
         let _ = owner.stop();
         return Err(errors);
     }
