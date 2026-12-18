@@ -19,7 +19,7 @@
 
 | Fase | Lingkup | Agen | Status | Checkpoint Commit | Catatan |
 |---|---|---|---|---|---|
-| A | Interaksi hover/fokus dan klik luar | bloom-rust + bloom-frontend | `IN_PROGRESS` | `-` | Hindari perubahan kontrak IPC/event/settings. |
+| A | Interaksi hover/fokus dan klik luar | bloom-rust + bloom-frontend | `DONE` | `b79b597` | `GetAsyncKeyState` pada timer Notch mendeteksi klik luar tanpa mengonsumsi klik; klik shell/tab mengunci fokus. |
 | B | Shell idle, status, kontur dan jarak tab | bloom-frontend | `TODO` | `-` | Terapkan pada Slint runtime. |
 | C | Kontrol media dan selector sesi scroll | bloom-frontend + bloom-rust | `TODO` | `-` | Reuse daftar sumber dan commands backend yang sudah ada. |
 | D | Calendar ringkas dua kolom | bloom-frontend + bloom-rust | `TODO` | `-` | Reuse holiday/TODO state yang tersedia. |
@@ -34,6 +34,12 @@
 - **File:** `ui/windows/notch.slint`, `ui/panels/media_widget.slint`, `ui/panels/calendar_panel.slint`, `crates/ethra-app/src/notch.rs`, `crates/ethra-win32/src/media.rs`.
 - **Temuan:** backend media sudah mengenumerasi dan memilih beberapa sesi. Shell belum memisahkan hover dari fokus klik; tidak ada click-outside behavior native. Kalender 460×560 mendahului morph karena konten Slint dan ukuran HWND berubah terpisah.
 - **Verifikasi:** CodeGraph audit dan pemeriksaan panel selesai; user menyetujui asumsi plan. **Commit:** plan/work doc initialization pending.
+
+### 2026-12-18 — Fase A — State interaksi (`bloom-rust` + `bloom-frontend`)
+
+- **File:** `crates/ethra-app/src/notch.rs`, `ui/windows/notch.slint`.
+- Klik shell/tab menetapkan state expanded/focused; hover-only tetap memakai grace period 140 ms. Klik luar memeriksa current/target bounds, melepas fokus, dan memulai collapse tanpa menangkap klik aplikasi di bawah.
+- **Verifikasi:** `cargo check --locked -p ethra-app`, 39 tes, Clippy, dan `git diff --check` PASS; dua warning lama di `audio.rs` dan `weather.rs`. **Commit:** `b79b597`.
 
 ## 4. Ringkasan File Final
 

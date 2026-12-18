@@ -27,6 +27,7 @@ use std::time::{Duration, Instant};
 use windows::Win32::System::Com::{COINIT_MULTITHREADED, CoInitializeEx, CoUninitialize};
 use windows::Win32::System::SystemInformation::GetLocalTime;
 use windows::Win32::Foundation::{POINT, RECT};
+use windows::Win32::UI::Input::KeyboardAndMouse::{GetAsyncKeyState, VK_LBUTTON};
 use windows::Win32::UI::WindowsAndMessaging::{GetCursorPos, GetWindowRect};
 
 #[derive(Default)]
@@ -1682,13 +1683,35 @@ pub fn run() -> Result<(), Box<dyn Error>> {
     {
         let transition = Rc::clone(&morph_transition);
         let weak = window.as_weak();
+        let mut left_button_was_down = false;
         morph_timer.start(TimerMode::Repeated, Duration::from_millis(16), move || {
+            let left_button_is_down = unsafe { GetAsyncKeyState(VK_LBUTTON.0.into()) } < 0;
+            let outside_click = left_button_is_down
+                && !left_button_was_down
+                && weak.upgrade().is_some_and(|window| {
+                    window.get_expanded() && !cursor_is_within_notch(&window, bounds, bottom)
+                });
+            left_button_was_down = left_button_is_down;
+
             let Some((start, target, started)) = *transition.borrow() else {
+                if outside_click {
+                    if let Some(window) = weak.upgrade() {
+                        window.set_expanded(false);
+                        window.set_hover_active(false);
+                        begin_notch_morph(&window, &transition, window.get_hover_active(), window.get_selected_tab());
+                    }
+                }
                 return;
             };
             let Some(window) = weak.upgrade() else {
                 return;
             };
+            if outside_click {
+                window.set_expanded(false);
+                window.set_hover_active(false);
+                begin_notch_morph(&window, &transition, window.get_hover_active(), window.get_selected_tab());
+                return;
+            }
             let progress = (started.elapsed().as_secs_f32() / 0.22_f32).clamp(0.0, 1.0);
             let eased = 1.0_f32 - (1.0_f32 - progress).powi(3);
             let interpolate = |from: u32, to: u32| {
@@ -1768,8 +1791,13 @@ pub fn run() -> Result<(), Box<dyn Error>> {
         let weak = window.as_weak();
         let notification_state = Arc::clone(&notification_state);
         let transition = Rc::clone(&morph_transition);
+        let leave_timer = Rc::clone(&hover_leave_timer);
         move || {
             if let Some(window) = weak.upgrade() {
+                leave_timer.stop();
+                if !window.get_expanded() {
+                    window.set_hover_active(false);
+                }
                 begin_notch_morph(
                     &window,
                     &transition,
@@ -1793,6 +1821,28 @@ pub fn run() -> Result<(), Box<dyn Error>> {
                     state.unread_ids.clear();
                     render_notifications(&window, &state);
                 }
+            }
+        }
+    });
+
+    window.on_focus_requested({
+        let commands = media_command_tx.clone();
+        let weak = window.as_weak();
+        let transition = Rc::clone(&morph_transition);
+        let leave_timer = Rc::clone(&hover_leave_timer);
+        move || {
+            leave_timer.stop();
+            if let Some(window) = weak.upgrade() {
+                window.set_expanded(true);
+                begin_notch_morph(&window, &transition, true, window.get_selected_tab());
+                send_media_command(
+                    &commands,
+                    MediaCommand::SetVisualizerActive(should_visualizer_be_active(
+                        true,
+                        window.get_hover_active(),
+                        window.get_selected_tab(),
+                    )),
+                );
             }
         }
     });

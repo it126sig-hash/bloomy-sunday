@@ -53,6 +53,7 @@ export component NotchWindow inherits Window {
     in property <string> calendar-holiday-label;
 
     callback toggle-expanded();
+    callback focus-requested();
     callback hover-changed(bool);
     callback select-tab(int);
     callback previous-month();
@@ -97,6 +98,7 @@ export component NotchWindow inherits Window {
             changed has-hover => {
                 root.hover-changed(self.has-hover);
             }
+            clicked => { root.focus-requested(); }
         }
 
         VerticalLayout {
@@ -168,6 +170,7 @@ export component NotchWindow inherits Window {
                         clicked => {
                             root.selected-tab = index;
                             root.select-tab(index);
+                            root.focus-requested();
                             if (!root.expanded) {
                                 root.expanded = true;
                                 root.toggle-expanded();
