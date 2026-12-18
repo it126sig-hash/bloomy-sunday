@@ -25,7 +25,7 @@
 | D | Calendar ringkas dua kolom | bloom-frontend + bloom-rust | `DONE` | `5542353` | Window 560×400, grid 21 px di kiri dan holiday/TODO agenda scroll di kanan. |
 | E | Sinkronisasi dan kelancaran morph native/UI | bloom-rust + bloom-frontend | `DONE` | `1a473c2` | Native timer satu-satunya penggerak geometri; panel fade/visibility berbagi smoothstep 220 ms. |
 | F1 | QA independen | bloom-qa | `DONE` | `1dca8a2` | Check, Clippy, tes, audit kontrak, dan diff-check PASS; smoke visual terbatas dan item manual tercatat pending. |
-| F2 | Modul dan work docs | bloom-docs | `DONE` | `pending` | Finalisasi dokumentasi selesai; checkpoint docs dicatat oleh Orchestrator. |
+| F2 | Modul dan work docs | bloom-docs | `DONE` | `4b5d3de` | Finalisasi dokumentasi selesai; checkpoint docs dicatat oleh Orchestrator. |
 
 ## 3. Log Progres & Debugging
 
@@ -81,7 +81,7 @@
 
 - Memperbarui kontrak dan ukuran Notch di `docs/modules/notch/MODULE.md`, serta mencatat hasil QA, batas smoke manual, status fase, dan perubahan #017 di work log.
 - Tidak ada perubahan IPC, event, setting, dependency, window config, atau lifecycle/AppBar; `SETTINGS.md` dan code inventory tidak memerlukan pembaruan.
-- **Verifikasi:** `git diff --check` untuk dokumen yang diubah PASS. Checkpoint dokumentasi menunggu Orchestrator.
+- **Verifikasi:** `git diff --check` untuk dokumen yang diubah PASS. Checkpoint dokumentasi: `4b5d3de`.
 
 ## 4. Ringkasan File Final
 
