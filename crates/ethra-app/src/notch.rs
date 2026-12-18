@@ -1,5 +1,5 @@
 use crate::event_sink::SlintEventSink;
-use crate::{MediaSourceEntry, NotchWindow, NotificationEntry, ShelfEntry, TodoEntry};
+use crate::{EthraTheme, MediaSourceEntry, NotchWindow, NotificationEntry, ShelfEntry, TodoEntry};
 use ethra_core::events::WindowsNotificationPayload;
 use ethra_core::settings::{RawSettings, load_default_raw_settings, update_default_raw_settings};
 use ethra_core::types::{MediaSessionItem, RgbaImageData, ScreenRect};
@@ -28,7 +28,9 @@ use windows::Win32::System::Com::{COINIT_MULTITHREADED, CoInitializeEx, CoUninit
 use windows::Win32::System::SystemInformation::GetLocalTime;
 use windows::Win32::Foundation::{POINT, RECT};
 use windows::Win32::UI::Input::KeyboardAndMouse::{GetAsyncKeyState, VK_LBUTTON};
-use windows::Win32::UI::WindowsAndMessaging::{GetCursorPos, GetWindowRect};
+use windows::Win32::UI::WindowsAndMessaging::{
+    GetCursorPos, GetWindowRect, SWP_NOACTIVATE, SWP_NOZORDER, SetWindowPos,
+};
 
 #[derive(Default)]
 struct NotificationUiState {
@@ -1110,6 +1112,22 @@ fn begin_notch_morph(
     });
 }
 
+fn apply_notch_theme(window: &NotchWindow, settings: &RawSettings) {
+    let palette = crate::settings::theme_palette_from_raw_settings(settings);
+    let theme = window.global::<EthraTheme>();
+    crate::settings::apply_palette_to_theme(&theme, palette);
+    theme.set_notch_bg(slint::Color::from_rgb_u8(0, 0, 0));
+}
+
+fn should_dismiss_notch_on_outside_click(
+    pinned: bool,
+    expanded: bool,
+    hover_active: bool,
+    cursor_inside: bool,
+) -> bool {
+    !pinned && (expanded || hover_active) && !cursor_inside
+}
+
 fn notch_window_position(bounds: ScreenRect, width: i32, height: i32, bottom: bool) -> (i32, i32) {
     (
         bounds.x + (bounds.width - width) / 2,
@@ -1121,10 +1139,39 @@ fn notch_window_position(bounds: ScreenRect, width: i32, height: i32, bottom: bo
     )
 }
 
+fn set_notch_window_bounds(
+    window: &NotchWindow,
+    bounds: ScreenRect,
+    width: u32,
+    height: u32,
+    bottom: bool,
+) {
+    let width_i32 = width.max(1) as i32;
+    let height_i32 = height.max(1) as i32;
+    let (x, y) = notch_window_position(bounds, width_i32, height_i32, bottom);
+    if let Some(hwnd) = hwnd_from_handle(&window.window().window_handle()) {
+        unsafe {
+            let _ = SetWindowPos(
+                hwnd,
+                None,
+                x,
+                y,
+                width_i32,
+                height_i32,
+                SWP_NOZORDER | SWP_NOACTIVATE,
+            );
+        }
+    } else {
+        window
+            .window()
+            .set_size(slint::PhysicalSize::new(width, height));
+        window.window().set_position(PhysicalPosition::new(x, y));
+    }
+}
+
 fn position_notch_window(window: &NotchWindow, bounds: ScreenRect, bottom: bool) {
     let size = window.window().size();
-    let (x, y) = notch_window_position(bounds, size.width as i32, size.height as i32, bottom);
-    window.window().set_position(PhysicalPosition::new(x, y));
+    set_notch_window_bounds(window, bounds, size.width, size.height, bottom);
 }
 
 fn format_media_time(position_ms: i64) -> String {
@@ -1537,6 +1584,7 @@ pub fn run() -> Result<(), Box<dyn Error>> {
         eprintln!("Could not load notch settings: {error}");
         HashMap::new()
     });
+    apply_notch_theme(&window, &settings);
     let shelf_persist = settings
         .get(SHELF_PERSIST_KEY)
         .is_some_and(|value| value.eq_ignore_ascii_case("true"));
@@ -1747,7 +1795,12 @@ pub fn run() -> Result<(), Box<dyn Error>> {
             let outside_click = left_button_is_down
                 && !left_button_was_down
                 && weak.upgrade().is_some_and(|window| {
-                    window.get_expanded() && !cursor_is_within_notch(&window, bounds, bottom)
+                    should_dismiss_notch_on_outside_click(
+                        window.get_pinned(),
+                        window.get_expanded(),
+                        window.get_hover_active(),
+                        cursor_is_within_notch(&window, bounds, bottom),
+                    )
                 });
             left_button_was_down = left_button_is_down;
 
@@ -1787,10 +1840,7 @@ pub fn run() -> Result<(), Box<dyn Error>> {
             let shell_progress = active.shell_progress_start
                 + (active.shell_progress_target - active.shell_progress_start) * eased;
             window.set_shell_open_progress(shell_progress.clamp(0.0, 1.0));
-            window
-                .window()
-                .set_size(slint::PhysicalSize::new(width, height));
-            position_notch_window(&window, bounds, bottom);
+            set_notch_window_bounds(&window, bounds, width, height, bottom);
             if progress >= 1.0 {
                 let is_open = active.target != notch_window_size(false, window.get_selected_tab());
                 window.set_panel_content_opacity(if is_open { 1.0 } else { 0.0 });
@@ -1830,6 +1880,12 @@ pub fn run() -> Result<(), Box<dyn Error>> {
                 );
             }
         } else {
+            if callback_weak
+                .upgrade()
+                .is_some_and(|window| window.get_pinned())
+            {
+                return;
+            }
             let weak = hover_weak.clone();
             let transition = Rc::clone(&hover_transition);
             let commands = hover_commands.clone();
@@ -1838,6 +1894,9 @@ pub fn run() -> Result<(), Box<dyn Error>> {
                 Duration::from_millis(140),
                 move || {
                     if let Some(window) = weak.upgrade() {
+                        if window.get_pinned() {
+                            return;
+                        }
                         let still_inside = cursor_is_within_notch(&window, bounds, bottom);
                         window.set_hover_active(still_inside);
                         begin_notch_morph(
@@ -1870,6 +1929,7 @@ pub fn run() -> Result<(), Box<dyn Error>> {
                 leave_timer.stop();
                 if !window.get_expanded() {
                     window.set_hover_active(false);
+                    window.set_pinned(false);
                 }
                 begin_notch_morph(
                     &window,
@@ -1894,6 +1954,32 @@ pub fn run() -> Result<(), Box<dyn Error>> {
                     state.unread_ids.clear();
                     render_notifications(&window, &state);
                 }
+            }
+        }
+    });
+
+    window.on_toggle_pin({
+        let commands = media_command_tx.clone();
+        let weak = window.as_weak();
+        let transition = Rc::clone(&morph_transition);
+        let leave_timer = Rc::clone(&hover_leave_timer);
+        move || {
+            if let Some(window) = weak.upgrade() {
+                if window.get_pinned() {
+                    leave_timer.stop();
+                    window.set_expanded(true);
+                }
+                let is_open =
+                    window.get_pinned() || window.get_expanded() || window.get_hover_active();
+                begin_notch_morph(&window, &transition, is_open, window.get_selected_tab());
+                send_media_command(
+                    &commands,
+                    MediaCommand::SetVisualizerActive(should_visualizer_be_active(
+                        window.get_expanded(),
+                        window.get_hover_active(),
+                        window.get_selected_tab(),
+                    )),
+                );
             }
         }
     });
@@ -2621,6 +2707,29 @@ mod calendar_tests {
         assert!(items[0].done);
         assert!(delete_todo(&mut items, &id));
         assert!(items.is_empty());
+    }
+
+    #[test]
+    fn notch_pin_blocks_outside_click_dismissal() {
+        assert!(!should_dismiss_notch_on_outside_click(true, true, false, false));
+        assert!(!should_dismiss_notch_on_outside_click(true, false, true, false));
+        assert!(should_dismiss_notch_on_outside_click(false, true, false, false));
+        assert!(should_dismiss_notch_on_outside_click(false, false, true, false));
+        assert!(!should_dismiss_notch_on_outside_click(false, true, false, true));
+    }
+
+    #[test]
+    fn notch_theme_palette_syncs_accent_and_soft_alpha() {
+        let settings = RawSettings::from([
+            ("bloom-accent-color".into(), "#336699".into()),
+            ("bloom-theme-mode".into(), "dark".into()),
+        ]);
+        let palette = crate::settings::theme_palette_from_raw_settings(&settings);
+        assert_eq!(palette.accent, slint::Color::from_rgb_u8(0x33, 0x66, 0x99));
+        let accent_soft = crate::settings::color_with_alpha(palette.accent, 0.22);
+        assert_eq!(accent_soft.alpha(), 56);
+        assert_eq!(palette.item_selected_bg.red(), 0x33);
+        assert_eq!(palette.item_selected_border.red(), 0x33);
     }
 
     #[test]

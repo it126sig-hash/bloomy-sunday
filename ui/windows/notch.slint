@@ -15,6 +15,7 @@ export component NotchWindow inherits Window {
 
     in-out property <bool> expanded: false;
     in-out property <bool> hover-active: false;
+    in-out property <bool> pinned: false;
     in-out property <int> selected-tab: 0;
     in-out property <bool> panel-content-visible: false;
     in-out property <float> panel-content-opacity: 0;
@@ -59,6 +60,7 @@ export component NotchWindow inherits Window {
     property <bool> tab-scroll-ready: true;
 
     callback toggle-expanded();
+    callback toggle-pin();
     callback focus-requested();
     callback hover-changed(bool);
     callback select-tab(int);
@@ -96,66 +98,80 @@ export component NotchWindow inherits Window {
         }
     }
 
-    Rectangle {
+    shell-root := Rectangle {
         x: 0px;
         y: 0px;
         width: parent.width;
         height: parent.height;
         background: transparent;
         border-width: 0px;
+
+        property <float> w: max(64.0, self.width / 1px);
+        property <float> ear: 14.0 + 8.0 * root.shell-open-progress;
+        property <float> r: 16.0 + 8.0 * root.shell-open-progress;
+        property <float> h: max(self.ear + self.r, (self.height / 1px) - 14.0 * (1.0 - root.shell-open-progress));
+
         Rectangle {
-            x: (parent.width - root.idle-shell-width) / 2 + 22px;
+            x: shell-root.ear * 1px + 2px;
             y: 0px;
-            width: root.idle-shell-width - 44px;
-            height: 30px;
-            opacity: 1 - root.shell-open-progress;
-            border-radius: 12px;
-            background: #000000;
-            drop-shadow-blur: 9px;
-            drop-shadow-offset-y: 6px;
+            width: max(0px, parent.width - (shell-root.ear * 2px) - 4px);
+            height: max(0px, shell-root.h * 1px - 2px);
+            border-radius: shell-root.r * 1px;
+            background: EthraTheme.notch-bg;
+            drop-shadow-blur: 9px + 10px * root.shell-open-progress;
+            drop-shadow-offset-y: 5px;
             drop-shadow-color: #00000099;
         }
 
         Path {
-            x: (parent.width - root.idle-shell-width) / 2;
-            y: 0px;
-            width: root.idle-shell-width;
-            height: 30px;
-            opacity: 1 - root.shell-open-progress;
-            viewbox-width: root.idle-shell-width / 1px;
-            viewbox-height: 30;
-            fill: #000000;
-            stroke: transparent;
-            MoveTo { x: 0; y: -1; }
-            LineTo { x: root.idle-shell-width / 1px; y: -1; }
-            CubicTo {
-                control-1-x: (root.idle-shell-width - 10px) / 1px; control-1-y: -1;
-                control-2-x: (root.idle-shell-width - 10px) / 1px; control-2-y: 8;
-                x: (root.idle-shell-width - 11px) / 1px; y: 15;
-            }
-            LineTo { x: (root.idle-shell-width - 12px) / 1px; y: 20; }
-            CubicTo {
-                control-1-x: (root.idle-shell-width - 14px) / 1px; control-1-y: 27;
-                control-2-x: (root.idle-shell-width - 18px) / 1px; control-2-y: 30;
-                x: (root.idle-shell-width - 23px) / 1px; y: 30;
-            }
-            LineTo { x: 23; y: 30; }
-            CubicTo { control-1-x: 18; control-1-y: 30; control-2-x: 14; control-2-y: 27; x: 12; y: 20; }
-            LineTo { x: 11; y: 15; }
-            CubicTo { control-1-x: 10; control-1-y: 8; control-2-x: 10; control-2-y: -1; x: 0; y: -1; }
-            Close {}
-        }
-
-        Rectangle {
             x: 0px;
             y: 0px;
-            width: parent.width;
-            height: parent.height;
-            opacity: root.shell-open-progress;
-            border-radius: 20px;
-            background: EthraTheme.surface-bg;
-            border-width: 1px;
-            border-color: EthraTheme.surface-border;
+            width: shell-root.w * 1px;
+            height: shell-root.h * 1px;
+            viewbox-width: shell-root.w;
+            viewbox-height: shell-root.h;
+            fill: EthraTheme.notch-bg;
+            stroke: EthraTheme.notch-border;
+            stroke-width: 1px;
+
+            MoveTo { x: 0; y: 0; }
+            LineTo { x: shell-root.w; y: 0; }
+            CubicTo {
+                control-1-x: shell-root.w - shell-root.ear * 0.5523;
+                control-1-y: 0;
+                control-2-x: shell-root.w - shell-root.ear;
+                control-2-y: shell-root.ear * 0.4477;
+                x: shell-root.w - shell-root.ear;
+                y: shell-root.ear;
+            }
+            LineTo { x: shell-root.w - shell-root.ear; y: shell-root.h - shell-root.r; }
+            CubicTo {
+                control-1-x: shell-root.w - shell-root.ear;
+                control-1-y: shell-root.h - shell-root.r * 0.4477;
+                control-2-x: shell-root.w - shell-root.ear - shell-root.r * 0.4477;
+                control-2-y: shell-root.h;
+                x: shell-root.w - shell-root.ear - shell-root.r;
+                y: shell-root.h;
+            }
+            LineTo { x: shell-root.ear + shell-root.r; y: shell-root.h; }
+            CubicTo {
+                control-1-x: shell-root.ear + shell-root.r * 0.4477;
+                control-1-y: shell-root.h;
+                control-2-x: shell-root.ear;
+                control-2-y: shell-root.h - shell-root.r * 0.4477;
+                x: shell-root.ear;
+                y: shell-root.h - shell-root.r;
+            }
+            LineTo { x: shell-root.ear; y: shell-root.ear; }
+            CubicTo {
+                control-1-x: shell-root.ear;
+                control-1-y: shell-root.ear * 0.4477;
+                control-2-x: shell-root.ear * 0.5523;
+                control-2-y: 0;
+                x: 0;
+                y: 0;
+            }
+            Close {}
         }
 
         Timer {
@@ -180,77 +196,114 @@ export component NotchWindow inherits Window {
         }
 
         Rectangle {
-            x: (parent.width - root.idle-shell-width) / 2 + 25px;
+            x: shell-root.ear * 1px + 6px;
             y: 0px;
-            width: root.idle-shell-width - 50px;
+            width: max(0px, parent.width - (shell-root.ear * 2px) - 12px);
             height: 30px;
             opacity: 1 - root.shell-open-progress;
+            visible: root.shell-open-progress < 0.98;
             background: transparent;
 
             HorizontalLayout {
                 width: parent.width;
                 height: parent.height;
-                spacing: 4px;
+                spacing: 6px;
+                alignment: center;
+
+                if root.media-is-playing: HorizontalLayout {
+                    spacing: 4px;
+                    height: 30px;
+
+                    Rectangle {
+                        width: 13px;
+                        height: 30px;
+                        background: transparent;
+                        Image {
+                            y: 8.5px;
+                            width: 13px;
+                            height: 13px;
+                            source: @image-url("../assets/icons/disc.svg");
+                            colorize: EthraTheme.accent;
+                        }
+                    }
+
+                    Rectangle {
+                        width: 13px;
+                        height: 30px;
+                        background: transparent;
+                        HorizontalLayout {
+                            y: 9px;
+                            width: parent.width;
+                            height: 12px;
+                            spacing: 2px;
+                            for bar[index] in [0, 1, 2]: Rectangle {
+                                width: 2.5px;
+                                height: root.media-pulse ? (index == 1 ? 12px : 7px) : (index == 1 ? 7px : 11px);
+                                border-radius: 1.5px;
+                                background: EthraTheme.accent;
+                                animate height { duration: 180ms; easing: ease-in-out; }
+                            }
+                        }
+                    }
+                }
+
+                if root.shelf-items.length > 0: Rectangle {
+                    height: 30px;
+                    background: transparent;
+                    VerticalLayout {
+                        alignment: center;
+                        Rectangle {
+                            height: 18px;
+                            border-radius: 8px;
+                            background: EthraTheme.accent-soft;
+                            HorizontalLayout {
+                                padding-left: 5px;
+                                padding-right: 5px;
+                                spacing: 3px;
+                                Rectangle {
+                                    width: 11px;
+                                    height: 18px;
+                                    background: transparent;
+                                    Image {
+                                        y: 3.5px;
+                                        width: 11px;
+                                        height: 11px;
+                                        source: @image-url("../assets/icons/inbox.svg");
+                                        colorize: EthraTheme.accent;
+                                    }
+                                }
+                                Text {
+                                    text: "" + root.shelf-items.length;
+                                    color: EthraTheme.accent;
+                                    font-size: 10px;
+                                    font-weight: 700;
+                                    height: 18px;
+                                    vertical-alignment: center;
+                                }
+                            }
+                        }
+                    }
+                }
 
                 Rectangle {
-                    width: 12px;
+                    width: 13px;
                     height: 30px;
                     background: transparent;
-                    Rectangle {
-                        y: 9px;
-                        width: 12px;
-                        height: 12px;
-                        border-radius: 6px;
-                        border-width: 1px;
-                        border-color: #ec4be6;
-                        background: transparent;
-                        Rectangle {
-                            x: 4px; y: 4px; width: 4px; height: 4px;
-                            border-radius: 2px;
-                            background: #ec4be6;
-                        }
+                    Image {
+                        y: 8.5px;
+                        width: 13px;
+                        height: 13px;
+                        source: @image-url("../assets/icons/chevron-down.svg");
+                        colorize: EthraTheme.accent;
                     }
                 }
 
-                if root.media-is-playing: Rectangle {
-                    width: 15px;
-                    height: 30px;
-                    background: transparent;
-                    HorizontalLayout {
-                        y: 8px;
-                        width: parent.width;
-                        height: 14px;
-                        spacing: 2px;
-                        for bar[index] in [0, 1, 2]: Rectangle {
-                            width: 3px;
-                            height: root.media-pulse ? (index == 1 ? 13px : 8px) : (index == 1 ? 8px : 12px);
-                            border-radius: 2px;
-                            background: #ec4be6;
-                            animate height { duration: 180ms; easing: ease-in-out; }
-                        }
-                    }
-                }
-
-                if root.shelf-items.length > 0: Text {
-                    text: "▱";
-                    color: #ec4be6;
-                    font-size: 12px;
-                    height: 30px;
-                    vertical-alignment: center;
-                }
-
                 Text {
-                    text: "⌄";
-                    color: #ec4be6;
-                    font-size: 14px;
-                    height: 30px;
-                    vertical-alignment: center;
-                }
-
-                Text {
-                    text: root.idle-date-label + " · " + root.calendar-clock-label;
-                    color: #ffffff;
-                    font-size: 10px;
+                    text: root.idle-date-label != ""
+                        ? root.idle-date-label + " • " + root.calendar-clock-label
+                        : root.calendar-clock-label;
+                    color: EthraTheme.text-primary;
+                    font-size: 10.5px;
                     font-weight: 700;
                     height: 30px;
                     horizontal-stretch: 1;
@@ -259,25 +312,27 @@ export component NotchWindow inherits Window {
                     overflow: elide;
                 }
 
-                Rectangle {
-                    width: 18px;
+                if root.notification-unread-count > 0: Rectangle {
+                    width: 22px;
                     height: 30px;
                     background: transparent;
-                    Text {
-                        text: "🔔";
-                        color: #ffffff;
-                        font-size: 12px;
-                        height: parent.height;
-                        horizontal-alignment: center;
-                        vertical-alignment: center;
-                    }
-                    if root.notification-unread-count > 0: Rectangle {
-                        x: 7px;
-                        y: 2px;
-                        width: root.notification-unread-count > 99 ? 20px : root.notification-unread-count > 9 ? 16px : 12px;
+                    Image {
+                        x: 2px;
+                        y: 9px;
+                        width: 12px;
                         height: 12px;
-                        border-radius: 6px;
-                        background: #f32750;
+                        source: @image-url("../assets/icons/bell.svg");
+                        colorize: EthraTheme.accent;
+                    }
+                    Rectangle {
+                        x: 9px;
+                        y: 3px;
+                        width: root.notification-unread-count > 99 ? 20px : root.notification-unread-count > 9 ? 16px : 13px;
+                        height: 13px;
+                        border-radius: 6.5px;
+                        background: #ef4444;
+                        border-width: 1px;
+                        border-color: EthraTheme.notch-bg;
                         Text {
                             text: root.notification-unread-count > 99 ? "99+" : "" + root.notification-unread-count;
                             color: #ffffff;
@@ -293,78 +348,135 @@ export component NotchWindow inherits Window {
 
         VerticalLayout {
             visible: root.expanded || root.hover-active || root.panel-content-visible;
-            padding: 10px;
-            spacing: 8px;
+            x: shell-root.ear * 1px + 8px;
+            y: 6px;
+            width: max(0px, parent.width - (shell-root.ear * 2px) - 16px);
+            height: max(0px, (shell-root.h * 1px) - 14px);
+            spacing: 6px;
 
             HorizontalLayout {
-                height: 48px;
+                height: 36px;
                 spacing: 6px;
                 opacity: root.shell-open-progress;
 
-                HorizontalLayout {
-                    spacing: 6px;
-                    for tab[index] in ["Notifications", "Control", "Media", "Calendar", "Shelf"]: Rectangle {
-                    width: root.selected-tab == index ? 104px : 28px;
-                    height: 30px;
-                    border-radius: 15px;
-                    background: root.selected-tab == index ? EthraTheme.item-selected-bg : transparent;
-                    border-width: root.selected-tab == index ? 1px : 0px;
-                    border-color: EthraTheme.item-selected-border;
-                    animate width { duration: 220ms; easing: cubic-bezier(0.32, 0.72, 0, 1); }
-                    animate background { duration: 120ms; }
+                Rectangle {
+                    height: 34px;
+                    border-radius: 17px;
+                    background: EthraTheme.notch-pill-bg;
+                    border-width: 1px;
+                    border-color: EthraTheme.notch-pill-border;
 
-                    Text {
-                        text: root.selected-tab == index
-                                ? tab
-                                : (index == 0 ? "🔔" : index == 1 ? "" : index == 2 ? "▷" : index == 3 ? "▦" : "▱");
-                        color: root.selected-tab == index ? EthraTheme.text-primary : EthraTheme.text-muted;
-                        horizontal-alignment: center;
-                        vertical-alignment: center;
-                        font-size: 12px;
-                    }
+                    HorizontalLayout {
+                        padding-left: 4px;
+                        padding-right: 4px;
+                        padding-top: 4px;
+                        padding-bottom: 4px;
+                        spacing: 3px;
 
-                    if index == 1 && root.selected-tab != index: Rectangle {
-                        x: (parent.width - 12px) / 2;
-                        y: (parent.height - 12px) / 2;
-                        width: 12px;
-                        height: 12px;
-                        background: transparent;
-                        for line in 3: Rectangle {
-                            x: 0px;
-                            y: line * 5px;
-                            width: 12px;
-                            height: 2px;
-                            border-radius: 1px;
-                            background: EthraTheme.text-muted;
-                        }
-                    }
+                        for tab[index] in ["Notifications", "Control", "Media", "Calendar", "Shelf"]: Rectangle {
+                            height: 26px;
+                            border-radius: 13px;
+                            background: root.selected-tab == index
+                                ? EthraTheme.accent-soft
+                                : (tab-touch.has-hover ? #ffffff0f : transparent);
+                            border-width: root.selected-tab == index ? 1px : 0px;
+                            border-color: EthraTheme.item-selected-border;
+                            animate background { duration: 150ms; }
 
-                    if index == 0 && root.notification-unread-count > 0: Rectangle {
-                        x: parent.width - 12px;
-                        y: 1px;
-                        width: 8px;
-                        height: 8px;
-                        border-radius: 4px;
-                        background: EthraTheme.accent;
-                    }
+                            HorizontalLayout {
+                                padding-left: 8px;
+                                padding-right: 8px;
+                                spacing: 6px;
 
-                    TouchArea {
-                        clicked => {
-                            root.activate-tab(index);
-                        }
-                        scroll-event(event) => {
-                            if (!root.expanded || event.delta-y == 0px) {
-                                return reject;
+                                Rectangle {
+                                    width: 14px;
+                                    height: 26px;
+                                    background: transparent;
+                                    Image {
+                                        y: 6px;
+                                        width: 14px;
+                                        height: 14px;
+                                        source: index == 0 ? @image-url("../assets/icons/bell.svg")
+                                            : index == 1 ? @image-url("../assets/icons/sliders.svg")
+                                            : index == 2 ? @image-url("../assets/icons/play.svg")
+                                            : index == 3 ? @image-url("../assets/icons/calendar.svg")
+                                            : @image-url("../assets/icons/layers.svg");
+                                        colorize: root.selected-tab == index
+                                            ? EthraTheme.accent
+                                            : (tab-touch.has-hover ? EthraTheme.text-primary : EthraTheme.text-muted);
+                                    }
+                                }
+
+                                if root.selected-tab == index: Text {
+                                    text: tab;
+                                    color: #ffffff;
+                                    font-size: 11px;
+                                    font-weight: 600;
+                                    height: 26px;
+                                    vertical-alignment: center;
+                                }
+
+                                if index == 0 && root.notification-unread-count > 0 && root.selected-tab != index: Rectangle {
+                                    width: root.notification-unread-count > 9 ? 20px : 14px;
+                                    height: 26px;
+                                    background: transparent;
+                                    Rectangle {
+                                        y: 6.5px;
+                                        width: parent.width;
+                                        height: 13px;
+                                        border-radius: 6.5px;
+                                        background: EthraTheme.accent;
+                                        Text {
+                                            text: root.notification-unread-count > 9 ? "9+" : "" + root.notification-unread-count;
+                                            color: #ffffff;
+                                            font-size: 8.5px;
+                                            font-weight: 700;
+                                            horizontal-alignment: center;
+                                            vertical-alignment: center;
+                                        }
+                                    }
+                                }
+
+                                if index == 4 && root.shelf-items.length > 0 && root.selected-tab != index: Rectangle {
+                                    width: root.shelf-items.length > 9 ? 20px : 14px;
+                                    height: 26px;
+                                    background: transparent;
+                                    Rectangle {
+                                        y: 6.5px;
+                                        width: parent.width;
+                                        height: 13px;
+                                        border-radius: 6.5px;
+                                        background: EthraTheme.accent;
+                                        Text {
+                                            text: "" + root.shelf-items.length;
+                                            color: #ffffff;
+                                            font-size: 8.5px;
+                                            font-weight: 700;
+                                            horizontal-alignment: center;
+                                            vertical-alignment: center;
+                                        }
+                                    }
+                                }
                             }
-                            if (root.tab-scroll-ready) {
-                                root.tab-scroll-ready = false;
-                                root.activate-tab(event.delta-y < 0px
-                                    ? (root.selected-tab == 4 ? 0 : root.selected-tab + 1)
-                                    : (root.selected-tab == 0 ? 4 : root.selected-tab - 1));
+
+                            tab-touch := TouchArea {
+                                clicked => {
+                                    root.activate-tab(index);
+                                }
+                                scroll-event(event) => {
+                                    if (!root.expanded || event.delta-y == 0px) {
+                                        return reject;
+                                    }
+                                    if (root.tab-scroll-ready) {
+                                        root.tab-scroll-ready = false;
+                                        root.activate-tab(event.delta-y < 0px
+                                            ? (root.selected-tab == 4 ? 0 : root.selected-tab + 1)
+                                            : (root.selected-tab == 0 ? 4 : root.selected-tab - 1));
+                                    }
+                                    return accept;
+                                }
                             }
-                            return accept;
                         }
-                    }
                     }
                 }
 
@@ -373,22 +485,72 @@ export component NotchWindow inherits Window {
                     background: transparent;
                 }
 
-                if root.expanded: Rectangle {
-                    width: 34px;
+                HorizontalLayout {
+                    spacing: 4px;
                     height: 34px;
-                    border-radius: 17px;
-                    background: EthraTheme.group-bg;
-                    Text {
-                        text: "×";
-                        color: EthraTheme.text-primary;
-                        font-size: 20px;
-                        horizontal-alignment: center;
-                        vertical-alignment: center;
+
+                    Rectangle {
+                        width: 26px;
+                        height: 34px;
+                        background: transparent;
+                        Rectangle {
+                            y: 4px;
+                            width: 26px;
+                            height: 26px;
+                            border-radius: 13px;
+                            background: root.pinned
+                                ? EthraTheme.accent-soft
+                                : (pin-touch.has-hover ? #ffffff1f : #ffffff0d);
+                            border-width: 1px;
+                            border-color: root.pinned ? EthraTheme.accent : EthraTheme.notch-pill-border;
+                            animate background { duration: 150ms; }
+                            Image {
+                                x: 6.5px;
+                                y: 6.5px;
+                                width: 13px;
+                                height: 13px;
+                                source: root.pinned ? @image-url("../assets/icons/pin-off.svg") : @image-url("../assets/icons/pin.svg");
+                                colorize: root.pinned
+                                    ? EthraTheme.accent
+                                    : (pin-touch.has-hover ? #ffffff : EthraTheme.text-muted);
+                            }
+                            pin-touch := TouchArea {
+                                clicked => {
+                                    root.pinned = !root.pinned;
+                                    root.toggle-pin();
+                                }
+                            }
+                        }
                     }
-                    TouchArea {
-                        clicked => {
-                            root.expanded = false;
-                            root.toggle-expanded();
+
+                    if root.expanded || root.pinned: Rectangle {
+                        width: 26px;
+                        height: 34px;
+                        background: transparent;
+                        Rectangle {
+                            y: 4px;
+                            width: 26px;
+                            height: 26px;
+                            border-radius: 13px;
+                            background: close-touch.has-hover ? #ffffff1f : #ffffff0d;
+                            border-width: 1px;
+                            border-color: EthraTheme.notch-pill-border;
+                            animate background { duration: 150ms; }
+                            Image {
+                                x: 6.5px;
+                                y: 6.5px;
+                                width: 13px;
+                                height: 13px;
+                                source: @image-url("../assets/icons/x.svg");
+                                colorize: close-touch.has-hover ? #ffffff : EthraTheme.text-muted;
+                            }
+                            close-touch := TouchArea {
+                                clicked => {
+                                    root.pinned = false;
+                                    root.expanded = false;
+                                    root.toggle-expanded();
+                                }
+                            }
                         }
                     }
                 }
@@ -396,7 +558,7 @@ export component NotchWindow inherits Window {
 
             if root.panel-content-visible: Rectangle {
                 width: parent.width;
-                height: parent.height > 68px ? parent.height - 68px : 0px;
+                height: max(0px, parent.height - 42px);
                 border-radius: 16px;
                 background: transparent;
                 opacity: root.panel-content-opacity;

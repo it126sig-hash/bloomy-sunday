@@ -528,7 +528,7 @@ fn document_setting(document: &SettingsDocument, key: &str) -> Option<String> {
     })
 }
 
-fn parse_hex_color(value: &str) -> Option<Color> {
+pub(crate) fn parse_hex_color(value: &str) -> Option<Color> {
     let hex = value.trim().strip_prefix('#')?;
     let bytes = hex.as_bytes();
     if bytes.len() != 6 {
@@ -548,39 +548,39 @@ struct HslColor {
 }
 
 #[derive(Clone, Copy)]
-struct ThemePalette {
-    dark_mode: bool,
-    accent: Color,
-    scale: f32,
-    surface_bg: Color,
-    surface_border: Color,
-    group_bg: Color,
-    group_bg_hover: Color,
-    item_selected_bg: Color,
-    item_selected_border: Color,
-    text_primary: Color,
-    text_secondary: Color,
-    text_muted: Color,
-    settings_sidebar_bg: Color,
-    settings_card_bg: Color,
-    settings_card_border: Color,
-    settings_control_bg: Color,
-    settings_control_border: Color,
-    badge_bg: Color,
+pub(crate) struct ThemePalette {
+    pub(crate) dark_mode: bool,
+    pub(crate) accent: Color,
+    pub(crate) scale: f32,
+    pub(crate) surface_bg: Color,
+    pub(crate) surface_border: Color,
+    pub(crate) group_bg: Color,
+    pub(crate) group_bg_hover: Color,
+    pub(crate) item_selected_bg: Color,
+    pub(crate) item_selected_border: Color,
+    pub(crate) text_primary: Color,
+    pub(crate) text_secondary: Color,
+    pub(crate) text_muted: Color,
+    pub(crate) settings_sidebar_bg: Color,
+    pub(crate) settings_card_bg: Color,
+    pub(crate) settings_card_border: Color,
+    pub(crate) settings_control_bg: Color,
+    pub(crate) settings_control_border: Color,
+    pub(crate) badge_bg: Color,
 }
 
 #[derive(Clone, Copy)]
-struct ThemeSettings {
-    mode: &'static str,
-    custom_color: Color,
-    system_accent: Option<Color>,
-    accent_setting: Color,
-    text_setting: Option<Color>,
-    opacity: f32,
-    saturation: f32,
-    brightness: f32,
-    scale: f32,
-    performance_mode: bool,
+pub(crate) struct ThemeSettings {
+    pub(crate) mode: &'static str,
+    pub(crate) custom_color: Color,
+    pub(crate) system_accent: Option<Color>,
+    pub(crate) accent_setting: Color,
+    pub(crate) text_setting: Option<Color>,
+    pub(crate) opacity: f32,
+    pub(crate) saturation: f32,
+    pub(crate) brightness: f32,
+    pub(crate) scale: f32,
+    pub(crate) performance_mode: bool,
 }
 
 fn color_to_hsl(color: Color) -> HslColor {
@@ -649,7 +649,7 @@ fn hsl_to_color(hue: f32, saturation: f32, lightness: f32) -> Color {
     Color::from_rgb_u8(channel(red), channel(green), channel(blue))
 }
 
-fn color_with_alpha(color: Color, alpha: f32) -> Color {
+pub(crate) fn color_with_alpha(color: Color, alpha: f32) -> Color {
     let alpha = if alpha.is_finite() {
         alpha.clamp(0.0, 1.0)
     } else {
@@ -677,7 +677,7 @@ fn setting_float(
         .clamp(minimum, maximum)
 }
 
-fn theme_palette(settings: ThemeSettings) -> ThemePalette {
+pub(crate) fn theme_palette(settings: ThemeSettings) -> ThemePalette {
     let ThemeSettings {
         mode,
         custom_color,
@@ -802,7 +802,7 @@ fn theme_palette(settings: ThemeSettings) -> ThemePalette {
     }
 }
 
-fn read_windows_accent_color() -> Option<Color> {
+pub(crate) fn read_windows_accent_color() -> Option<Color> {
     unsafe {
         use windows::Win32::System::Registry::{
             HKEY_CURRENT_USER, KEY_READ, REG_BINARY, REG_DWORD, RegCloseKey, RegOpenKeyExW,
@@ -868,6 +868,93 @@ fn read_windows_accent_color() -> Option<Color> {
     }
 }
 
+fn raw_setting_float(
+    settings: &RawSettings,
+    key: &str,
+    default: f32,
+    minimum: f32,
+    maximum: f32,
+) -> f32 {
+    settings
+        .get(key)
+        .and_then(|value| value.parse::<f32>().ok())
+        .filter(|value| value.is_finite())
+        .unwrap_or(default)
+        .clamp(minimum, maximum)
+}
+
+pub(crate) fn theme_palette_from_raw_settings(settings: &RawSettings) -> ThemePalette {
+    let mode = settings
+        .get("bloom-theme-mode")
+        .map(String::as_str)
+        .unwrap_or("dark");
+    let custom_color = settings
+        .get("bloom-theme-color")
+        .map(String::as_str)
+        .and_then(parse_hex_color)
+        .unwrap_or_else(|| Color::from_rgb_u8(0, 122, 255));
+    let system_accent = mode
+        .eq_ignore_ascii_case("adaptive")
+        .then(read_windows_accent_color)
+        .flatten();
+    let accent_setting = settings
+        .get("bloom-theme-accent-color")
+        .or_else(|| settings.get("bloom-accent-color"))
+        .map(String::as_str)
+        .and_then(parse_hex_color)
+        .unwrap_or_else(|| Color::from_rgb_u8(226, 134, 155));
+    let text_setting = settings
+        .get("bloom-theme-text-color")
+        .map(String::as_str)
+        .and_then(parse_hex_color);
+    let opacity = raw_setting_float(settings, "bloom-theme-opacity", 0.8, 0.1, 1.0);
+    let saturation = raw_setting_float(settings, "bloom-theme-saturation", 0.5, 0.0, 1.0);
+    let brightness = raw_setting_float(settings, "bloom-theme-brightness", 0.15, 0.0, 1.0);
+    let scale = raw_setting_float(settings, "bloom-scale", 1.0, 0.8, 1.3);
+    let performance_mode = settings
+        .get("bloom-performance-mode")
+        .is_some_and(|value| value.eq_ignore_ascii_case("true"));
+    theme_palette(ThemeSettings {
+        mode: match mode.to_ascii_lowercase().as_str() {
+            "light" => "light",
+            "custom" => "custom",
+            "adaptive" => "adaptive",
+            _ => "dark",
+        },
+        custom_color,
+        system_accent,
+        accent_setting,
+        text_setting,
+        opacity,
+        saturation,
+        brightness,
+        scale,
+        performance_mode,
+    })
+}
+
+pub(crate) fn apply_palette_to_theme(theme: &EthraTheme<'_>, palette: ThemePalette) {
+    theme.set_dark_mode(palette.dark_mode);
+    theme.set_accent(palette.accent);
+    theme.set_accent_soft(color_with_alpha(palette.accent, 0.22));
+    theme.set_scale(palette.scale);
+    theme.set_surface_bg(palette.surface_bg);
+    theme.set_surface_border(palette.surface_border);
+    theme.set_group_bg(palette.group_bg);
+    theme.set_group_bg_hover(palette.group_bg_hover);
+    theme.set_item_selected_bg(palette.item_selected_bg);
+    theme.set_item_selected_border(palette.item_selected_border);
+    theme.set_text_primary(palette.text_primary);
+    theme.set_text_secondary(palette.text_secondary);
+    theme.set_text_muted(palette.text_muted);
+    theme.set_settings_sidebar_bg(palette.settings_sidebar_bg);
+    theme.set_settings_card_bg(palette.settings_card_bg);
+    theme.set_settings_card_border(palette.settings_card_border);
+    theme.set_settings_control_bg(palette.settings_control_bg);
+    theme.set_settings_control_border(palette.settings_control_border);
+    theme.set_badge_bg(palette.badge_bg);
+}
+
 fn apply_theme(window: &SettingsWindow, document: &SettingsDocument) {
     let mode = document_setting(document, "bloom-theme-mode").unwrap_or_else(|| "dark".into());
     let custom_color = document_setting(document, "bloom-theme-color")
@@ -879,6 +966,7 @@ fn apply_theme(window: &SettingsWindow, document: &SettingsDocument) {
         .then(read_windows_accent_color)
         .flatten();
     let accent_setting = document_setting(document, "bloom-theme-accent-color")
+        .or_else(|| document_setting(document, "bloom-accent-color"))
         .as_deref()
         .and_then(parse_hex_color)
         .unwrap_or_else(|| Color::from_rgb_u8(226, 134, 155));
@@ -910,24 +998,7 @@ fn apply_theme(window: &SettingsWindow, document: &SettingsDocument) {
     });
 
     let theme = window.global::<EthraTheme>();
-    theme.set_dark_mode(palette.dark_mode);
-    theme.set_accent(palette.accent);
-    theme.set_scale(palette.scale);
-    theme.set_surface_bg(palette.surface_bg);
-    theme.set_surface_border(palette.surface_border);
-    theme.set_group_bg(palette.group_bg);
-    theme.set_group_bg_hover(palette.group_bg_hover);
-    theme.set_item_selected_bg(palette.item_selected_bg);
-    theme.set_item_selected_border(palette.item_selected_border);
-    theme.set_text_primary(palette.text_primary);
-    theme.set_text_secondary(palette.text_secondary);
-    theme.set_text_muted(palette.text_muted);
-    theme.set_settings_sidebar_bg(palette.settings_sidebar_bg);
-    theme.set_settings_card_bg(palette.settings_card_bg);
-    theme.set_settings_card_border(palette.settings_card_border);
-    theme.set_settings_control_bg(palette.settings_control_bg);
-    theme.set_settings_control_border(palette.settings_control_border);
-    theme.set_badge_bg(palette.badge_bg);
+    apply_palette_to_theme(&theme, palette);
 }
 
 pub fn run() -> Result<(), Box<dyn Error>> {
