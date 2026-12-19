@@ -25,6 +25,7 @@ use std::sync::mpsc::{self, RecvTimeoutError};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 use windows::Win32::Foundation::{CloseHandle, ERROR_ALREADY_EXISTS, GetLastError, HANDLE, RECT};
+use windows::Win32::System::SystemInformation::GetLocalTime;
 use windows::Win32::System::Threading::{CreateMutexW, ReleaseMutex};
 use windows::Win32::UI::WindowsAndMessaging::{
     GetForegroundWindow, GetWindowRect, HWND_TOPMOST, SWP_FRAMECHANGED, SWP_NOACTIVATE,
@@ -167,7 +168,13 @@ fn render_items(items: Vec<DockItem>) -> Vec<RenderItem> {
         .collect()
 }
 
-fn to_entry(render: RenderItem) -> DockEntry {
+fn update_clock(window: &DockWindow) {
+    let now = unsafe { GetLocalTime() };
+    window.set_clock_hour(SharedString::from(format!("{:02}", now.wHour)));
+    window.set_clock_minute(SharedString::from(format!("{:02}", now.wMinute)));
+}
+
+fn to_entry(render: RenderItem, show_divider: bool) -> DockEntry {
     let name = &render.item.app.name;
     let glyph = name
         .chars()
@@ -189,7 +196,20 @@ fn to_entry(render: RenderItem) -> DockEntry {
         pinned: render.item.pinned,
         running: render.item.app.is_running,
         focused: render.item.focused,
+        show_divider,
     }
+}
+
+fn to_entries(items: Vec<RenderItem>) -> Vec<DockEntry> {
+    let mut prev_pinned = false;
+    items
+        .into_iter()
+        .map(|item| {
+            let show_divider = prev_pinned && !item.item.pinned;
+            prev_pinned = item.item.pinned;
+            to_entry(item, show_divider)
+        })
+        .collect()
 }
 
 pub fn run() -> Result<(), Box<dyn Error>> {
@@ -204,6 +224,14 @@ pub fn run() -> Result<(), Box<dyn Error>> {
     }
 
     let window = DockWindow::new()?;
+    update_clock(&window);
+    let clock_timer = Timer::default();
+    let weak_clock_window = window.as_weak();
+    clock_timer.start(TimerMode::Repeated, Duration::from_secs(15), move || {
+        if let Some(window) = weak_clock_window.upgrade() {
+            update_clock(&window);
+        }
+    });
     window.window().with_winit_window(|native_window| {
         use slint::winit_030::winit::platform::windows::WindowExtWindows;
         native_window.set_skip_taskbar(true);
@@ -412,8 +440,7 @@ pub fn run() -> Result<(), Box<dyn Error>> {
                                 if let Some(window) = weak_for_ui.upgrade() {
                                     if let Ok(mut slot) = latest_for_ui.lock() {
                                         if let Some(items) = slot.take() {
-                                            let entries: Vec<DockEntry> =
-                                                items.into_iter().map(to_entry).collect();
+                                            let entries = to_entries(items);
                                             window.set_apps(ModelRc::from(Rc::new(
                                                 VecModel::from(entries),
                                             )));

@@ -1,4 +1,5 @@
 import { ScrollView } from "std-widgets.slint";
+import { EthraTheme } from "../theme/tokens.slint";
 
 export struct DockEntry {
     key: string,
@@ -9,6 +10,7 @@ export struct DockEntry {
     pinned: bool,
     running: bool,
     focused: bool,
+    show-divider: bool,
 }
 
 export component DockWindow inherits Window {
@@ -19,6 +21,8 @@ export component DockWindow inherits Window {
     preferred-height: 900px;
 
     in property <[DockEntry]> apps: [];
+    in property <string> clock-hour: "00";
+    in property <string> clock-minute: "00";
     callback activate-app(string);
     callback toggle-pin(string);
     callback close-requested();
@@ -28,112 +32,428 @@ export component DockWindow inherits Window {
         height: parent.height;
         background: #050505;
 
-        Text {
-            x: 12px;
-            y: 8px;
-            width: parent.width - 24px;
-            height: 28px;
-            text: "⊞";
-            color: #47c5ff;
-            font-size: 25px;
-            font-weight: 700;
-            horizontal-alignment: center;
-            vertical-alignment: center;
+        // Subtle right divider separating the dock rail from the desktop
+        Rectangle {
+            x: parent.width - 1px;
+            y: 0;
+            width: 1px;
+            height: parent.height;
+            background: EthraTheme.notch-border;
         }
 
-        ScrollView {
-            x: 5px;
-            y: 43px;
-            width: parent.width - 10px;
-            height: parent.height - 88px;
-            horizontal-scrollbar-policy: always-off;
-            vertical-scrollbar-policy: as-needed;
+        VerticalLayout {
+            x: 0;
+            y: 0;
+            width: parent.width;
+            height: parent.height;
+            padding-top: 12px;
+            padding-bottom: 10px;
+            spacing: 8px;
 
+            // Top group: Windows Start button + rounded app capsule
             VerticalLayout {
-                spacing: 5px;
-                for app[index] in root.apps: Rectangle {
-                    width: 54px;
-                    height: 48px;
-                    border-radius: 13px;
-                    background: app.focused ? #34343d : item-touch.has-hover ? #25252b : #111113;
+                spacing: 10px;
+                alignment: start;
 
-                    item-touch := TouchArea {
-                        clicked => { root.activate-app(app.key); }
-                    }
-
+                // Crisp 4-pane Windows Start logo
+                HorizontalLayout {
+                    alignment: center;
                     Rectangle {
-                        x: 10px;
-                        y: 5px;
                         width: 34px;
-                        height: 34px;
-                        border-radius: 9px;
-                        background: #29292f;
+                        height: 30px;
+                        border-radius: 10px;
+                        background: start-touch.has-hover ? #ffffff12 : transparent;
 
-                        if app.has-icon: Image {
-                            x: 3px;
-                            y: 3px;
-                            width: 28px;
-                            height: 28px;
-                            source: app.icon;
-                            image-fit: contain;
+                        Rectangle {
+                            x: 7px;
+                            y: 5px;
+                            width: 9px;
+                            height: 9px;
+                            border-radius: 1.5px;
+                            background: #47c5ff;
                         }
-                        if !app.has-icon: Text {
-                            text: app.glyph;
-                            color: #ffffff;
-                            font-size: 16px;
-                            font-weight: 700;
-                            horizontal-alignment: center;
-                            vertical-alignment: center;
+                        Rectangle {
+                            x: 18px;
+                            y: 5px;
+                            width: 9px;
+                            height: 9px;
+                            border-radius: 1.5px;
+                            background: #47c5ff;
                         }
-                    }
+                        Rectangle {
+                            x: 7px;
+                            y: 16px;
+                            width: 9px;
+                            height: 9px;
+                            border-radius: 1.5px;
+                            background: #47c5ff;
+                        }
+                        Rectangle {
+                            x: 18px;
+                            y: 16px;
+                            width: 9px;
+                            height: 9px;
+                            border-radius: 1.5px;
+                            background: #47c5ff;
+                        }
 
-                    if app.running: Rectangle {
-                        x: 25px;
-                        y: 42px;
-                        width: 4px;
-                        height: 4px;
-                        border-radius: 2px;
-                        background: app.focused ? #d4c5ff : #c2c2cc;
+                        start-touch := TouchArea {}
                     }
+                }
 
+                // Rounded apps capsule container (matching Bloom reference)
+                HorizontalLayout {
+                    alignment: center;
                     Rectangle {
-                        x: 39px;
-                        y: 1px;
-                        width: 13px;
-                        height: 13px;
-                        border-radius: 7px;
-                        background: #34343d;
-                        Text {
-                            text: app.pinned ? "•" : "+";
-                            color: #ffffff;
-                            font-size: 9px;
-                            horizontal-alignment: center;
-                            vertical-alignment: center;
-                        }
-                        TouchArea {
-                            clicked => { root.toggle-pin(app.key); }
+                        width: 44px;
+                        height: Math.min(root.height * 0.52, Math.max(48px, root.apps.length * 36px + 18px));
+                        border-radius: 22px;
+                        background: #141416;
+                        border-width: 1px;
+                        border-color: #ffffff14;
+                        clip: true;
+
+                        ScrollView {
+                            width: parent.width;
+                            height: parent.height;
+                            horizontal-scrollbar-policy: always-off;
+                            vertical-scrollbar-policy: always-off;
+
+                            VerticalLayout {
+                                padding-top: 8px;
+                                padding-bottom: 8px;
+                                spacing: 2px;
+
+                                for app[index] in root.apps: VerticalLayout {
+                                    spacing: 2px;
+
+                                    if app.show-divider: HorizontalLayout {
+                                        alignment: center;
+                                        Rectangle {
+                                            width: 20px;
+                                            height: 1px;
+                                            background: #ffffff24;
+                                        }
+                                    }
+
+                                    Rectangle {
+                                        width: 42px;
+                                        height: 34px;
+
+                                        // Soft rounded highlight for focused/hovered app
+                                        Rectangle {
+                                            x: 5px;
+                                            y: 1px;
+                                            width: 32px;
+                                            height: 32px;
+                                            border-radius: 9px;
+                                            background: app.focused ? #ffffff18 : item-touch.has-hover ? #ffffff0f : transparent;
+                                            border-width: app.focused ? 1px : 0px;
+                                            border-color: #e2869b60;
+
+                                            animate background, border-color {
+                                                duration: 140ms;
+                                            }
+                                        }
+
+                                        // Left-edge active/running indicator
+                                        if app.focused: Rectangle {
+                                            x: 1px;
+                                            y: 11px;
+                                            width: 2.5px;
+                                            height: 12px;
+                                            border-radius: 1.5px;
+                                            background: EthraTheme.accent;
+                                        }
+                                        if app.running && !app.focused: Rectangle {
+                                            x: 1.5px;
+                                            y: 15.5px;
+                                            width: 3px;
+                                            height: 3px;
+                                            border-radius: 1.5px;
+                                            background: EthraTheme.accent;
+                                        }
+
+                                        item-touch := TouchArea {
+                                            clicked => { root.activate-app(app.key); }
+                                        }
+
+                                        if app.has-icon: Image {
+                                            x: 9px;
+                                            y: 5px;
+                                            width: 24px;
+                                            height: 24px;
+                                            source: app.icon;
+                                            image-fit: contain;
+                                        }
+                                        if !app.has-icon: Rectangle {
+                                            x: 9px;
+                                            y: 5px;
+                                            width: 24px;
+                                            height: 24px;
+                                            border-radius: 7px;
+                                            background: #2b2b32;
+
+                                            Text {
+                                                text: app.glyph;
+                                                color: #ffffff;
+                                                font-size: 12px;
+                                                font-weight: 700;
+                                                horizontal-alignment: center;
+                                                vertical-alignment: center;
+                                            }
+                                        }
+
+                                        // Hover-only pin/unpin corner badge
+                                        Rectangle {
+                                            x: 27px;
+                                            y: 0px;
+                                            width: 13px;
+                                            height: 13px;
+                                            border-radius: 7px;
+                                            background: #2b2b32ee;
+                                            border-width: 1px;
+                                            border-color: #ffffff24;
+                                            opacity: (item-touch.has-hover || pin-touch.has-hover) ? 1.0 : 0.0;
+
+                                            animate opacity { duration: 120ms; }
+
+                                            Text {
+                                                text: app.pinned ? "•" : "+";
+                                                color: #ffffff;
+                                                font-size: 9px;
+                                                horizontal-alignment: center;
+                                                vertical-alignment: center;
+                                            }
+                                            pin-touch := TouchArea {
+                                                clicked => { root.toggle-pin(app.key); }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
                         }
                     }
                 }
             }
-        }
 
-        Rectangle {
-            x: 17px;
-            y: parent.height - 34px;
-            width: 30px;
-            height: 26px;
-            border-radius: 13px;
-            background: close-touch.has-hover ? #34343d : #171719;
-            Text {
-                text: "×";
-                color: #dedee7;
-                font-size: 17px;
-                horizontal-alignment: center;
-                vertical-alignment: center;
+            // Middle spacer with subtle vertical Desktop label
+            Rectangle {
+                vertical-stretch: 1;
+
+                VerticalLayout {
+                    alignment: center;
+                    spacing: 2px;
+
+                    HorizontalLayout {
+                        alignment: center;
+                        // Compact monitor outline
+                        Rectangle {
+                            width: 12px;
+                            height: 9px;
+                            border-radius: 2px;
+                            border-width: 1px;
+                            border-color: #ffffff70;
+                            background: transparent;
+                        }
+                    }
+                    HorizontalLayout {
+                        alignment: center;
+                        Rectangle {
+                            width: 6px;
+                            height: 1px;
+                            background: #ffffff55;
+                        }
+                    }
+
+                    Rectangle { height: 4px; }
+
+                    for ch in ["p", "o", "t", "k", "s", "e", "D"]: Text {
+                        text: ch;
+                        color: #ffffff75;
+                        font-size: 9px;
+                        horizontal-alignment: center;
+                        height: 10px;
+                    }
+                }
             }
-            close-touch := TouchArea {
-                clicked => { root.close-requested(); }
+
+            // Bottom group: chevron + system pill + vertical clock + bell + subtle close
+            VerticalLayout {
+                spacing: 8px;
+                alignment: end;
+
+                // Systray chevron indicator
+                HorizontalLayout {
+                    alignment: center;
+                    Image {
+                        width: 13px;
+                        height: 13px;
+                        source: @image-url("../assets/icons/chevron-down.svg");
+                        colorize: #ffffff99;
+                    }
+                }
+
+                // Rounded system tray capsule
+                HorizontalLayout {
+                    alignment: center;
+                    Rectangle {
+                        width: 40px;
+                        border-radius: 20px;
+                        background: #141416;
+                        border-width: 1px;
+                        border-color: #ffffff14;
+
+                        VerticalLayout {
+                            padding-top: 10px;
+                            padding-bottom: 10px;
+                            spacing: 11px;
+                            alignment: center;
+
+                            HorizontalLayout {
+                                alignment: center;
+                                Image {
+                                    width: 14px;
+                                    height: 14px;
+                                    source: @image-url("../assets/icons/bluetooth.svg");
+                                    colorize: EthraTheme.accent;
+                                }
+                            }
+
+                            HorizontalLayout {
+                                alignment: center;
+                                Image {
+                                    width: 14px;
+                                    height: 14px;
+                                    source: @image-url("../assets/icons/wifi.svg");
+                                    colorize: EthraTheme.accent;
+                                }
+                            }
+
+                            // Crisp battery glyph
+                            HorizontalLayout {
+                                alignment: center;
+                                spacing: 1px;
+                                Rectangle {
+                                    width: 15px;
+                                    height: 9px;
+                                    border-radius: 2px;
+                                    border-width: 1px;
+                                    border-color: EthraTheme.accent;
+                                    background: transparent;
+
+                                    Rectangle {
+                                        x: 2px;
+                                        y: 2px;
+                                        width: 11px;
+                                        height: 5px;
+                                        border-radius: 1px;
+                                        background: EthraTheme.accent;
+                                    }
+                                }
+                                Rectangle {
+                                    y: 2.5px;
+                                    width: 1.5px;
+                                    height: 4px;
+                                    border-radius: 1px;
+                                    background: EthraTheme.accent;
+                                }
+                            }
+
+                            HorizontalLayout {
+                                alignment: center;
+                                Image {
+                                    width: 14px;
+                                    height: 14px;
+                                    source: @image-url("../assets/icons/sliders.svg");
+                                    colorize: EthraTheme.accent;
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // Vertical stacked clock (HH / ••• / MM)
+                VerticalLayout {
+                    spacing: 2px;
+                    alignment: center;
+
+                    Text {
+                        text: root.clock-hour;
+                        color: #ffffff;
+                        font-size: 13px;
+                        font-weight: 700;
+                        horizontal-alignment: center;
+                    }
+
+                    HorizontalLayout {
+                        alignment: center;
+                        spacing: 3px;
+                        Rectangle {
+                            width: 3px;
+                            height: 3px;
+                            border-radius: 1.5px;
+                            background: EthraTheme.accent;
+                        }
+                        Rectangle {
+                            width: 3px;
+                            height: 3px;
+                            border-radius: 1.5px;
+                            background: EthraTheme.accent;
+                        }
+                        Rectangle {
+                            width: 3px;
+                            height: 3px;
+                            border-radius: 1.5px;
+                            background: EthraTheme.accent;
+                        }
+                    }
+
+                    Text {
+                        text: root.clock-minute;
+                        color: #ffffff;
+                        font-size: 13px;
+                        font-weight: 700;
+                        horizontal-alignment: center;
+                    }
+                }
+
+                // Notification bell
+                HorizontalLayout {
+                    alignment: center;
+                    Image {
+                        width: 14px;
+                        height: 14px;
+                        source: @image-url("../assets/icons/bell.svg");
+                        colorize: #ffffffcc;
+                    }
+                }
+
+                // Subtle hover-only close button
+                HorizontalLayout {
+                    alignment: center;
+                    Rectangle {
+                        width: 24px;
+                        height: 20px;
+                        border-radius: 10px;
+                        background: close-touch.has-hover ? #34343d : transparent;
+                        opacity: close-touch.has-hover ? 1.0 : 0.22;
+
+                        animate opacity { duration: 150ms; }
+
+                        Image {
+                            x: 6px;
+                            y: 4px;
+                            width: 12px;
+                            height: 12px;
+                            source: @image-url("../assets/icons/x.svg");
+                            colorize: #dedee7;
+                        }
+                        close-touch := TouchArea {
+                            clicked => { root.close-requested(); }
+                        }
+                    }
+                }
             }
         }
     }
