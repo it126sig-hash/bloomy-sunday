@@ -16,6 +16,11 @@ use windows::Win32::UI::WindowsAndMessaging::{
 };
 
 const DWELL_MS: u64 = 140;
+// Match `AltTabEdgeBar` in `ui/panels/alttab.slint` (3x84 idle, 6x120 hovered).
+const BAR_WIDTH_IDLE: i32 = 3;
+const BAR_WIDTH_HOVERED: i32 = 6;
+const BAR_HALF_HEIGHT_IDLE: i32 = 42;
+const BAR_HALF_HEIGHT_HOVERED: i32 = 60;
 
 #[derive(Clone, Default, PartialEq)]
 struct EdgeConfig {
@@ -111,28 +116,38 @@ fn edge_geometry(config: &EdgeConfig) -> (ScreenRect, ScreenRect) {
     })
 }
 
-fn in_edge_band(point: POINT, monitor: ScreenRect, work: ScreenRect, left: bool) -> bool {
-    let near = |edge: i32| {
-        if left {
-            point.x >= edge && point.x <= edge.saturating_add(3)
-        } else {
-            point.x <= edge && point.x >= edge.saturating_sub(3)
-        }
-    };
-    // Honor the physical monitor boundary even when a side AppBar moves the visible bar.
-    let physical_edge = if left {
-        monitor.x
+fn in_edge_band(
+    point: POINT,
+    monitor: ScreenRect,
+    work: ScreenRect,
+    left: bool,
+    was_hovered: bool,
+) -> bool {
+    let width = if was_hovered {
+        BAR_WIDTH_HOVERED
     } else {
-        monitor.x + monitor.width - 1
+        BAR_WIDTH_IDLE
+    };
+    let half_height = if was_hovered {
+        BAR_HALF_HEIGHT_HOVERED
+    } else {
+        BAR_HALF_HEIGHT_IDLE
     };
     let visual_edge = if left {
         work.x
     } else {
         work.x + work.width - 1
     };
+    let in_x_band = if left {
+        point.x >= visual_edge && point.x <= visual_edge.saturating_add(width - 1)
+    } else {
+        point.x <= visual_edge && point.x >= visual_edge.saturating_sub(width - 1)
+    };
+    let center_y = work.y + work.height / 2;
+    let in_y_band = point.y >= center_y.saturating_sub(half_height)
+        && point.y <= center_y.saturating_add(half_height);
     let in_monitor = point.x >= monitor.x && point.x < monitor.x + monitor.width;
-    let in_y_band = point.y >= work.y + work.height / 5 && point.y <= work.y + work.height * 4 / 5;
-    in_monitor && in_y_band && (near(physical_edge) || near(visual_edge))
+    in_monitor && in_x_band && in_y_band
 }
 
 fn sample_cursor(point: Option<POINT>) {
@@ -142,11 +157,12 @@ fn sample_cursor(point: Option<POINT>) {
         .lock()
         .unwrap_or_else(|e| e.into_inner())
         .clone();
+    let was_hovered = DWELL.with(|state| state.borrow().hovered);
     let hovered = config.enabled
         && !is_alttab_active()
         && point.is_some_and(|point| {
             let (monitor, work) = edge_geometry(&config);
-            in_edge_band(point, monitor, work, config.left)
+            in_edge_band(point, monitor, work, config.left, was_hovered)
         });
     let (hover_event, open) = DWELL.with(|state| {
         state
@@ -239,7 +255,7 @@ mod tests {
     }
 
     #[test]
-    fn physical_boundaries_and_appbar_bar_edge_are_reachable() {
+    fn edge_band_matches_visible_trigger_bar_only() {
         let monitor = ScreenRect {
             x: -1920,
             y: 0,
@@ -252,16 +268,101 @@ mod tests {
             width: 1872,
             height: 1000,
         };
-        for (x, left) in [(-1920, true), (-1872, true), (-1, false)] {
-            assert!(in_edge_band(POINT { x, y: 540 }, monitor, work, left));
-        }
-        assert!(!in_edge_band(POINT { x: 0, y: 540 }, monitor, work, false));
+        // Center of work area is y = 540.
+        // Exact visual edge hits within the idle bar (3x84).
+        assert!(in_edge_band(
+            POINT { x: -1872, y: 540 },
+            monitor,
+            work,
+            true,
+            false
+        ));
+        assert!(in_edge_band(
+            POINT { x: -1870, y: 498 },
+            monitor,
+            work,
+            true,
+            false
+        ));
+        assert!(in_edge_band(
+            POINT { x: -1, y: 582 },
+            monitor,
+            work,
+            false,
+            false
+        ));
+        // Outside idle bar height or width is rejected.
+        assert!(!in_edge_band(
+            POINT { x: -1872, y: 497 },
+            monitor,
+            work,
+            true,
+            false
+        ));
+        assert!(!in_edge_band(
+            POINT { x: -1872, y: 583 },
+            monitor,
+            work,
+            true,
+            false
+        ));
+        assert!(!in_edge_band(
+            POINT { x: -1869, y: 540 },
+            monitor,
+            work,
+            true,
+            false
+        ));
+        assert!(!in_edge_band(
+            POINT { x: -1872, y: 240 },
+            monitor,
+            work,
+            true,
+            false
+        ));
+        // Physical monitor edge separate from side AppBar visual edge is rejected.
+        assert!(!in_edge_band(
+            POINT { x: -1920, y: 540 },
+            monitor,
+            work,
+            true,
+            false
+        ));
+        // Once hovered, the expanded bar (6x120) stays within the hit region.
+        assert!(in_edge_band(
+            POINT { x: -1867, y: 480 },
+            monitor,
+            work,
+            true,
+            true
+        ));
+        assert!(in_edge_band(
+            POINT { x: -6, y: 600 },
+            monitor,
+            work,
+            false,
+            true
+        ));
+        assert!(!in_edge_band(
+            POINT { x: -1866, y: 540 },
+            monitor,
+            work,
+            true,
+            true
+        ));
+        assert!(!in_edge_band(
+            POINT { x: 0, y: 540 },
+            monitor,
+            work,
+            false,
+            false
+        ));
         assert!(!in_edge_band(
             POINT { x: -1921, y: 540 },
             monitor,
             work,
-            true
+            true,
+            false
         ));
-        assert!(!in_edge_band(POINT { x: -1920, y: 0 }, monitor, work, true));
     }
 }

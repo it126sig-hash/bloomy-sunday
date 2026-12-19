@@ -38,10 +38,18 @@
 | `#025` | `2026-12-19` | `notch` / `Slint` | `UI_POLISH + BUGFIX` / `LITE` | Stabilkan trigger bar, tambah easing hide/show, kurangi sensitivitas autohide, idle +5px, & stagger konten | `COMPLETED` — QA `PASS` (`cargo check/clippy/test` 49/49, `git diff --check`) | [catatan modul Notch](./modules/notch/MODULE.md) | `f6edbe0` |
 | `#026` | `2026-12-19` | `notch` / `ethra-app` | `BUGFIX` / `LITE` | Perbaiki force close saat auto-hide triggered (`vis_transition` `BorrowMutError`) | `COMPLETED` — QA `PASS` (`cargo check/clippy/test` 49/49, `git diff --check`) | [catatan modul Notch](./modules/notch/MODULE.md) | `checkpoint` |
 | `#023` | `2026-12-18` | `overlay` / `Slint` | `UI_POLISH` / `LITE` | Ubah background Alt+Tab jadi solid senada Notch & hapus label ETHRA di search | `COMPLETED` — QA `PASS` (`cargo check/clippy`, `git diff --check`) | [catatan modul Overlay](./modules/overlay/MODULE.md) | `checkpoint` |
+| `#027` | `2026-12-19` | `overlay` / `Win32` | `BUGFIX` / `LITE` | Batasi hit region edge trigger Alt+Tab hanya di atas trigger bar (`3×84` / `6×120`) | `COMPLETED` — QA `PASS` (`cargo check/clippy/test` 4/4, `git diff --check`) | [catatan modul Overlay](./modules/overlay/MODULE.md) | `checkpoint` |
 
 ---
 
 ## Rincian Pekerjaan yang Sudah Dikerjakan
+
+### `#027` — `[2026-12-19]` Batasi hit region edge trigger Alt+Tab hanya di atas trigger bar
+- **Status:** `COMPLETED`
+- **Apa saja yang dikerjakan:**
+  1. Memperbarui `in_edge_band()` dan `sample_cursor()` di `crates/ethra-win32/src/mouse.rs` dengan konstanta `BAR_WIDTH_IDLE=3`, `BAR_WIDTH_HOVERED=6`, `BAR_HALF_HEIGHT_IDLE=42`, `BAR_HALF_HEIGHT_HOVERED=60` agar hit region tepat sesuai `AltTabEdgeBar` di `ui/panels/alttab.slint` (`3×84` idle, `6×120` hovered) di tepi `work` area (`visual_edge` & `work.y + work.height / 2`), bukan 60% tinggi layar atau tepi fisik monitor yang terpisah dari bar.
+  2. Memperbarui unit test menjadi `edge_band_matches_visible_trigger_bar_only` untuk memverifikasi tepi bar idle, batas luar bar, penolakan tepi fisik side AppBar, dan ukuran bar saat hovered.
+  3. QA independen (`bloom-qa`) `PASS`: `cargo check --locked -p ethra-win32`, `cargo clippy --locked -p ethra-win32 --all-targets` (0 warning baru di `mouse.rs`), `cargo test --locked -p ethra-win32 mouse::tests` (4/4), dan `git diff --check` lulus.
 
 ### `#026` — `[2026-12-19]` Perbaiki force close saat auto-hide triggered (`vis_transition` `BorrowMutError`)
 - **Status:** `COMPLETED`
