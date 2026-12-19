@@ -30,8 +30,8 @@
 | A | Kontrak data dan batas proses | Orchestrator | DONE | `cd83806` | Audit path/schema pin, roadmap tanpa hybrid |
 | B1 | Shell Dock Slint UI | bloom-frontend | DONE | `3cc094c` | Tanpa taskbar takeover |
 | B2 | Host CLI dan bridge fixture | bloom-rust | DONE | `95eb072` | WM_CLOSE Dock exit 0 |
-| C1 | Model identitas | bloom-rust | DONE | menunggu commit | Tes browser/PWA/profile |
-| C2 | Penyimpanan pin | bloom-rust | TODO | - | Schema kompatibel dan atomic write |
+| C1 | Model identitas | bloom-rust | DONE | `316ecf0` | Tes browser/PWA/profile |
+| C2 | Penyimpanan pin | bloom-rust | DONE | menunggu commit | Schema kompatibel dan atomic write |
 | D1 | Enumerasi dan presentasi window | bloom-rust | TODO | - | UI thread tidak diblokir |
 | D2 | Fokus dan launch | bloom-rust | TODO | - | Aksi dasar |
 | D3 | Pin/unpin dan indikator | bloom-rust | TODO | - | Persistensi restart |
@@ -61,7 +61,13 @@
 
 - **File:** `crates/ethra-core/src/dock.rs`, `crates/ethra-core/src/lib.rs`.
 - **Hasil:** identitas dan fuzzy match pin/running app mencakup browser PWA/profile, AUMID, shortcut, dan executable.
-- **Verifikasi:** check/Clippy dan 62 tes `ethra-core` PASS; diff-check PASS. **Commit:** menunggu checkpoint.
+- **Verifikasi:** check/Clippy dan 62 tes `ethra-core` PASS; diff-check PASS. **Commit:** `316ecf0`.
+
+### 2026-12-19 Fase C2 — penyimpanan pin kompatibel
+
+- **File:** `crates/ethra-core/src/dock.rs`, `crates/ethra-core/src/settings.rs`.
+- **Hasil:** load/save pin ke path Tauri dengan empat default saat file hilang; file rusak menolak overwrite; penulisan memakai lock dan atomic rename.
+- **Verifikasi:** check/Clippy dan 65 tes `ethra-core` PASS; fixture menjaga file pin pengguna. **Commit:** menunggu checkpoint.
 
 ## 4. Ringkasan file final
 

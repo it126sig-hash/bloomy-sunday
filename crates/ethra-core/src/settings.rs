@@ -383,7 +383,7 @@ fn atomic_write_raw_settings(path: &Path, settings: &RawSettings) -> io::Result<
     atomic_write_settings_bytes(path, &content)
 }
 
-fn atomic_write_settings_bytes(path: &Path, content: &[u8]) -> io::Result<()> {
+pub(crate) fn atomic_write_settings_bytes(path: &Path, content: &[u8]) -> io::Result<()> {
     let parent = path
         .parent()
         .filter(|parent| !parent.as_os_str().is_empty())

@@ -2,6 +2,72 @@
 //! Mirrors the pinned/running matching in the legacy React Dock.
 
 use crate::types::AppInfo;
+use std::fs;
+use std::io;
+use std::path::{Path, PathBuf};
+use std::sync::Mutex;
+
+static PINNED_APPS_LOCK: Mutex<()> = Mutex::new(());
+
+/// The Tauri v2 application config directory uses its `com.sehaz.bloom`
+/// identifier, while Bloom settings live in the separate `bloom` directory.
+pub fn default_pinned_apps_path() -> io::Result<PathBuf> {
+    std::env::var_os("APPDATA")
+        .map(|dir| {
+            PathBuf::from(dir)
+                .join("com.sehaz.bloom")
+                .join("pinned_apps.json")
+        })
+        .ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, "APPDATA is not set"))
+}
+
+fn default_pins() -> Vec<AppInfo> {
+    [
+        (
+            "File Explorer",
+            r"C:\Windows\explorer.exe",
+            Some("explorer.exe"),
+        ),
+        ("Microsoft Edge", "msedge", Some("msedge.exe")),
+        ("Notepad", "notepad.exe", Some("notepad.exe")),
+        ("Settings", "bloom-settings", None),
+    ]
+    .into_iter()
+    .map(|(name, path, executable)| AppInfo {
+        name: name.into(),
+        path: path.into(),
+        executable: executable.map(str::to_owned),
+        ..AppInfo::default()
+    })
+    .collect()
+}
+
+/// Read the legacy pin array. A missing file gets the legacy defaults; malformed
+/// JSON is an error so a later save cannot silently erase existing user pins.
+pub fn load_pinned_apps(path: &Path) -> io::Result<Vec<AppInfo>> {
+    let content = match fs::read_to_string(path) {
+        Ok(content) => content,
+        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(default_pins()),
+        Err(error) => return Err(error),
+    };
+    serde_json::from_str(&content)
+        .map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error))
+}
+
+/// Save a complete pin array under an in-process mutex and path-specific
+/// cross-process lock. The same-directory temporary file is renamed atomically.
+pub fn save_pinned_apps(path: &Path, apps: &[AppInfo]) -> io::Result<()> {
+    let _guard = PINNED_APPS_LOCK
+        .lock()
+        .map_err(|_| io::Error::other("pinned apps lock is poisoned"))?;
+    let _file_guard = crate::settings::lock_settings_file(path)?;
+    // Keep Tauri's invalid-file refusal semantics, including when the caller
+    // loaded a valid file earlier but it changed before this write.
+    let _existing = load_pinned_apps(path)?;
+    let content = serde_json::to_vec(apps)
+        .map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error))?;
+    crate::settings::atomic_write_settings_bytes(path, &content)
+}
 
 const HOST_PROCESSES: [&str; 6] = [
     "msedge.exe",
@@ -158,6 +224,33 @@ pub fn is_same_app(a: &AppInfo, b: &AppInfo) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    static NEXT_TEMP: AtomicUsize = AtomicUsize::new(0);
+
+    struct TempPinnedFile {
+        directory: PathBuf,
+        path: PathBuf,
+    }
+
+    impl TempPinnedFile {
+        fn new() -> Self {
+            let serial = NEXT_TEMP.fetch_add(1, Ordering::Relaxed);
+            let directory = std::env::temp_dir().join(format!(
+                "ethra-core-dock-pins-{}-{serial}",
+                std::process::id()
+            ));
+            fs::create_dir_all(&directory).unwrap();
+            let path = directory.join("pinned_apps.json");
+            Self { directory, path }
+        }
+    }
+
+    impl Drop for TempPinnedFile {
+        fn drop(&mut self) {
+            let _ = fs::remove_dir_all(&self.directory);
+        }
+    }
 
     fn app(name: &str, path: &str, executable: Option<&str>) -> AppInfo {
         AppInfo {
@@ -219,5 +312,53 @@ mod tests {
         ));
         assert!(!is_same_app(&app("", "", None), &app("", "", None)));
         assert_eq!(app_identity("", None, None, None), "");
+    }
+
+    #[test]
+    fn missing_pin_file_returns_legacy_defaults() {
+        let file = TempPinnedFile::new();
+        let pins = load_pinned_apps(&file.path).unwrap();
+        assert_eq!(pins.len(), 4);
+        assert_eq!(pins[0].name, "File Explorer");
+        assert_eq!(pins[0].path, r"C:\Windows\explorer.exe");
+        assert_eq!(pins[1].path, "msedge");
+        assert_eq!(pins[2].path, "notepad.exe");
+        assert_eq!(pins[3].path, "bloom-settings");
+        assert!(!file.path.exists());
+    }
+
+    #[test]
+    fn pin_round_trip_preserves_profile_and_legacy_json_shape() {
+        let file = TempPinnedFile::new();
+        let mut pin = app("Mail", r"C:\Browser\msedge.exe", Some("msedge.exe"));
+        pin.icon = Some("data:image/png;base64,abc".into());
+        pin.is_running = true;
+        pin.hwnd = Some(42);
+        pin.all_hwnds = Some(vec![(42, "Inbox".into())]);
+        pin.profile_icon = Some("avatar".into());
+        pin.profile_name = Some("Work".into());
+        pin.profile_id = Some("Profile 2".into());
+
+        save_pinned_apps(&file.path, &[pin.clone()]).unwrap();
+        let loaded = load_pinned_apps(&file.path).unwrap();
+        assert_eq!(loaded.len(), 1);
+        assert_eq!(
+            serde_json::to_value(&loaded[0]).unwrap(),
+            serde_json::to_value(&pin).unwrap()
+        );
+        let disk: serde_json::Value =
+            serde_json::from_str(&fs::read_to_string(&file.path).unwrap()).unwrap();
+        assert!(disk.is_array());
+        assert_eq!(disk[0]["profile_id"], "Profile 2");
+    }
+
+    #[test]
+    fn malformed_existing_pin_file_is_never_overwritten() {
+        let file = TempPinnedFile::new();
+        let malformed = b"{not an app array}";
+        fs::write(&file.path, malformed).unwrap();
+        let error = save_pinned_apps(&file.path, &[app("New", "new.exe", None)]).unwrap_err();
+        assert_eq!(error.kind(), io::ErrorKind::InvalidData);
+        assert_eq!(fs::read(&file.path).unwrap(), malformed);
     }
 }
