@@ -10,6 +10,7 @@
 
 | Urutan | Tanggal | Modul / Area | Mode / Tier | Judul Pekerjaan | Status | Work Doc / Referensi | Commit |
 |---|---|---|---|---|---|---|---|
+| `#028` | `2026-12-19` | `dock` / `slint-migration` | `REFACTOR` / `FULL` | Mulai migrasi Dock Slint mandiri | `IN PROGRESS` — shell mandiri, data live, aksi fokus/launch/pin lulus QA software; takeover taskbar dan parity 5A–5D tersisa | [plan #028](../implementation_plan-028-dock-slint-start.md), [work doc #028](./2026-12-19-028-dock-slint-start.md), [modul Dock](./modules/dock/MODULE.md) | A `cd83806`, B1 `3cc094c`, B2 `95eb072`, C1 `316ecf0`, C2 `6e0147e`, D1a `fc66ed6`, D1b `03cb67c`, D1c `247d976`, D2-D3 `9e2d6eb` |
 | `#001` | `2026-12-12` | `docs` / `orchestrator` | `CHORE` / `LITE` | Inventaris kode migrasi Slint, autorun `/bloom-orchestrator`, aturan wajib baca inventaris, log pekerjaan & tanggal+urutan plan | `COMPLETED` | [code-inventory.md](./code-inventory.md) | `docs(orchestrator)` |
 | `#003` | `2026-12-12` | `slint-migration` | `REFACTOR` / `FULL` | Menuntaskan prasyarat Slint sebelum Notch | `COMPLETED` — user mengonfirmasi Overlay, lifecycle/taskbar-AppBar, tray dan smoke domain native PASS pada 2026-12-17; lihat work doc | [work doc #003](./2026-12-12-003-slint-prerequisites.md), [CD continuation](./2026-12-13-003-cd-completion.md), [closeout #005](./2026-12-14-005-slint-prerequisites-close.md) | checkpoint historis tercatat di work doc; #013 manual smoke closeout |
 | `#004` | `2026-12-14` | `overlay` / `slint-migration` | `UI_POLISH` / `FULL` | Perbaikan visual overlay dan target animasi 60 fps | `PARTIAL` — render Slint 62–65 fps dan QA software PASS; screenshot visual dan DWM pending | [plan #004](./2026-12-14-004-overlay-polish-plan.md), [work doc #004](./2026-12-14-004-overlay-polish.md) | `f21a574`, `89675b5`, `a72be3a`, `4c8289d` |
@@ -45,6 +46,15 @@
 ---
 
 ## Rincian Pekerjaan yang Sudah Dikerjakan
+
+### `#028` — `[2026-12-19]` Mulai migrasi Dock Slint mandiri
+
+- Fase A mengunci schema/path pin dan keputusan aplikasi mandiri; checkpoint `cd83806`.
+- Fase B membangun `DockWindow` dan dispatch `ethra-app --dock`; smoke native close keluar kode 0 dengan taskbar terlihat. Checkpoint `3cc094c`, `95eb072`.
+- Fase C memindahkan identity matching browser/PWA/profile dan penyimpanan pin atomik kompatibel ke `ethra-core`; file rusak ditolak. Checkpoint `316ecf0`, `6e0147e`.
+- Fase D menambah grouping HWND, enumerator Dock Win32 berbasis visible/DWM/AUMID, model pin-first, ikon RGBA, refresh worker, serta aksi fokus/launch/pin. Checkpoint `fc66ed6`, `03cb67c`, `247d976`, `9e2d6eb`.
+- QA `cargo check --locked --workspace`, `cargo clippy --locked --workspace --all-targets`, `cargo test --locked --workspace`, `git diff --check`: PASS; 51 tes app, 69 core, 76 Win32, Overlay lulus. Dua warning Clippy lama ada pada `ethra-win32/src/audio.rs:143` dan `ethra-app/src/weather.rs:169`.
+- Status tetap `IN PROGRESS`: taskbar/AppBar ownership, minimize/cycle, profile/PWA-aware launch, preview/reorder, extras/tray, dan quick panels belum masuk implementasi.
 
 ### `#027` — `[2026-12-19]` Batasi hit region edge trigger Alt+Tab hanya di atas trigger bar
 - **Status:** `COMPLETED`

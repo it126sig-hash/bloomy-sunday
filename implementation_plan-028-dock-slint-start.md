@@ -14,7 +14,7 @@ Summary: Rencana awal migrasi Dock Slint mandiri melalui strip yang berjalan den
 - **Mode dan tier:** `REFACTOR` / `FULL`
 - **Cakupan eksekusi plan ini:** fondasi dan vertical slice Fase 5A; Fase 5B–5D serta pengambilalihan taskbar direncanakan sebagai pekerjaan lanjutan dengan gate sendiri.
 - **Work doc setelah plan disetujui:** `docs/2026-12-19-028-dock-slint-start.md`
-- **Status:** disetujui untuk implementasi pada 2026-12-19.
+- **Status:** implementasi awal lulus gate software; taskbar takeover dan Fase 5B–5D tetap belum dikerjakan.
 
 ## 2. Tujuan dan kondisi awal
 

@@ -5,7 +5,7 @@
 - **Base commit:** `9978e7e`
 - **Modul/surface:** `dock` / `slint-migration`
 - **Mode tugas:** `REFACTOR` / `FULL`
-- **Status keseluruhan:** `IN_PROGRESS`
+- **Status keseluruhan:** `IN_PROGRESS` — Dock Slint mandiri dengan data nyata, aksi dasar, QA software PASS; taskbar takeover dan parity 5A–5D masih tersisa.
 - **Plan:** [implementation_plan-028-dock-slint-start.md](../implementation_plan-028-dock-slint-start.md)
 
 ## 1. Tujuan dan keputusan
@@ -37,7 +37,7 @@
 | D1c | Bridge data window ke UI | bloom-rust | DONE | menunggu commit | Pin + window live; worker 1 detik |
 | D2 | Fokus dan launch | Orchestrator | DONE | menunggu commit | Fokus window tunggal, launch, buka Settings |
 | D3 | Pin/unpin dan indikator | Orchestrator | DONE | menunggu commit | Simpan/hapus pin kompatibel |
-| E | QA dan docs | bloom-qa, bloom-docs | TODO | - | Smoke Windows dan gates workspace |
+| E | QA software dan docs tahap awal | Orchestrator | IN_PROGRESS | - | Workspace gates PASS; taskbar takeover belum dikerjakan |
 
 ## 3. Log progres dan debugging
 
@@ -96,6 +96,16 @@
 - **Batas:** klik aktif belum mengimplementasikan toggle minimize/siklus multi-window; PWA/profile-specific launch, Add App, context menu, preview/reorder, taskbar/AppBar takeover, extras dan quick panels tetap belum dikerjakan.
 - **Verifikasi:** `cargo check --locked -p ethra-app`, Clippy all-targets, 51 tes, dan diff-check PASS. **Commit:** menunggu checkpoint.
 
+### 2026-12-19 Fase E — QA software awal
+
+- **File:** seluruh workspace Slint terverifikasi; gate menjalankan `cargo check --locked --workspace`, `cargo clippy --locked --workspace --all-targets`, `cargo test --locked --workspace`, dan `git diff --check`.
+- **Hasil:** seluruh gate PASS; 51 tes `ethra-app`, 69 `ethra-core`, 76 `ethra-win32`, dan tes Overlay lulus. Dua warning Clippy lama tetap pada `ethra-win32/src/audio.rs:143` dan `ethra-app/src/weather.rs:169`.
+- **Batas:** QA manual takeover taskbar/AppBar, restart/crash recovery, multi-monitor/DPI, preview/reorder, tray/extras dan quick panels belum masuk slice ini.
+
 ## 4. Ringkasan file final
 
-- Diisi setelah QA dan sinkronisasi docs selesai.
+- `implementation_plan-028-dock-slint-start.md`, `docs/slint-migration-plan.md`, `docs/2026-12-19-028-dock-slint-start.md`, `docs/work-log.md`, `docs/modules/dock/MODULE.md`, `docs/code-inventory.md`.
+- `ui/windows/app.slint`, `ui/windows/dock.slint`.
+- `crates/ethra-app/src/main.rs`, `crates/ethra-app/src/dock.rs`, `crates/ethra-app/src/dock_model.rs`.
+- `crates/ethra-core/src/lib.rs`, `crates/ethra-core/src/dock.rs`, `crates/ethra-core/src/settings.rs`.
+- `crates/ethra-win32/src/lib.rs`, `crates/ethra-win32/src/dock_windows.rs`.
