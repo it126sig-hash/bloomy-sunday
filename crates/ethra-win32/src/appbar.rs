@@ -1,8 +1,57 @@
 use windows::Win32::Foundation::{HWND, RECT};
 use windows::Win32::UI::Shell::{
-    ABE_BOTTOM, ABE_TOP, ABM_NEW, ABM_QUERYPOS, ABM_REMOVE, ABM_SETPOS, APPBARDATA,
+    ABE_BOTTOM, ABE_LEFT, ABE_TOP, ABM_NEW, ABM_QUERYPOS, ABM_REMOVE, ABM_SETPOS, APPBARDATA,
     SHAppBarMessage,
 };
+
+/// Owns the left-edge AppBar registration used by the standalone Dock.
+pub struct DockAppBar {
+    hwnd: HWND,
+    registered: bool,
+}
+
+impl DockAppBar {
+    /// Registers the Dock as a left-edge AppBar and returns its reserved bounds.
+    pub fn register_left(hwnd: HWND, monitor: RECT, width: i32) -> Result<(Self, RECT), String> {
+        if hwnd.0.is_null() {
+            return Err("Dock AppBar HWND cannot be null".into());
+        }
+        if width <= 0 || monitor.right <= monitor.left || monitor.bottom <= monitor.top {
+            return Err("Dock AppBar bounds must have positive dimensions".into());
+        }
+
+        let mut owner = Self {
+            hwnd,
+            registered: false,
+        };
+        let mut data = appbar_data(hwnd);
+        if unsafe { SHAppBarMessage(ABM_NEW, &mut data) } == 0 {
+            return Err("Windows rejected Dock AppBar registration".into());
+        }
+        owner.registered = true;
+
+        data.uEdge = ABE_LEFT;
+        data.rc = left_edge_rect(monitor, width);
+        unsafe {
+            SHAppBarMessage(ABM_QUERYPOS, &mut data);
+            data.rc.right = data.rc.left + width;
+            data.rc.top = monitor.top;
+            data.rc.bottom = monitor.bottom;
+            SHAppBarMessage(ABM_SETPOS, &mut data);
+        }
+        Ok((owner, data.rc))
+    }
+}
+
+impl Drop for DockAppBar {
+    fn drop(&mut self) {
+        if self.registered {
+            let mut data = appbar_data(self.hwnd);
+            unsafe { SHAppBarMessage(ABM_REMOVE, &mut data) };
+            self.registered = false;
+        }
+    }
+}
 
 /// Owns a single Notch AppBar registration and removes it when the host exits.
 pub struct NotchAppBar {
@@ -86,6 +135,15 @@ fn edge_rect(monitor: RECT, edge: u32, reserve: i32) -> RECT {
     }
 }
 
+fn left_edge_rect(monitor: RECT, width: i32) -> RECT {
+    RECT {
+        left: monitor.left,
+        top: monitor.top,
+        right: monitor.left + width,
+        bottom: monitor.bottom,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -100,5 +158,20 @@ mod tests {
         };
         assert_eq!(edge_rect(monitor, ABE_TOP, 0).bottom, 0);
         assert_eq!(edge_rect(monitor, ABE_BOTTOM, 0).top, 1080);
+    }
+
+    #[test]
+    fn dock_reserves_the_requested_width_at_the_left_monitor_edge() {
+        let monitor = RECT {
+            left: -1920,
+            top: -120,
+            right: 0,
+            bottom: 960,
+        };
+        let reserved = left_edge_rect(monitor, 64);
+        assert_eq!(reserved.left, -1920);
+        assert_eq!(reserved.top, -120);
+        assert_eq!(reserved.right, -1856);
+        assert_eq!(reserved.bottom, 960);
     }
 }
