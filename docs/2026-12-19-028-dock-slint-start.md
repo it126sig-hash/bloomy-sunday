@@ -32,8 +32,8 @@
 | B2 | Host CLI dan bridge fixture | bloom-rust | DONE | `95eb072` | WM_CLOSE Dock exit 0 |
 | C1 | Model identitas | bloom-rust | DONE | `316ecf0` | Tes browser/PWA/profile |
 | C2 | Penyimpanan pin | bloom-rust | DONE | `6e0147e` | Schema kompatibel dan atomic write |
-| D1a | Pengelompokan window murni | bloom-rust | DONE | menunggu commit | Browser/PWA/profile dan HWND unik |
-| D1b | Enumerasi window native | bloom-rust | TODO | - | Filter/AUMID/profil |
+| D1a | Pengelompokan window murni | bloom-rust | DONE | `fc66ed6` | Browser/PWA/profile dan HWND unik |
+| D1b | Enumerasi window native | bloom-rust | DONE | menunggu commit | Filter/AUMID/profil dasar |
 | D1c | Bridge data window ke UI | bloom-rust | TODO | - | UI thread tidak diblokir |
 | D2 | Fokus dan launch | bloom-rust | TODO | - | Aksi dasar |
 | D3 | Pin/unpin dan indikator | bloom-rust | TODO | - | Persistensi restart |
@@ -75,7 +75,13 @@
 
 - **File:** `crates/ethra-core/src/dock.rs`.
 - **Hasil:** urutan grup tetap, HWND unik, dua PWA terpisah, dan toggle profil menentukan split/merge browser.
-- **Verifikasi:** check/Clippy dan 69 tes `ethra-core` PASS; diff-check PASS. **Commit:** menunggu checkpoint.
+- **Verifikasi:** check/Clippy dan 69 tes `ethra-core` PASS; diff-check PASS. **Commit:** `fc66ed6`.
+
+### 2026-12-19 Fase D1b — enumerator Dock native
+
+- **File:** `crates/ethra-win32/src/dock_windows.rs`, `crates/ethra-win32/src/lib.rs`.
+- **Hasil:** enumerasi Z-order memfilter shell/window tersembunyi dan membaca AUMID serta profile ID browser. Nama ramah Start menu dan avatar/nama profil dari Local State masih gap paritas visual.
+- **Verifikasi:** check/Clippy dan 76 tes `ethra-win32` PASS; diff-check PASS. **Commit:** menunggu checkpoint.
 
 ## 4. Ringkasan file final
 

@@ -5,6 +5,7 @@ pub mod audio;
 pub mod bluetooth;
 pub mod brightness;
 pub mod dock_extras;
+pub mod dock_windows;
 pub mod icon;
 pub mod mouse;
 pub mod media;
