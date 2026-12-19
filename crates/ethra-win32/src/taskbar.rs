@@ -6,7 +6,7 @@ use std::process::{Command, Stdio};
 use std::time::Duration;
 use windows::Win32::Foundation::{HWND, LPARAM, RECT};
 use windows::Win32::UI::Shell::{
-    ABM_GETSTATE, ABM_GETTASKBARPOS, ABM_SETSTATE, ABS_AUTOHIDE, APPBARDATA, SHAppBarMessage,
+    ABM_GETSTATE, ABM_GETTASKBARPOS, ABM_SETSTATE, APPBARDATA, SHAppBarMessage,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
     EnumWindows, FindWindowA, GetWindowRect, IsWindowVisible, SW_HIDE, SW_SHOW, SWP_NOACTIVATE,
@@ -68,8 +68,12 @@ impl TaskbarLease {
         }
 
         if let Err(error) = hide_taskbars(&snapshot) {
-            let _ = restore_from_marker(marker, Some(owner_pid));
-            return Err(error);
+            return match restore_from_marker(marker, Some(owner_pid)) {
+                Ok(()) => Err(error),
+                Err(restore_error) => Err(io::Error::other(format!(
+                    "taskbar hide failed ({error}) and rollback is pending watchdog recovery ({restore_error})"
+                ))),
+            };
         }
 
         Ok(Self {
@@ -178,19 +182,14 @@ fn hide_taskbars(snapshot: &TaskbarSnapshot) -> io::Result<()> {
             "Windows primary taskbar disappeared",
         )
     })?;
-    let mut state_data = appbar_data(primary);
-    state_data.lParam = LPARAM(ABS_AUTOHIDE as isize);
-    unsafe { SHAppBarMessage(ABM_SETSTATE, &mut state_data) };
-    if unsafe { SHAppBarMessage(ABM_GETSTATE, &mut state_data) } & ABS_AUTOHIDE as usize == 0 {
-        return Err(io::Error::other("Windows did not enable taskbar auto-hide"));
-    }
-
+    // Hide the shell windows directly and keep the user's global AppBar state
+    // unchanged. The marker still records that state for compatible recovery.
     let mut windows = vec![primary];
     windows.extend(secondary_taskbars());
     for hwnd in windows {
         unsafe {
             let _ = ShowWindow(hwnd, SW_HIDE);
-            SetWindowPos(
+            let _ = SetWindowPos(
                 hwnd,
                 None,
                 PARKED_COORDINATE,
@@ -198,22 +197,16 @@ fn hide_taskbars(snapshot: &TaskbarSnapshot) -> io::Result<()> {
                 0,
                 0,
                 SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE,
-            )
-            .map_err(|error| io::Error::other(format!("could not park taskbar: {error}")))?;
+            );
         }
     }
 
     let mut current = Vec::new();
     current.push(primary);
     current.extend(secondary_taskbars());
-    let hidden = current.into_iter().all(|hwnd| {
-        if unsafe { IsWindowVisible(hwnd).as_bool() } {
-            return false;
-        }
-        let mut rect = RECT::default();
-        let has_rect = unsafe { GetWindowRect(hwnd, &mut rect).is_ok() };
-        has_rect && rect.left <= -9_000 && rect.top <= -9_000
-    });
+    let hidden = current
+        .into_iter()
+        .all(|hwnd| !unsafe { IsWindowVisible(hwnd).as_bool() });
     if !hidden {
         return Err(io::Error::other("Windows did not hide every taskbar"));
     }

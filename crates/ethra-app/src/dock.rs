@@ -1,45 +1,114 @@
-use crate::dock_model::{combine_apps, item_signature, DockItem};
+use crate::dock_model::{DockItem, combine_apps, item_signature};
 use crate::{DockEntry, DockWindow};
 use ethra_core::dock::{
     default_pinned_apps_path, group_windows, item_key, load_pinned_apps, save_pinned_apps,
 };
 use ethra_core::settings::load_default_raw_settings;
 use ethra_core::types::RgbaImageData;
+use ethra_win32::appbar::DockAppBar;
 use ethra_win32::dock_windows::get_dock_windows;
 use ethra_win32::icon::get_window_icon_rgba;
-use ethra_win32::window::{get_target_monitor_rect, hwnd_from_handle};
+use ethra_win32::taskbar::{TaskbarLease, recover_stale_marker};
+use ethra_win32::window::{get_monitor_count, get_target_monitor_rect, hwnd_from_handle};
 use slint::winit_030::WinitWindowAccessor;
 use slint::{
     CloseRequestResponse, ComponentHandle, Image, ModelRc, Rgba8Pixel, SharedPixelBuffer,
     SharedString, Timer, TimerMode, VecModel,
 };
+use std::cell::RefCell;
 use std::error::Error;
 use std::rc::Rc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, RecvTimeoutError};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
+use windows::Win32::Foundation::{CloseHandle, ERROR_ALREADY_EXISTS, GetLastError, HANDLE, RECT};
+use windows::Win32::System::Threading::{CreateMutexW, ReleaseMutex};
 use windows::Win32::UI::WindowsAndMessaging::{
-    GetForegroundWindow, SetWindowPos, HWND_TOPMOST, SWP_NOACTIVATE,
+    GetForegroundWindow, HWND_TOPMOST, SWP_NOACTIVATE, SetWindowPos,
 };
+use windows::core::w;
 
-fn position_dock_window(window: &DockWindow) {
+struct DockInstanceGuard(HANDLE);
+
+impl DockInstanceGuard {
+    fn acquire() -> Result<Self, Box<dyn Error>> {
+        let handle = unsafe { CreateMutexW(None, true, w!("BloomSingleInstance"))? };
+        if unsafe { GetLastError() } == ERROR_ALREADY_EXISTS {
+            unsafe { CloseHandle(handle)? };
+            return Err("Bloom is already running; Dock will not take taskbar ownership".into());
+        }
+        Ok(Self(handle))
+    }
+}
+
+impl Drop for DockInstanceGuard {
+    fn drop(&mut self) {
+        unsafe {
+            let _ = ReleaseMutex(self.0);
+            let _ = CloseHandle(self.0);
+        }
+    }
+}
+
+fn position_dock_window(window: &DockWindow, appbar_bounds: Option<RECT>) {
     let bounds = get_target_monitor_rect(Some("primary"));
     let width = (64.0 * window.window().scale_factor() as f64).round() as i32;
     let handle = window.window().window_handle();
     if let Some(hwnd) = hwnd_from_handle(&handle) {
+        let (x, y, width, height) = appbar_bounds.map_or(
+            (bounds.x, bounds.y, width.max(1), bounds.height.max(1)),
+            |rect| {
+                (
+                    rect.left,
+                    rect.top,
+                    rect.right - rect.left,
+                    rect.bottom - rect.top,
+                )
+            },
+        );
         unsafe {
             let _ = SetWindowPos(
                 hwnd,
                 Some(HWND_TOPMOST),
-                bounds.x,
-                bounds.y,
+                x,
+                y,
                 width.max(1),
-                bounds.height.max(1),
+                height.max(1),
                 SWP_NOACTIVATE,
             );
         }
     }
+}
+
+fn taskbar_marker_path() -> Option<std::path::PathBuf> {
+    std::env::var_os("APPDATA").map(|app_data| {
+        std::path::PathBuf::from(app_data)
+            .join("com.sehaz.bloom")
+            .join("taskbar_hidden.flag")
+    })
+}
+
+fn dock_takeover_supported() -> bool {
+    if get_monitor_count() != 1 {
+        return false;
+    }
+    load_default_raw_settings()
+        .map(|settings| {
+            settings
+                .get("bloom-dock-enabled")
+                .is_none_or(|value| value == "true")
+                && settings
+                    .get("bloom-dock-mode")
+                    .is_some_and(|value| value == "fixed")
+                && settings
+                    .get("bloom-dock-position")
+                    .is_none_or(|value| value == "left")
+                && settings
+                    .get("bloom-dock-display")
+                    .is_none_or(|value| value == "primary")
+        })
+        .unwrap_or(false)
 }
 
 struct RenderItem {
@@ -106,6 +175,16 @@ fn to_entry(render: RenderItem) -> DockEntry {
 }
 
 pub fn run() -> Result<(), Box<dyn Error>> {
+    let _instance_guard = DockInstanceGuard::acquire()?;
+    let marker = taskbar_marker_path();
+    let mut marker_recovered = false;
+    if let Some(marker) = marker.as_deref() {
+        match recover_stale_marker(marker) {
+            Ok(()) => marker_recovered = true,
+            Err(error) => eprintln!("Taskbar marker recovery failed; takeover disabled: {error}"),
+        }
+    }
+
     let window = DockWindow::new()?;
     window.window().with_winit_window(|native_window| {
         use slint::winit_030::winit::platform::windows::WindowExtWindows;
@@ -122,7 +201,9 @@ pub fn run() -> Result<(), Box<dyn Error>> {
             let _ = ethra_win32::alttab::switch_to_window(hwnd);
         } else if item.app.path == "bloom-settings" {
             if let Ok(executable) = std::env::current_exe() {
-                let _ = std::process::Command::new(executable).arg("--settings").spawn();
+                let _ = std::process::Command::new(executable)
+                    .arg("--settings")
+                    .spawn();
             }
         } else {
             let _ = ethra_win32::alttab::launch_new_instance(&item.app.path);
@@ -149,7 +230,10 @@ pub fn run() -> Result<(), Box<dyn Error>> {
             pin.is_running = false;
             pin.hwnd = None;
             pin.all_hwnds = None;
-            if !pins.iter().any(|existing| ethra_core::dock::is_same_app(existing, &pin)) {
+            if !pins
+                .iter()
+                .any(|existing| ethra_core::dock::is_same_app(existing, &pin))
+            {
                 pins.push(pin);
             }
         }
@@ -166,17 +250,77 @@ pub fn run() -> Result<(), Box<dyn Error>> {
         CloseRequestResponse::HideWindow
     });
 
+    let takeover_requested = marker.is_some() && marker_recovered && dock_takeover_supported();
+    if !takeover_requested {
+        eprintln!("Dock taskbar takeover is disabled by its settings or monitor layout");
+    }
     window.show()?;
-    position_dock_window(&window);
+    let native_owners = Rc::new(RefCell::new(NativeDockOwners::default()));
+    let fatal_startup_error = Rc::new(RefCell::new(None::<String>));
     // Winit may apply its initial centered placement after `show`; reassert the
-    // monitor-edge bounds once native window creation has settled.
+    // monitor-edge bounds after the event loop has created the native HWND.
     let startup_position_timer = Timer::default();
     let weak_window = window.as_weak();
-    startup_position_timer.start(TimerMode::SingleShot, Duration::from_millis(120), move || {
-        if let Some(window) = weak_window.upgrade() {
-            position_dock_window(&window);
-        }
-    });
+    let startup_owners = Rc::clone(&native_owners);
+    let startup_error = Rc::clone(&fatal_startup_error);
+    let marker_for_startup = marker.clone();
+    startup_position_timer.start(
+        TimerMode::SingleShot,
+        Duration::from_millis(160),
+        move || {
+            if let Some(window) = weak_window.upgrade() {
+                let mut appbar_bounds = None;
+                if takeover_requested {
+                    if let Some(hwnd) = hwnd_from_handle(&window.window().window_handle()) {
+                        let monitor = get_target_monitor_rect(Some("primary"));
+                        let monitor = RECT {
+                            left: monitor.x,
+                            top: monitor.y,
+                            right: monitor.x + monitor.width,
+                            bottom: monitor.y + monitor.height,
+                        };
+                        let width =
+                            (64.0 * window.window().scale_factor() as f64).round() as i32;
+                        match DockAppBar::register_left(hwnd, monitor, width.max(1)) {
+                            Ok((owner, bounds)) => {
+                                startup_owners.borrow_mut().appbar = Some(owner);
+                                appbar_bounds = Some(bounds);
+                            }
+                            Err(error) => eprintln!(
+                                "Dock AppBar registration failed; taskbar remains visible: {error}"
+                            ),
+                        }
+                    } else {
+                        eprintln!("Dock HWND unavailable after startup; taskbar remains visible");
+                    }
+
+                    if appbar_bounds.is_some() {
+                        if let (Some(marker), Some(executable)) = (
+                            marker_for_startup.as_deref(),
+                            std::env::current_exe().ok(),
+                        ) {
+                            match TaskbarLease::acquire(marker, &executable) {
+                                Ok(lease) => startup_owners.borrow_mut().taskbar = Some(lease),
+                                Err(error) if marker.exists() => {
+                                    let message = format!(
+                                        "taskbar rollback is incomplete; exiting so the watchdog can restore it: {error}"
+                                    );
+                                    eprintln!("{message}");
+                                    *startup_error.borrow_mut() = Some(message);
+                                    startup_owners.borrow_mut().appbar.take();
+                                    let _ = slint::quit_event_loop();
+                                }
+                                Err(error) => eprintln!(
+                                    "Taskbar takeover failed; native taskbar remains visible: {error}"
+                                ),
+                            }
+                        }
+                    }
+                }
+                position_dock_window(&window, appbar_bounds);
+            }
+        },
+    );
 
     let (stop_sender, stop_receiver) = mpsc::channel::<()>();
     let latest: Arc<Mutex<Option<Vec<RenderItem>>>> = Arc::new(Mutex::new(None));
@@ -233,9 +377,27 @@ pub fn run() -> Result<(), Box<dyn Error>> {
 
     let run_result = window.run();
     let _ = stop_sender.send(());
-    worker
+    let worker_result = worker
         .join()
-        .map_err(|_| std::io::Error::other("Dock refresh worker panicked"))?;
+        .map_err(|_| std::io::Error::other("Dock refresh worker panicked"));
+    let mut owners = native_owners.borrow_mut();
+    drop(owners.appbar.take());
+    let restore_result = owners
+        .taskbar
+        .as_mut()
+        .map_or(Ok(()), TaskbarLease::restore);
+    drop(owners);
     run_result?;
+    worker_result?;
+    restore_result?;
+    if let Some(error) = fatal_startup_error.borrow_mut().take() {
+        return Err(std::io::Error::other(error).into());
+    }
     Ok(())
+}
+
+#[derive(Default)]
+struct NativeDockOwners {
+    appbar: Option<DockAppBar>,
+    taskbar: Option<TaskbarLease>,
 }

@@ -1,18 +1,17 @@
 use ethra_core::types::ScreenRect;
 use raw_window_handle::{HasWindowHandle, RawWindowHandle};
-use windows::core::BOOL;
 use windows::Win32::Foundation::{HWND, LPARAM, RECT, WPARAM};
 use windows::Win32::Graphics::Gdi::{
-    EnumDisplayMonitors, GetMonitorInfoW, MonitorFromPoint, HDC, HMONITOR, MONITORINFOEXW,
-    MONITOR_DEFAULTTOPRIMARY,
+    EnumDisplayMonitors, GetMonitorInfoW, HDC, HMONITOR, MONITOR_DEFAULTTOPRIMARY, MONITORINFOEXW,
+    MonitorFromPoint,
 };
 use windows::Win32::UI::Input::KeyboardAndMouse::ReleaseCapture;
 use windows::Win32::UI::WindowsAndMessaging::{
-    GetWindowLongPtrW, SendMessageW, SetWindowLongPtrW, SetWindowPos,
-    GWL_EXSTYLE, HTCAPTION, HWND_TOPMOST, SWP_FRAMECHANGED, SWP_NOACTIVATE, SWP_NOMOVE,
-    SWP_NOSIZE, SWP_NOZORDER, WM_NCLBUTTONDOWN, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW,
-    WS_EX_TOPMOST, WS_EX_TRANSPARENT,
+    GWL_EXSTYLE, GetWindowLongPtrW, HTCAPTION, HWND_TOPMOST, SWP_FRAMECHANGED, SWP_NOACTIVATE,
+    SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER, SendMessageW, SetWindowLongPtrW, SetWindowPos,
+    WM_NCLBUTTONDOWN, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_EX_TRANSPARENT,
 };
+use windows::core::BOOL;
 
 /// Extract a Win32 `HWND` from any `HasWindowHandle` provider (such as `slint::Window`).
 pub fn hwnd_from_handle<W: HasWindowHandle>(window: &W) -> Option<HWND> {
@@ -20,11 +19,7 @@ pub fn hwnd_from_handle<W: HasWindowHandle>(window: &W) -> Option<HWND> {
     match handle.as_raw() {
         RawWindowHandle::Win32(win32) => {
             let ptr = win32.hwnd.get() as *mut core::ffi::c_void;
-            if ptr.is_null() {
-                None
-            } else {
-                Some(HWND(ptr))
-            }
+            if ptr.is_null() { None } else { Some(HWND(ptr)) }
         }
         _ => None,
     }
@@ -201,6 +196,31 @@ pub fn get_monitor_rect(target_name: Option<&str>) -> ScreenRect {
         width: 1920,
         height: 1080,
     }
+}
+
+/// Returns the number of connected desktop monitors visible to Win32.
+pub fn get_monitor_count() -> usize {
+    unsafe extern "system" fn count_monitor(
+        _monitor: HMONITOR,
+        _dc: HDC,
+        _rect: *mut RECT,
+        count: LPARAM,
+    ) -> BOOL {
+        let count = &mut *(count.0 as *mut usize);
+        *count += 1;
+        BOOL(1)
+    }
+
+    let mut count = 0;
+    unsafe {
+        let _ = EnumDisplayMonitors(
+            None,
+            None,
+            Some(count_monitor),
+            LPARAM(&mut count as *mut usize as isize),
+        );
+    }
+    count
 }
 
 /// Select a monitor using the legacy Bloom notch display-setting semantics.

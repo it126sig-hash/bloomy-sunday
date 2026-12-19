@@ -32,12 +32,14 @@ impl DockAppBar {
 
         data.uEdge = ABE_LEFT;
         data.rc = left_edge_rect(monitor, width);
-        unsafe {
-            SHAppBarMessage(ABM_QUERYPOS, &mut data);
-            data.rc.right = data.rc.left + width;
-            data.rc.top = monitor.top;
-            data.rc.bottom = monitor.bottom;
-            SHAppBarMessage(ABM_SETPOS, &mut data);
+        if unsafe { SHAppBarMessage(ABM_QUERYPOS, &mut data) } == 0 {
+            return Err("Windows could not calculate Dock AppBar bounds".into());
+        }
+        data.rc.right = data.rc.left + width;
+        data.rc.top = monitor.top;
+        data.rc.bottom = monitor.bottom;
+        if unsafe { SHAppBarMessage(ABM_SETPOS, &mut data) } == 0 {
+            return Err("Windows could not reserve Dock AppBar bounds".into());
         }
         Ok((owner, data.rc))
     }
