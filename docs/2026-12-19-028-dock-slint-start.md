@@ -35,8 +35,8 @@
 | D1a | Pengelompokan window murni | bloom-rust | DONE | `fc66ed6` | Browser/PWA/profile dan HWND unik |
 | D1b | Enumerasi window native | bloom-rust | DONE | `03cb67c` | Filter/AUMID/profil dasar |
 | D1c | Bridge data window ke UI | bloom-rust | DONE | menunggu commit | Pin + window live; worker 1 detik |
-| D2 | Fokus dan launch | bloom-rust | TODO | - | Aksi dasar |
-| D3 | Pin/unpin dan indikator | bloom-rust | TODO | - | Persistensi restart |
+| D2 | Fokus dan launch | Orchestrator | DONE | menunggu commit | Fokus window tunggal, launch, buka Settings |
+| D3 | Pin/unpin dan indikator | Orchestrator | DONE | menunggu commit | Simpan/hapus pin kompatibel |
 | E | QA dan docs | bloom-qa, bloom-docs | TODO | - | Smoke Windows dan gates workspace |
 
 ## 3. Log progres dan debugging
@@ -88,6 +88,13 @@
 - **File:** `crates/ethra-app/src/dock.rs`, `crates/ethra-app/src/dock_model.rs`, `crates/ethra-app/src/main.rs`.
 - **Hasil:** pin diurutkan lebih dulu, window aktif dikelompokkan dan dicocokkan, ikon RGBA tampil; worker refresh per detik mengirim snapshot terbaru ke event loop dan berhenti saat window ditutup. Aksi activate/pin masih placeholder untuk D2/D3.
 - **Verifikasi:** `cargo check --locked -p ethra-app`, Clippy all-targets, 51 tes, dan diff-check PASS. Smoke menemukan HWND `Bloom Dock` terlihat, `WM_CLOSE` keluar kode 0, taskbar asli terlihat. **Commit:** menunggu checkpoint.
+
+### 2026-12-19 Fase D2/D3 — aksi dasar Dock
+
+- **File:** `crates/ethra-app/src/dock.rs`.
+- **Hasil:** klik item aktif memanggil fokus window; item tidak aktif meluncurkan aplikasi dan pin Settings membuka `--settings`. Tombol pin menyimpan/removes pin sambil membersihkan HWND/status runtime pada data yang ditulis.
+- **Batas:** klik aktif belum mengimplementasikan toggle minimize/siklus multi-window; PWA/profile-specific launch, Add App, context menu, preview/reorder, taskbar/AppBar takeover, extras dan quick panels tetap belum dikerjakan.
+- **Verifikasi:** `cargo check --locked -p ethra-app`, Clippy all-targets, 51 tes, dan diff-check PASS. **Commit:** menunggu checkpoint.
 
 ## 4. Ringkasan file final
 

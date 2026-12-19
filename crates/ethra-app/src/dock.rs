@@ -1,6 +1,8 @@
 use crate::dock_model::{combine_apps, item_signature, DockItem};
 use crate::{DockEntry, DockWindow};
-use ethra_core::dock::{default_pinned_apps_path, group_windows, item_key, load_pinned_apps};
+use ethra_core::dock::{
+    default_pinned_apps_path, group_windows, item_key, load_pinned_apps, save_pinned_apps,
+};
 use ethra_core::settings::load_default_raw_settings;
 use ethra_core::types::RgbaImageData;
 use ethra_win32::dock_windows::get_dock_windows;
@@ -83,10 +85,51 @@ fn to_entry(render: RenderItem) -> DockEntry {
 pub fn run() -> Result<(), Box<dyn Error>> {
     let window = DockWindow::new()?;
     window.on_activate_app(|key| {
-        eprintln!("Dock activate pending D2: {key}");
+        let Some(item) = read_items()
+            .into_iter()
+            .find(|item| item_key(&item.app) == key.as_str())
+        else {
+            return;
+        };
+        if let Some(hwnd) = item.app.hwnd {
+            let _ = ethra_win32::alttab::switch_to_window(hwnd);
+        } else if item.app.path == "bloom-settings" {
+            if let Ok(executable) = std::env::current_exe() {
+                let _ = std::process::Command::new(executable).arg("--settings").spawn();
+            }
+        } else {
+            let _ = ethra_win32::alttab::launch_new_instance(&item.app.path);
+        }
     });
     window.on_toggle_pin(|key| {
-        eprintln!("Dock toggle pin pending D3: {key}");
+        let items = read_items();
+        let Some(app) = items
+            .iter()
+            .find(|item| item_key(&item.app) == key.as_str())
+            .map(|item| item.app.clone())
+        else {
+            return;
+        };
+        let mut pins: Vec<_> = items
+            .into_iter()
+            .filter(|item| item.pinned)
+            .map(|item| item.app)
+            .collect();
+        if let Some(index) = pins.iter().position(|app| item_key(app) == key.as_str()) {
+            pins.remove(index);
+        } else {
+            let mut pin = app;
+            pin.is_running = false;
+            pin.hwnd = None;
+            pin.all_hwnds = None;
+            if !pins.iter().any(|existing| ethra_core::dock::is_same_app(existing, &pin)) {
+                pins.push(pin);
+            }
+        }
+        match default_pinned_apps_path().and_then(|path| save_pinned_apps(&path, &pins)) {
+            Ok(()) => {}
+            Err(error) => eprintln!("Dock pin update failed: {error}"),
+        }
     });
     window.on_close_requested(|| {
         let _ = slint::quit_event_loop();
