@@ -1,46 +1,93 @@
+use crate::dock_model::{combine_apps, item_signature, DockItem};
 use crate::{DockEntry, DockWindow};
-use slint::{CloseRequestResponse, ComponentHandle, Image, Model, ModelRc, SharedString, VecModel};
+use ethra_core::dock::{default_pinned_apps_path, group_windows, item_key, load_pinned_apps};
+use ethra_core::settings::load_default_raw_settings;
+use ethra_core::types::RgbaImageData;
+use ethra_win32::dock_windows::get_dock_windows;
+use ethra_win32::icon::get_window_icon_rgba;
+use slint::{
+    CloseRequestResponse, ComponentHandle, Image, ModelRc, Rgba8Pixel, SharedPixelBuffer,
+    SharedString, VecModel,
+};
 use std::error::Error;
 use std::rc::Rc;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::mpsc::{self, RecvTimeoutError};
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+use windows::Win32::UI::WindowsAndMessaging::GetForegroundWindow;
 
-fn fixture_entry(key: &str, name: &str, glyph: &str, running: bool) -> DockEntry {
+struct RenderItem {
+    item: DockItem,
+    icon: Option<RgbaImageData>,
+}
+
+fn read_items() -> Vec<DockItem> {
+    let pins = default_pinned_apps_path()
+        .and_then(|path| load_pinned_apps(&path))
+        .unwrap_or_else(|error| {
+            eprintln!("Dock pin read failed: {error}");
+            Vec::new()
+        });
+    let separate_profiles = load_default_raw_settings()
+        .map(|settings| {
+            settings
+                .get("bloom-dock-separate-browser-profiles")
+                .is_none_or(|value| value != "false")
+        })
+        .unwrap_or_else(|error| {
+            eprintln!("Dock settings read failed: {error}");
+            true
+        });
+    let windows = group_windows(get_dock_windows(), separate_profiles);
+    let foreground = unsafe { GetForegroundWindow().0 as isize };
+    combine_apps(&pins, &windows, foreground)
+}
+
+fn render_items(items: Vec<DockItem>) -> Vec<RenderItem> {
+    items
+        .into_iter()
+        .map(|item| {
+            let hwnd = item.app.hwnd.unwrap_or_default();
+            let icon = get_window_icon_rgba(hwnd, &item.app.path);
+            RenderItem { item, icon }
+        })
+        .collect()
+}
+
+fn to_entry(render: RenderItem) -> DockEntry {
+    let name = &render.item.app.name;
+    let glyph = name
+        .chars()
+        .find(|ch| ch.is_alphanumeric())
+        .unwrap_or('?')
+        .to_uppercase()
+        .collect::<String>();
+    let icon = render.icon.as_ref().map(|data| {
+        let buffer =
+            SharedPixelBuffer::<Rgba8Pixel>::clone_from_slice(&data.rgba, data.width, data.height);
+        Image::from_rgba8(buffer)
+    });
     DockEntry {
-        key: SharedString::from(key),
-        name: SharedString::from(name),
+        key: SharedString::from(item_key(&render.item.app)),
+        name: SharedString::from(name.as_str()),
         glyph: SharedString::from(glyph),
-        icon: Image::default(),
-        has_icon: false,
-        pinned: true,
-        running,
-        focused: false,
+        icon: icon.clone().unwrap_or_default(),
+        has_icon: icon.is_some(),
+        pinned: render.item.pinned,
+        running: render.item.app.is_running,
+        focused: render.item.focused,
     }
 }
 
 pub fn run() -> Result<(), Box<dyn Error>> {
     let window = DockWindow::new()?;
-    let apps = Rc::new(VecModel::from(vec![
-        fixture_entry("explorer", "Explorer", "E", true),
-        fixture_entry("edge", "Edge", "E", false),
-        fixture_entry("notepad", "Notepad", "N", false),
-    ]));
-    window.set_apps(ModelRc::from(apps.clone()));
-
     window.on_activate_app(|key| {
-        eprintln!("Dock fixture activate: {key}");
+        eprintln!("Dock activate pending D2: {key}");
     });
-
-    window.on_toggle_pin(move |key| {
-        for row in 0..apps.row_count() {
-            if let Some(mut app) = apps.row_data(row) {
-                if app.key == key {
-                    app.pinned = !app.pinned;
-                    apps.set_row_data(row, app);
-                    break;
-                }
-            }
-        }
+    window.on_toggle_pin(|key| {
+        eprintln!("Dock toggle pin pending D3: {key}");
     });
-
     window.on_close_requested(|| {
         let _ = slint::quit_event_loop();
     });
@@ -49,6 +96,64 @@ pub fn run() -> Result<(), Box<dyn Error>> {
         CloseRequestResponse::HideWindow
     });
 
-    window.run()?;
+    let (stop_sender, stop_receiver) = mpsc::channel::<()>();
+    let latest: Arc<Mutex<Option<Vec<RenderItem>>>> = Arc::new(Mutex::new(None));
+    let queued = Arc::new(AtomicBool::new(false));
+    let weak_window = window.as_weak();
+    let worker = std::thread::Builder::new()
+        .name("dock-window-refresh".into())
+        .spawn({
+            let latest = Arc::clone(&latest);
+            let queued = Arc::clone(&queued);
+            move || {
+                let mut last_signature = None;
+                loop {
+                    let items = read_items();
+                    let signature = item_signature(&items);
+                    if last_signature.as_ref() != Some(&signature) {
+                        last_signature = Some(signature);
+                        let rendered = render_items(items);
+                        if let Ok(mut slot) = latest.lock() {
+                            *slot = Some(rendered);
+                        }
+                        if !queued.swap(true, Ordering::AcqRel) {
+                            let latest_for_ui = Arc::clone(&latest);
+                            let queued_for_ui = Arc::clone(&queued);
+                            let weak_for_ui = weak_window.clone();
+                            if slint::invoke_from_event_loop(move || {
+                                queued_for_ui.store(false, Ordering::Release);
+                                if let Some(window) = weak_for_ui.upgrade() {
+                                    if let Ok(mut slot) = latest_for_ui.lock() {
+                                        if let Some(items) = slot.take() {
+                                            let entries: Vec<DockEntry> =
+                                                items.into_iter().map(to_entry).collect();
+                                            window.set_apps(ModelRc::from(Rc::new(
+                                                VecModel::from(entries),
+                                            )));
+                                        }
+                                    }
+                                }
+                            })
+                            .is_err()
+                            {
+                                queued.store(false, Ordering::Release);
+                                break;
+                            }
+                        }
+                    }
+                    match stop_receiver.recv_timeout(Duration::from_millis(1000)) {
+                        Ok(()) | Err(RecvTimeoutError::Disconnected) => break,
+                        Err(RecvTimeoutError::Timeout) => {}
+                    }
+                }
+            }
+        })?;
+
+    let run_result = window.run();
+    let _ = stop_sender.send(());
+    worker
+        .join()
+        .map_err(|_| std::io::Error::other("Dock refresh worker panicked"))?;
+    run_result?;
     Ok(())
 }

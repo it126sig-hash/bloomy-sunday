@@ -33,8 +33,8 @@
 | C1 | Model identitas | bloom-rust | DONE | `316ecf0` | Tes browser/PWA/profile |
 | C2 | Penyimpanan pin | bloom-rust | DONE | `6e0147e` | Schema kompatibel dan atomic write |
 | D1a | Pengelompokan window murni | bloom-rust | DONE | `fc66ed6` | Browser/PWA/profile dan HWND unik |
-| D1b | Enumerasi window native | bloom-rust | DONE | menunggu commit | Filter/AUMID/profil dasar |
-| D1c | Bridge data window ke UI | bloom-rust | TODO | - | UI thread tidak diblokir |
+| D1b | Enumerasi window native | bloom-rust | DONE | `03cb67c` | Filter/AUMID/profil dasar |
+| D1c | Bridge data window ke UI | bloom-rust | DONE | menunggu commit | Pin + window live; worker 1 detik |
 | D2 | Fokus dan launch | bloom-rust | TODO | - | Aksi dasar |
 | D3 | Pin/unpin dan indikator | bloom-rust | TODO | - | Persistensi restart |
 | E | QA dan docs | bloom-qa, bloom-docs | TODO | - | Smoke Windows dan gates workspace |
@@ -81,7 +81,13 @@
 
 - **File:** `crates/ethra-win32/src/dock_windows.rs`, `crates/ethra-win32/src/lib.rs`.
 - **Hasil:** enumerasi Z-order memfilter shell/window tersembunyi dan membaca AUMID serta profile ID browser. Nama ramah Start menu dan avatar/nama profil dari Local State masih gap paritas visual.
-- **Verifikasi:** check/Clippy dan 76 tes `ethra-win32` PASS; diff-check PASS. **Commit:** menunggu checkpoint.
+- **Verifikasi:** check/Clippy dan 76 tes `ethra-win32` PASS; diff-check PASS. **Commit:** `03cb67c`.
+
+### 2026-12-19 Fase D1c — bridge data live ke Dock
+
+- **File:** `crates/ethra-app/src/dock.rs`, `crates/ethra-app/src/dock_model.rs`, `crates/ethra-app/src/main.rs`.
+- **Hasil:** pin diurutkan lebih dulu, window aktif dikelompokkan dan dicocokkan, ikon RGBA tampil; worker refresh per detik mengirim snapshot terbaru ke event loop dan berhenti saat window ditutup. Aksi activate/pin masih placeholder untuk D2/D3.
+- **Verifikasi:** `cargo check --locked -p ethra-app`, Clippy all-targets, 51 tes, dan diff-check PASS. Smoke menemukan HWND `Bloom Dock` terlihat, `WM_CLOSE` keluar kode 0, taskbar asli terlihat. **Commit:** menunggu checkpoint.
 
 ## 4. Ringkasan file final
 

@@ -1,6 +1,7 @@
 slint::include_modules!();
 
 mod dock;
+mod dock_model;
 pub mod event_sink;
 mod notch;
 mod settings;
@@ -21,7 +22,7 @@ use std::time::Duration;
 use tray_icon::menu::{Menu, MenuEvent, MenuItem, PredefinedMenuItem};
 use tray_icon::{Icon, TrayIcon, TrayIconBuilder};
 use windows::Win32::Graphics::Dwm::{
-    DWMSBT_MAINWINDOW, DWMWA_SYSTEMBACKDROP_TYPE, DwmSetWindowAttribute,
+    DwmSetWindowAttribute, DWMSBT_MAINWINDOW, DWMWA_SYSTEMBACKDROP_TYPE,
 };
 
 pub(crate) fn apply_mica(window: &slint::Window) {
