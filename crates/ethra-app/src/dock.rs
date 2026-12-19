@@ -9,13 +9,15 @@ use ethra_win32::appbar::DockAppBar;
 use ethra_win32::dock_windows::get_dock_windows;
 use ethra_win32::icon::get_window_icon_rgba;
 use ethra_win32::taskbar::{TaskbarLease, recover_stale_marker};
-use ethra_win32::window::{get_monitor_count, get_target_monitor_rect, hwnd_from_handle};
+use ethra_win32::window::{
+    apply_overlay_styles, get_monitor_count, get_target_monitor_rect, hwnd_from_handle,
+};
 use slint::winit_030::WinitWindowAccessor;
 use slint::{
-    CloseRequestResponse, ComponentHandle, Image, ModelRc, Rgba8Pixel, SharedPixelBuffer,
-    SharedString, Timer, TimerMode, VecModel,
+    CloseRequestResponse, ComponentHandle, Image, ModelRc, PhysicalPosition, Rgba8Pixel,
+    SharedPixelBuffer, SharedString, Timer, TimerMode, VecModel,
 };
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::error::Error;
 use std::rc::Rc;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -25,7 +27,8 @@ use std::time::Duration;
 use windows::Win32::Foundation::{CloseHandle, ERROR_ALREADY_EXISTS, GetLastError, HANDLE, RECT};
 use windows::Win32::System::Threading::{CreateMutexW, ReleaseMutex};
 use windows::Win32::UI::WindowsAndMessaging::{
-    GetForegroundWindow, HWND_TOPMOST, SWP_NOACTIVATE, SetWindowPos,
+    GetForegroundWindow, GetWindowRect, HWND_TOPMOST, SWP_FRAMECHANGED, SWP_NOACTIVATE,
+    SetWindowPos,
 };
 use windows::core::w;
 
@@ -51,34 +54,49 @@ impl Drop for DockInstanceGuard {
     }
 }
 
-fn position_dock_window(window: &DockWindow, appbar_bounds: Option<RECT>) {
+fn target_dock_rect(window: &DockWindow, appbar_bounds: Option<RECT>) -> (i32, i32, i32, i32) {
     let bounds = get_target_monitor_rect(Some("primary"));
     let width = (64.0 * window.window().scale_factor() as f64).round() as i32;
+    appbar_bounds.map_or(
+        (bounds.x, bounds.y, width.max(1), bounds.height.max(1)),
+        |rect| {
+            (
+                rect.left,
+                rect.top,
+                (rect.right - rect.left).max(1),
+                (rect.bottom - rect.top).max(1),
+            )
+        },
+    )
+}
+
+fn position_dock_window(window: &DockWindow, appbar_bounds: Option<RECT>) -> bool {
+    let (x, y, width, height) = target_dock_rect(window, appbar_bounds);
     let handle = window.window().window_handle();
-    if let Some(hwnd) = hwnd_from_handle(&handle) {
-        let (x, y, width, height) = appbar_bounds.map_or(
-            (bounds.x, bounds.y, width.max(1), bounds.height.max(1)),
-            |rect| {
-                (
-                    rect.left,
-                    rect.top,
-                    rect.right - rect.left,
-                    rect.bottom - rect.top,
-                )
-            },
+    let Some(hwnd) = hwnd_from_handle(&handle) else {
+        return false;
+    };
+    apply_overlay_styles(hwnd);
+    window.window().set_position(PhysicalPosition::new(x, y));
+    unsafe {
+        let _ = SetWindowPos(
+            hwnd,
+            Some(HWND_TOPMOST),
+            x,
+            y,
+            width,
+            height,
+            SWP_NOACTIVATE | SWP_FRAMECHANGED,
         );
-        unsafe {
-            let _ = SetWindowPos(
-                hwnd,
-                Some(HWND_TOPMOST),
-                x,
-                y,
-                width.max(1),
-                height.max(1),
-                SWP_NOACTIVATE,
-            );
+        let mut actual = RECT::default();
+        if GetWindowRect(hwnd, &mut actual).is_ok() {
+            return actual.left == x
+                && actual.top == y
+                && (actual.right - actual.left) >= width - 1
+                && (actual.bottom - actual.top) >= height - 2;
         }
     }
+    false
 }
 
 fn taskbar_marker_path() -> Option<std::path::PathBuf> {
@@ -254,70 +272,113 @@ pub fn run() -> Result<(), Box<dyn Error>> {
     if !takeover_requested {
         eprintln!("Dock taskbar takeover is disabled by its settings or monitor layout");
     }
+    let initial_monitor = get_target_monitor_rect(Some("primary"));
+    window
+        .window()
+        .set_position(PhysicalPosition::new(initial_monitor.x, initial_monitor.y));
     window.show()?;
     let native_owners = Rc::new(RefCell::new(NativeDockOwners::default()));
     let fatal_startup_error = Rc::new(RefCell::new(None::<String>));
-    // Winit may apply its initial centered placement after `show`; reassert the
-    // monitor-edge bounds after the event loop has created the native HWND.
+    let appbar_bounds = Rc::new(Cell::new(None::<RECT>));
+    let takeover_attempted = Rc::new(Cell::new(false));
+    let attempts = Rc::new(Cell::new(0_u8));
+    let stable_ticks = Rc::new(Cell::new(0_u8));
+    // Winit may apply its initial placement after `show`; apply overlay styles,
+    // register the AppBar once HWND is ready, and reassert left-edge bounds until
+    // GetWindowRect confirms alignment across startup layout ticks.
     let startup_position_timer = Timer::default();
+    let timer_handle = Rc::new(RefCell::new(startup_position_timer));
     let weak_window = window.as_weak();
     let startup_owners = Rc::clone(&native_owners);
     let startup_error = Rc::clone(&fatal_startup_error);
     let marker_for_startup = marker.clone();
-    startup_position_timer.start(
-        TimerMode::SingleShot,
-        Duration::from_millis(160),
+    let bounds_for_startup = Rc::clone(&appbar_bounds);
+    let takeover_flag = Rc::clone(&takeover_attempted);
+    let attempts_for_startup = Rc::clone(&attempts);
+    let stable_for_startup = Rc::clone(&stable_ticks);
+    let timer_for_stop = Rc::clone(&timer_handle);
+    timer_handle.borrow().start(
+        TimerMode::Repeated,
+        Duration::from_millis(120),
         move || {
-            if let Some(window) = weak_window.upgrade() {
-                let mut appbar_bounds = None;
-                if takeover_requested {
-                    if let Some(hwnd) = hwnd_from_handle(&window.window().window_handle()) {
-                        let monitor = get_target_monitor_rect(Some("primary"));
-                        let monitor = RECT {
-                            left: monitor.x,
-                            top: monitor.y,
-                            right: monitor.x + monitor.width,
-                            bottom: monitor.y + monitor.height,
-                        };
-                        let width =
-                            (64.0 * window.window().scale_factor() as f64).round() as i32;
-                        match DockAppBar::register_left(hwnd, monitor, width.max(1)) {
-                            Ok((owner, bounds)) => {
-                                startup_owners.borrow_mut().appbar = Some(owner);
-                                appbar_bounds = Some(bounds);
+            let attempt = attempts_for_startup.get().saturating_add(1);
+            attempts_for_startup.set(attempt);
+            let Some(window) = weak_window.upgrade() else {
+                timer_for_stop.borrow().stop();
+                return;
+            };
+            let Some(hwnd) = hwnd_from_handle(&window.window().window_handle()) else {
+                if attempt >= 16 {
+                    eprintln!("Dock HWND unavailable after startup; taskbar remains visible");
+                    timer_for_stop.borrow().stop();
+                }
+                return;
+            };
+
+            if takeover_requested && !takeover_flag.get() {
+                takeover_flag.set(true);
+                let monitor = get_target_monitor_rect(Some("primary"));
+                let monitor_rect = RECT {
+                    left: monitor.x,
+                    top: monitor.y,
+                    right: monitor.x + monitor.width,
+                    bottom: monitor.y + monitor.height,
+                };
+                let width = (64.0 * window.window().scale_factor() as f64).round() as i32;
+                match DockAppBar::register_left(hwnd, monitor_rect, width.max(1)) {
+                    Ok((owner, bounds)) => {
+                        if bounds.left != monitor_rect.left {
+                            eprintln!(
+                                "Dock AppBar left offset detected: got {}, expected {}",
+                                bounds.left, monitor_rect.left
+                            );
+                        }
+                        startup_owners.borrow_mut().appbar = Some(owner);
+                        bounds_for_startup.set(Some(bounds));
+                    }
+                    Err(error) => eprintln!(
+                        "Dock AppBar registration failed; taskbar remains visible: {error}"
+                    ),
+                }
+
+                if bounds_for_startup.get().is_some() {
+                    if let (Some(marker), Some(executable)) = (
+                        marker_for_startup.as_deref(),
+                        std::env::current_exe().ok(),
+                    ) {
+                        match TaskbarLease::acquire(marker, &executable) {
+                            Ok(lease) => startup_owners.borrow_mut().taskbar = Some(lease),
+                            Err(error) if marker.exists() => {
+                                let message = format!(
+                                    "taskbar rollback is incomplete; exiting so the watchdog can restore it: {error}"
+                                );
+                                eprintln!("{message}");
+                                *startup_error.borrow_mut() = Some(message);
+                                startup_owners.borrow_mut().appbar.take();
+                                timer_for_stop.borrow().stop();
+                                let _ = slint::quit_event_loop();
+                                return;
                             }
                             Err(error) => eprintln!(
-                                "Dock AppBar registration failed; taskbar remains visible: {error}"
+                                "Taskbar takeover failed; native taskbar remains visible: {error}"
                             ),
-                        }
-                    } else {
-                        eprintln!("Dock HWND unavailable after startup; taskbar remains visible");
-                    }
-
-                    if appbar_bounds.is_some() {
-                        if let (Some(marker), Some(executable)) = (
-                            marker_for_startup.as_deref(),
-                            std::env::current_exe().ok(),
-                        ) {
-                            match TaskbarLease::acquire(marker, &executable) {
-                                Ok(lease) => startup_owners.borrow_mut().taskbar = Some(lease),
-                                Err(error) if marker.exists() => {
-                                    let message = format!(
-                                        "taskbar rollback is incomplete; exiting so the watchdog can restore it: {error}"
-                                    );
-                                    eprintln!("{message}");
-                                    *startup_error.borrow_mut() = Some(message);
-                                    startup_owners.borrow_mut().appbar.take();
-                                    let _ = slint::quit_event_loop();
-                                }
-                                Err(error) => eprintln!(
-                                    "Taskbar takeover failed; native taskbar remains visible: {error}"
-                                ),
-                            }
                         }
                     }
                 }
-                position_dock_window(&window, appbar_bounds);
+            }
+
+            if position_dock_window(&window, bounds_for_startup.get()) {
+                let stable = stable_for_startup.get().saturating_add(1);
+                stable_for_startup.set(stable);
+                if stable >= 3 {
+                    timer_for_stop.borrow().stop();
+                }
+            } else {
+                stable_for_startup.set(0);
+            }
+
+            if attempt >= 16 {
+                timer_for_stop.borrow().stop();
             }
         },
     );
