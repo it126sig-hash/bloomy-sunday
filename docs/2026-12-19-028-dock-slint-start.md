@@ -37,7 +37,8 @@
 | D1c | Bridge data window ke UI | bloom-rust | DONE | menunggu commit | Pin + window live; worker 1 detik |
 | D2 | Fokus dan launch | Orchestrator | DONE | menunggu commit | Fokus window tunggal, launch, buka Settings |
 | D3 | Pin/unpin dan indikator | Orchestrator | DONE | menunggu commit | Simpan/hapus pin kompatibel |
-| E | QA software dan docs tahap awal | Orchestrator | IN_PROGRESS | - | Workspace gates PASS; taskbar takeover belum dikerjakan |
+| E | QA software dan docs tahap awal | Orchestrator | DONE | `3f8617e` | Workspace gates PASS; taskbar takeover belum dikerjakan |
+| F | Koreksi orientasi dan posisi rail Dock | Orchestrator | DONE | `2acbeee` | Rail vertikal setinggi monitor, di tepi kiri |
 
 ## 3. Log progres dan debugging
 
@@ -101,6 +102,15 @@
 - **File:** seluruh workspace Slint terverifikasi; gate menjalankan `cargo check --locked --workspace`, `cargo clippy --locked --workspace --all-targets`, `cargo test --locked --workspace`, dan `git diff --check`.
 - **Hasil:** seluruh gate PASS; 51 tes `ethra-app`, 69 `ethra-core`, 76 `ethra-win32`, dan tes Overlay lulus. Dua warning Clippy lama tetap pada `ethra-win32/src/audio.rs:143` dan `ethra-app/src/weather.rs:169`.
 - **Batas:** QA manual takeover taskbar/AppBar, restart/crash recovery, multi-monitor/DPI, preview/reorder, tray/extras dan quick panels belum masuk slice ini.
+
+### 2026-12-19 Fase F — koreksi orientasi dan posisi Dock
+
+- **Temuan dari smoke pengguna:** Dock tampil horizontal di tengah; acuan pengguna meminta taskbar vertikal yang melekat pada sisi kiri layar.
+- **File:** `ui/windows/dock.slint`, `crates/ethra-app/src/dock.rs`.
+- **Perbaikan:** UI menjadi rail ikon vertikal; window diatur selebar 64 logical px dan setinggi monitor utama, diposisikan pada koordinat kiri/atas monitor serta ditaruh topmost tanpa aktivasi. Startup memosisikan ulang sesudah Winit selesai agar default centered tidak menang.
+- **Smoke Windows:** `cargo run --locked -p ethra-app -- --dock` menampilkan window `Bloom Dock` sebagai rail ikon vertikal rata di tepi kiri, sepanjang layar; taskbar tetap terlihat. Jendela uji ditutup setelah pemeriksaan.
+- **Verifikasi:** `cargo check --locked -p ethra-app`, `cargo clippy --locked -p ethra-app --all-targets`, `cargo test --locked -p ethra-app` (51/51), dan `git diff --check` PASS. Clippy hanya melaporkan dua warning lama pada `ethra-win32/src/audio.rs:143` dan `ethra-app/src/weather.rs:169`. **Checkpoint:** `2acbeee`.
+- **Batas:** monitor selain primary, DPI berbeda, dan takeover AppBar/taskbar belum menjadi bagian tahap ini.
 
 ## 4. Ringkasan file final
 
