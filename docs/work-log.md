@@ -10,6 +10,7 @@
 
 | Urutan | Tanggal | Modul / Area | Mode / Tier | Judul Pekerjaan | Status | Work Doc / Referensi | Commit |
 |---|---|---|---|---|---|---|---|
+| `#030` | `2026-12-19` | `dock` / `ethra-app` / `Slint` | `BUGFIX + UI_POLISH` / `FULL` | Fix posisi tepi kiri & tampilan kapsul vertikal Dock Ethra | `COMPLETED` — QA PASS (205/205 workspace tests); smoke visual & edge Windows pending | [plan #030](../bugfix_plan.md), [work doc #030](./2026-12-19-030-dock-visual-edge-fix.md), [modul Dock](./modules/dock/MODULE.md) | A `ea0a008`, B `e088ac8` |
 | `#029` | `2026-12-19` | `dock` / `ethra-win32` / `ethra-app` | `FEATURE` / `FULL` | AppBar kiri dan takeover taskbar Dock dengan watchdog | `COMPLETED` — QA PASS; normal close, force-kill, mutex conflict memulihkan taskbar visible dan bounds; mode/monitor unsupported fallback | [plan #029](../implementation_plan-029-dock-taskbar-takeover.md), [work doc #029](./2026-12-19-029-dock-taskbar-takeover.md), [modul Dock](./modules/dock/MODULE.md) | A `e87fa41`, B1 `95fb3cf`, B2 `c46ce85`, B3 `635f522`, C `946a0f6` |
 | `#028` | `2026-12-19` | `dock` / `slint-migration` | `REFACTOR` / `FULL` | Mulai migrasi Dock Slint mandiri | `IN PROGRESS` — rail vertikal di kiri, data live, aksi dasar lulus gate software dan smoke; takeover taskbar dan parity 5A–5D tersisa | [plan #028](../implementation_plan-028-dock-slint-start.md), [work doc #028](./2026-12-19-028-dock-slint-start.md), [modul Dock](./modules/dock/MODULE.md) | A `cd83806`, B1 `3cc094c`, B2 `95eb072`, C1 `316ecf0`, C2 `6e0147e`, D1a `fc66ed6`, D1b `03cb67c`, D1c `247d976`, D2-D3 `9e2d6eb`, F `2acbeee` |
 | `#001` | `2026-12-12` | `docs` / `orchestrator` | `CHORE` / `LITE` | Inventaris kode migrasi Slint, autorun `/bloom-orchestrator`, aturan wajib baca inventaris, log pekerjaan & tanggal+urutan plan | `COMPLETED` | [code-inventory.md](./code-inventory.md) | `docs(orchestrator)` |
@@ -47,6 +48,13 @@
 ---
 
 ## Rincian Pekerjaan yang Sudah Dikerjakan
+
+### `#030` — `[2026-12-19]` Fix posisi tepi kiri & tampilan kapsul vertikal Dock Ethra
+- **Status:** `COMPLETED` — QA independen `PASS` (`cargo check/clippy/test --locked --workspace`, 205/205 tes lulus, `git diff --check` bersih).
+- **Apa saja yang dikerjakan:**
+  1. **Fase A (`ea0a008`):** Memperbaiki posisi Dock di `crates/ethra-app/src/dock.rs` dengan `apply_overlay_styles(hwnd)`, `set_position` awal sebelum `show()`, sinkronisasi `PhysicalPosition` + `SetWindowPos(..., SWP_FRAMECHANGED | SWP_NOACTIVATE)`, retry `TimerMode::Repeated` 120 ms sampai 3 tick terverifikasi `GetWindowRect` (maks. 16 percobaan), dan log diagnostik jika `DockAppBar::register_left` mengembalikan `left != monitor.left`.
+  2. **Fase B (`e088ac8`):** Mendesain ulang `ui/windows/dock.slint` mengikuti referensi Bloom (gambar 1): rail gelap dengan border kanan `1px`, logo Start 4-kotak biru, kapsul aplikasi membulat (`border-radius: 22px`, tinggi adaptif tanpa binding loop), indikator kiri `EthraTheme.accent` (pill fokus / dot running), garis pemisah pinned vs running (`show-divider`), tombol pin/unpin hover-only, label vertikal Desktop, chevron, kapsul system (Bluetooth/Wi-Fi/Battery/Sliders), jam vertikal (`clock-hour`/`clock-minute` via `GetLocalTime` 15s timer), lonceng notifikasi, dan tombol `×` halus hover-only.
+  3. **Fase C (`PASS`):** `bloom-qa` memverifikasi 6/6 SVG valid, invariant safety `#029` utuh, bebas `BorrowMutError`, dan seluruh workspace gate lulus. Smoke visual Windows tetap pending konfirmasi user.
 
 ### `#029` — `[2026-12-19]` AppBar kiri dan takeover taskbar Dock
 - **Fase A:** Explorer memetakan owner Tauri, mutex `BloomSingleInstance`, AppBar RAII, marker bersama, pemulihan taskbar primer/sekunder, dan watchdog. Plan menahan takeover jika Tauri aktif atau konfigurasi belum didukung; implementasi belum dimulai.
