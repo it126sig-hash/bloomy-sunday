@@ -31,15 +31,23 @@
 | `#021` | `2026-12-18` | `notch` / `Slint` | `BUGFIX + UI_POLISH` / `FULL` | Parity Notch Ethra dengan Bloom (Visual, Morph, Notification, Control, Shelf, Media, Calendar) | `COMPLETED` — QA PASS; seluruh Fase A–E selesai; work doc, work log, MODULE, dan code inventory tersinkron | [work doc #021](./2026-12-18-021-notch-bloom-parity.md) | `cfdc5a7`, `2f86c58`, `96af9d0`, `284590a`, `c502b94`, `afa0f9b` |
 | `#022` | `2026-12-18` | `notch` / `Slint` | `BUGFIX + UI_POLISH` / `LITE` | Rapatkan tepi atas 1px, kurangi whitespace idle, & haluskan animasi tab/konten | `COMPLETED` — QA `PASS` (`cargo check/clippy/test` 47/47, `git diff --check`) | [catatan modul Notch](./modules/notch/MODULE.md) | `7256ee0` |
 | `#024` | `2026-12-18` | `notch` / `Win32` / `Slint` | `FEATURE + BUGFIX` / `FULL` | OLE initialization untuk shelf drop target dan notch auto-hide serta peek/smart visibility | `COMPLETED` — QA PASS (`44fd7a9`); seluruh Fase A–B selesai; work doc, work log, dan module inventory tersinkron | [work doc #024](./2026-12-18-024-notch-shelf-drop-and-autohide.md) | `e00e8f6`, `44fd7a9` |
-| `#025` | `2026-12-19` | `notch` / `Slint` | `UI_POLISH + BUGFIX` / `LITE` | Stabilkan trigger bar, tambah easing hide/show, kurangi sensitivitas autohide, idle +5px, & stagger konten | `COMPLETED` — QA `PASS` (`cargo check/clippy/test` 49/49, `git diff --check`) | [catatan modul Notch](./modules/notch/MODULE.md) | `checkpoint` |
+| `#025` | `2026-12-19` | `notch` / `Slint` | `UI_POLISH + BUGFIX` / `LITE` | Stabilkan trigger bar, tambah easing hide/show, kurangi sensitivitas autohide, idle +5px, & stagger konten | `COMPLETED` — QA `PASS` (`cargo check/clippy/test` 49/49, `git diff --check`) | [catatan modul Notch](./modules/notch/MODULE.md) | `f6edbe0` |
+| `#026` | `2026-12-19` | `notch` / `ethra-app` | `BUGFIX` / `LITE` | Perbaiki force close saat auto-hide triggered (`vis_transition` `BorrowMutError`) | `COMPLETED` — QA `PASS` (`cargo check/clippy/test` 49/49, `git diff --check`) | [catatan modul Notch](./modules/notch/MODULE.md) | `checkpoint` |
 | `#023` | `2026-12-18` | `notch` / `ethra-app` | `BUGFIX` / `LITE` | Perbaiki force close pindah tab (`BorrowMutError`) & aktifkan `femtovg-wgpu` 60+ fps | `COMPLETED` — QA `PASS` (`cargo check/clippy/test` 47/47, `git diff --check`) | [catatan modul Notch](./modules/notch/MODULE.md) | `checkpoint` |
 | `#024` | `2026-12-18` | `notch` / `Win32` / `Slint` | `FEATURE + BUGFIX` / `FULL` | OLE initialization untuk shelf drop target dan notch auto-hide serta peek/smart visibility | `COMPLETED` — QA PASS (`44fd7a9`); seluruh Fase A–B selesai; work doc, work log, dan module inventory tersinkron | [work doc #024](./2026-12-18-024-notch-shelf-drop-and-autohide.md) | `e00e8f6`, `44fd7a9` |
-| `#025` | `2026-12-19` | `notch` / `Slint` | `UI_POLISH + BUGFIX` / `LITE` | Stabilkan trigger bar, tambah easing hide/show, kurangi sensitivitas autohide, idle +5px, & stagger konten | `COMPLETED` — QA `PASS` (`cargo check/clippy/test` 49/49, `git diff --check`) | [catatan modul Notch](./modules/notch/MODULE.md) | `checkpoint` |
+| `#025` | `2026-12-19` | `notch` / `Slint` | `UI_POLISH + BUGFIX` / `LITE` | Stabilkan trigger bar, tambah easing hide/show, kurangi sensitivitas autohide, idle +5px, & stagger konten | `COMPLETED` — QA `PASS` (`cargo check/clippy/test` 49/49, `git diff --check`) | [catatan modul Notch](./modules/notch/MODULE.md) | `f6edbe0` |
+| `#026` | `2026-12-19` | `notch` / `ethra-app` | `BUGFIX` / `LITE` | Perbaiki force close saat auto-hide triggered (`vis_transition` `BorrowMutError`) | `COMPLETED` — QA `PASS` (`cargo check/clippy/test` 49/49, `git diff --check`) | [catatan modul Notch](./modules/notch/MODULE.md) | `checkpoint` |
 | `#023` | `2026-12-18` | `overlay` / `Slint` | `UI_POLISH` / `LITE` | Ubah background Alt+Tab jadi solid senada Notch & hapus label ETHRA di search | `COMPLETED` — QA `PASS` (`cargo check/clippy`, `git diff --check`) | [catatan modul Overlay](./modules/overlay/MODULE.md) | `checkpoint` |
 
 ---
 
 ## Rincian Pekerjaan yang Sudah Dikerjakan
+
+### `#026` — `[2026-12-19]` Perbaiki force close saat auto-hide triggered (`vis_transition` `BorrowMutError`)
+- **Status:** `COMPLETED`
+- **Apa saja yang dikerjakan:**
+  1. Memperbaiki panic `RefCell` `BorrowMutError` di `crates/ethra-app/src/notch.rs` (`morph_timer`): menyalin `vis_anim` dari `*vis_transition.borrow()` ke variabel lokal sebelum `if let` agar temporary `Ref` dilepas sebelum `*vis_transition.borrow_mut() = None` saat transisi hide/show selesai.
+  2. QA independen (`bloom-qa`) `PASS`: `cargo check --workspace --locked`, `cargo clippy --locked -p ethra-app --all-targets`, `cargo test --locked -p ethra-app` (49/49), audit seluruh `RefCell` borrow di `morph_timer`, dan `git diff --check` lulus.
 
 ### `#025` — `[2026-12-19]` Stabilkan trigger bar, tambah easing hide/show, kurangi sensitivitas autohide, idle +5px, & stagger konten
 - **Status:** `COMPLETED`

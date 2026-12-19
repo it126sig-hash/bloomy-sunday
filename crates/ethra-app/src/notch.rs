@@ -2704,49 +2704,52 @@ pub fn run() -> Result<(), Box<dyn Error>> {
                         window.set_hover_active(false);
                         begin_notch_morph(&window, &transition, window.get_hover_active(), window.get_selected_tab());
                     }
-                } else if let Some(vis_anim) = *vis_transition.borrow() {
-                    if let Some(window) = weak.upgrade() {
-                        if window.get_expanded() || window.get_hover_active() {
-                            window.set_visibility_progress(1.0);
-                            *vis_transition.borrow_mut() = None;
-                        } else {
-                            let progress = (vis_anim.started.elapsed().as_secs_f32()
-                                / VISIBILITY_TRANSITION_DURATION.as_secs_f32())
-                            .clamp(0.0, 1.0);
-                            let eased = smoothstep_progress(progress);
-                            let interpolate = |from: u32, to: u32| {
-                                (from as f32 + (to as f32 - from as f32) * eased).round() as u32
-                            };
-                            let (width, height) = (
-                                interpolate(vis_anim.start.0, vis_anim.target.0),
-                                interpolate(vis_anim.start.1, vis_anim.target.1),
-                            );
-                            let vis_progress = vis_anim.progress_start
-                                + (vis_anim.progress_target - vis_anim.progress_start) * eased;
-                            window.set_visibility_progress(vis_progress.clamp(0.0, 1.0));
-                            set_notch_window_bounds(&window, bounds, width, height, bottom);
-                            if progress >= 1.0 {
-                                window.set_visibility_progress(vis_anim.progress_target);
+                } else {
+                    let vis_anim = *vis_transition.borrow();
+                    if let Some(vis_anim) = vis_anim {
+                        if let Some(window) = weak.upgrade() {
+                            if window.get_expanded() || window.get_hover_active() {
+                                window.set_visibility_progress(1.0);
                                 *vis_transition.borrow_mut() = None;
+                            } else {
+                                let progress = (vis_anim.started.elapsed().as_secs_f32()
+                                    / VISIBILITY_TRANSITION_DURATION.as_secs_f32())
+                                .clamp(0.0, 1.0);
+                                let eased = smoothstep_progress(progress);
+                                let interpolate = |from: u32, to: u32| {
+                                    (from as f32 + (to as f32 - from as f32) * eased).round() as u32
+                                };
+                                let (width, height) = (
+                                    interpolate(vis_anim.start.0, vis_anim.target.0),
+                                    interpolate(vis_anim.start.1, vis_anim.target.1),
+                                );
+                                let vis_progress = vis_anim.progress_start
+                                    + (vis_anim.progress_target - vis_anim.progress_start) * eased;
+                                window.set_visibility_progress(vis_progress.clamp(0.0, 1.0));
+                                set_notch_window_bounds(&window, bounds, width, height, bottom);
+                                if progress >= 1.0 {
+                                    window.set_visibility_progress(vis_anim.progress_target);
+                                    *vis_transition.borrow_mut() = None;
+                                }
                             }
                         }
-                    }
-                } else if let Some(window) = weak.upgrade() {
-                    if !(window.get_expanded() || window.get_hover_active()) {
-                        let expected = notch_window_size_for_window(
-                            &window,
-                            false,
-                            window.get_selected_tab(),
-                        );
-                        let current = window.window().size();
-                        if (current.width, current.height) != expected {
-                            set_notch_window_bounds(
+                    } else if let Some(window) = weak.upgrade() {
+                        if !(window.get_expanded() || window.get_hover_active()) {
+                            let expected = notch_window_size_for_window(
                                 &window,
-                                bounds,
-                                expected.0,
-                                expected.1,
-                                bottom,
+                                false,
+                                window.get_selected_tab(),
                             );
+                            let current = window.window().size();
+                            if (current.width, current.height) != expected {
+                                set_notch_window_bounds(
+                                    &window,
+                                    bounds,
+                                    expected.0,
+                                    expected.1,
+                                    bottom,
+                                );
+                            }
                         }
                     }
                 }
