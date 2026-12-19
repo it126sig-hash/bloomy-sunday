@@ -20,7 +20,7 @@
 | Fase | Lingkup | Agen | Status | Checkpoint commit | Catatan |
 |---|---|---|---|---|---|
 | A | Eksplorasi, kontrak dan rencana | Orchestrator + bloom-explorer | DONE | menunggu commit | Kontrak owner/mutex/marker; belum ada efek taskbar |
-| B1 | AppBar Dock kiri RAII | bloom-rust | TODO | - | Geometry test; Notch tidak berubah |
+| B1 | AppBar Dock kiri RAII | bloom-rust | DONE | `95fb3cf` | Geometry test; Notch tidak berubah |
 | B2 | Taskbar lease, marker dan recovery | bloom-rust | TODO | - | Snapshot primer/sekunder dan restore verification |
 | B3 | Dispatch watchdog sebelum renderer | bloom-rust | TODO | - | Child process terpisah dan marker PID guard |
 | C | Integrasi Dock, mutex dan shutdown | bloom-rust | TODO | - | Fallback aman untuk mode/monitor unsupported |
@@ -34,6 +34,12 @@
 - **Keputusan:** hanya fixed/left pada konfigurasi monitor yang dapat dilayani aman; mode/posisi/monitor lain fallback ke taskbar native. Belum ada perubahan taskbar runtime.
 - **File:** plan #029 dan work doc ini. QA caller audit dilakukan sebelum implementasi.
 - **Verifikasi:** plan dan kontrak dieksplorasi; belum ada build/runtime change. **Checkpoint:** menunggu commit.
+
+### 2026-12-19 Fase B1 — AppBar Dock kiri
+
+- **File:** `crates/ethra-win32/src/appbar.rs`.
+- **Hasil:** tambah `DockAppBar` RAII untuk ABE_LEFT, reservasi lebar, bounds hasil pemosisian, validasi input, dan unregister saat drop; `NotchAppBar` tetap tidak berubah.
+- **Verifikasi:** `cargo check --locked -p ethra-win32`, Clippy all-targets, `cargo test --locked -p ethra-win32` (77/77), dan `git diff --check` PASS. Satu warning lama di `audio.rs:143`. **Checkpoint:** `95fb3cf`.
 
 ## 4. Ringkasan file final
 

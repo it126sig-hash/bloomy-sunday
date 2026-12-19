@@ -10,7 +10,7 @@
 
 | Urutan | Tanggal | Modul / Area | Mode / Tier | Judul Pekerjaan | Status | Work Doc / Referensi | Commit |
 |---|---|---|---|---|---|---|---|
-| `#029` | `2026-12-19` | `dock` / `ethra-win32` / `ethra-app` | `FEATURE` / `FULL` | AppBar kiri dan takeover taskbar Dock dengan watchdog | `IN PROGRESS` — plan disiapkan; implementasi menunggu fase per fase dan gate pemulihan | [plan #029](../implementation_plan-029-dock-taskbar-takeover.md), [work doc #029](./2026-12-19-029-dock-taskbar-takeover.md), [modul Dock](./modules/dock/MODULE.md) | Fase A menunggu commit |
+| `#029` | `2026-12-19` | `dock` / `ethra-win32` / `ethra-app` | `FEATURE` / `FULL` | AppBar kiri dan takeover taskbar Dock dengan watchdog | `IN PROGRESS` — plan dan AppBar RAII kiri lulus; taskbar lease, watchdog, integrasi dan smoke pemulihan menyusul | [plan #029](../implementation_plan-029-dock-taskbar-takeover.md), [work doc #029](./2026-12-19-029-dock-taskbar-takeover.md), [modul Dock](./modules/dock/MODULE.md) | A `e87fa41`, B1 `95fb3cf` |
 | `#028` | `2026-12-19` | `dock` / `slint-migration` | `REFACTOR` / `FULL` | Mulai migrasi Dock Slint mandiri | `IN PROGRESS` — rail vertikal di kiri, data live, aksi dasar lulus gate software dan smoke; takeover taskbar dan parity 5A–5D tersisa | [plan #028](../implementation_plan-028-dock-slint-start.md), [work doc #028](./2026-12-19-028-dock-slint-start.md), [modul Dock](./modules/dock/MODULE.md) | A `cd83806`, B1 `3cc094c`, B2 `95eb072`, C1 `316ecf0`, C2 `6e0147e`, D1a `fc66ed6`, D1b `03cb67c`, D1c `247d976`, D2-D3 `9e2d6eb`, F `2acbeee` |
 | `#001` | `2026-12-12` | `docs` / `orchestrator` | `CHORE` / `LITE` | Inventaris kode migrasi Slint, autorun `/bloom-orchestrator`, aturan wajib baca inventaris, log pekerjaan & tanggal+urutan plan | `COMPLETED` | [code-inventory.md](./code-inventory.md) | `docs(orchestrator)` |
 | `#003` | `2026-12-12` | `slint-migration` | `REFACTOR` / `FULL` | Menuntaskan prasyarat Slint sebelum Notch | `COMPLETED` — user mengonfirmasi Overlay, lifecycle/taskbar-AppBar, tray dan smoke domain native PASS pada 2026-12-17; lihat work doc | [work doc #003](./2026-12-12-003-slint-prerequisites.md), [CD continuation](./2026-12-13-003-cd-completion.md), [closeout #005](./2026-12-14-005-slint-prerequisites-close.md) | checkpoint historis tercatat di work doc; #013 manual smoke closeout |
@@ -50,6 +50,7 @@
 
 ### `#029` — `[2026-12-19]` AppBar kiri dan takeover taskbar Dock
 - **Fase A:** Explorer memetakan owner Tauri, mutex `BloomSingleInstance`, AppBar RAII, marker bersama, pemulihan taskbar primer/sekunder, dan watchdog. Plan menahan takeover jika Tauri aktif atau konfigurasi belum didukung; implementasi belum dimulai.
+- **Fase B1:** `ethra-win32::appbar::DockAppBar` menambah RAII ABE_LEFT serta reserved bounds; 77 tes Win32 PASS, warning Clippy lama di `audio.rs:143`; checkpoint `95fb3cf`.
 
 ### `#028` — `[2026-12-19]` Mulai migrasi Dock Slint mandiri
 
