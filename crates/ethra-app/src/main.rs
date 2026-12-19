@@ -1,5 +1,6 @@
 slint::include_modules!();
 
+mod dock;
 pub mod event_sink;
 mod notch;
 mod settings;
@@ -367,6 +368,10 @@ fn main() -> Result<(), Box<dyn Error>> {
         },
     };
     eprintln!("ethra-app renderer: winit-{renderer}");
+
+    if std::env::args().any(|argument| argument == "--dock") {
+        return dock::run();
+    }
 
     if std::env::args().any(|argument| argument == "--settings") {
         return settings::run();
