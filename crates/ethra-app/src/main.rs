@@ -17,12 +17,14 @@ use event_sink::{SlintEventRouter, SlintEventSink, UnregisteredEventBehavior};
 use slint::winit_030::WinitWindowAccessor;
 use slint::{ComponentHandle, Image, PhysicalPosition, Rgba8Pixel, SharedPixelBuffer};
 use std::error::Error;
+use std::ffi::OsString;
+use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 use tray_icon::menu::{Menu, MenuEvent, MenuItem, PredefinedMenuItem};
 use tray_icon::{Icon, TrayIcon, TrayIconBuilder};
 use windows::Win32::Graphics::Dwm::{
-    DwmSetWindowAttribute, DWMSBT_MAINWINDOW, DWMWA_SYSTEMBACKDROP_TYPE,
+    DWMSBT_MAINWINDOW, DWMWA_SYSTEMBACKDROP_TYPE, DwmSetWindowAttribute,
 };
 
 pub(crate) fn apply_mica(window: &slint::Window) {
@@ -347,7 +349,37 @@ fn select_app_renderer(renderer: &str) -> Result<(), Box<dyn Error>> {
     Ok(())
 }
 
+fn watchdog_arguments(
+    arguments: impl IntoIterator<Item = OsString>,
+) -> Result<Option<(u32, PathBuf)>, Box<dyn Error>> {
+    let mut arguments = arguments.into_iter();
+    let Some(mode) = arguments.next() else {
+        return Ok(None);
+    };
+    if mode != "--taskbar-watchdog" {
+        return Ok(None);
+    }
+    let pid = arguments
+        .next()
+        .ok_or("taskbar watchdog is missing its owner PID")?
+        .to_string_lossy()
+        .parse::<u32>()?;
+    let marker = arguments
+        .next()
+        .map(PathBuf::from)
+        .ok_or("taskbar watchdog is missing its recovery marker")?;
+    if arguments.next().is_some() {
+        return Err("taskbar watchdog received unexpected arguments".into());
+    }
+    Ok(Some((pid, marker)))
+}
+
 fn main() -> Result<(), Box<dyn Error>> {
+    if let Some((pid, marker)) = watchdog_arguments(std::env::args_os().skip(1))? {
+        ethra_win32::taskbar::run_taskbar_watchdog(pid, marker);
+        return Ok(());
+    }
+
     // Ensure STA/OLE is initialized on the main thread before Slint/winit creates windows.
     unsafe {
         let _ = windows::Win32::System::Ole::OleInitialize(None);
@@ -508,5 +540,42 @@ fn main() -> Result<(), Box<dyn Error>> {
             }
             Err(Box::new(std::io::Error::other(message)))
         }
+    }
+}
+
+#[cfg(test)]
+mod watchdog_argument_tests {
+    use super::watchdog_arguments;
+    use std::ffi::OsString;
+    use std::path::PathBuf;
+
+    #[test]
+    fn watchdog_mode_preserves_marker_paths_with_spaces() {
+        let args = [
+            OsString::from("--taskbar-watchdog"),
+            OsString::from("123"),
+            OsString::from(r"C:\Users\Bloom User\taskbar_hidden.flag"),
+        ];
+        assert_eq!(
+            watchdog_arguments(args).unwrap(),
+            Some((
+                123,
+                PathBuf::from(r"C:\Users\Bloom User\taskbar_hidden.flag")
+            ))
+        );
+    }
+
+    #[test]
+    fn watchdog_mode_rejects_missing_or_extra_arguments() {
+        assert!(watchdog_arguments([OsString::from("--taskbar-watchdog")]).is_err());
+        assert!(
+            watchdog_arguments([
+                OsString::from("--taskbar-watchdog"),
+                OsString::from("123"),
+                OsString::from("marker"),
+                OsString::from("extra"),
+            ])
+            .is_err()
+        );
     }
 }
