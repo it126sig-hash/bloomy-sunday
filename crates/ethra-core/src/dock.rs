@@ -2,6 +2,7 @@
 //! Mirrors the pinned/running matching in the legacy React Dock.
 
 use crate::types::AppInfo;
+use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
@@ -221,6 +222,82 @@ pub fn is_same_app(a: &AppInfo, b: &AppInfo) -> bool {
         && normalized_executable(&a_exe) == normalized_executable(&b_exe)
 }
 
+/// Group raw window entries into Dock items without changing first-seen order.
+/// A browser host keeps each PWA name separate and, when requested, each
+/// profile separate. Each HWND appears at most once in the returned collection.
+pub fn group_windows(apps: Vec<AppInfo>, separate_profiles: bool) -> Vec<AppInfo> {
+    let mut groups: Vec<AppInfo> = Vec::new();
+    let mut indices: HashMap<String, usize> = HashMap::new();
+    let mut seen_hwnds: HashSet<isize> = HashSet::new();
+
+    for mut app in apps {
+        let profile = if separate_profiles {
+            app.profile_id
+                .as_deref()
+                .filter(|value| !value.is_empty())
+                .or(app.profile_name.as_deref())
+        } else {
+            None
+        };
+        let key = app_identity(
+            &app.path,
+            app.executable.as_deref(),
+            Some(&app.name),
+            profile,
+        );
+
+        let mut windows = app.all_hwnds.take().unwrap_or_default();
+        if let Some(hwnd) = app.hwnd.filter(|hwnd| *hwnd != 0) {
+            if !windows.iter().any(|(candidate, _)| *candidate == hwnd) {
+                windows.insert(0, (hwnd, app.name.clone()));
+            }
+        }
+        windows.retain(|(hwnd, _)| *hwnd != 0 && seen_hwnds.insert(*hwnd));
+        if windows.is_empty() {
+            continue;
+        }
+        for (_, title) in &mut windows {
+            if title.is_empty() {
+                *title = app.name.clone();
+            }
+        }
+
+        if let Some(&index) = indices.get(&key) {
+            let existing = &mut groups[index];
+            existing
+                .all_hwnds
+                .get_or_insert_with(Vec::new)
+                .extend(windows);
+            existing.is_running |= app.is_running;
+            if existing.icon.is_none() {
+                existing.icon = app.icon;
+            }
+            if separate_profiles {
+                if existing.profile_icon.is_none() {
+                    existing.profile_icon = app.profile_icon;
+                }
+                if existing.profile_name.is_none() {
+                    existing.profile_name = app.profile_name;
+                }
+                if existing.profile_id.is_none() {
+                    existing.profile_id = app.profile_id;
+                }
+            }
+        } else {
+            app.hwnd = Some(windows[0].0);
+            app.all_hwnds = Some(windows);
+            if !separate_profiles {
+                app.profile_icon = None;
+                app.profile_name = None;
+                app.profile_id = None;
+            }
+            indices.insert(key, groups.len());
+            groups.push(app);
+        }
+    }
+    groups
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -360,5 +437,85 @@ mod tests {
         let error = save_pinned_apps(&file.path, &[app("New", "new.exe", None)]).unwrap_err();
         assert_eq!(error.kind(), io::ErrorKind::InvalidData);
         assert_eq!(fs::read(&file.path).unwrap(), malformed);
+    }
+
+    fn window(name: &str, path: &str, hwnd: isize, title: &str) -> AppInfo {
+        AppInfo {
+            name: name.into(),
+            path: path.into(),
+            executable: path.rsplit(['/', '\\']).next().map(str::to_owned),
+            is_running: true,
+            hwnd: Some(hwnd),
+            all_hwnds: Some(vec![(hwnd, title.into())]),
+            ..AppInfo::default()
+        }
+    }
+
+    #[test]
+    fn groups_two_windows_of_one_app_and_deduplicates_hwnds() {
+        let first = window("Editor", r"C:\Apps\editor.exe", 11, "First");
+        let second = window("Editor", r"C:\Apps\editor.exe", 22, "Second");
+        let groups = group_windows(vec![first.clone(), second, first], true);
+        assert_eq!(groups.len(), 1);
+        assert_eq!(
+            groups[0].all_hwnds.as_ref().unwrap(),
+            &vec![(11, "First".into()), (22, "Second".into())]
+        );
+        assert_eq!(groups[0].hwnd, Some(11));
+    }
+
+    #[test]
+    fn browser_pwas_never_share_a_group() {
+        let path = r"C:\Browser\msedge.exe";
+        let groups = group_windows(
+            vec![
+                window("Mail", path, 1, "Mail"),
+                window("Calendar", path, 2, "Calendar"),
+            ],
+            false,
+        );
+        assert_eq!(groups.len(), 2);
+        assert_eq!(groups[0].name, "Mail");
+        assert_eq!(groups[1].name, "Calendar");
+    }
+
+    #[test]
+    fn profile_toggle_splits_or_merges_same_browser_app() {
+        let path = r"C:\Browser\chrome.exe";
+        let mut work = window("Chat", path, 3, "Work chat");
+        work.profile_id = Some("Profile 1".into());
+        work.profile_icon = Some("work avatar".into());
+        let mut personal = window("Chat", path, 4, "Personal chat");
+        personal.profile_id = Some("Profile 2".into());
+        let split = group_windows(vec![work.clone(), personal.clone()], true);
+        assert_eq!(split.len(), 2);
+        assert_eq!(split[0].profile_id.as_deref(), Some("Profile 1"));
+        assert_eq!(split[1].profile_id.as_deref(), Some("Profile 2"));
+
+        let merged = group_windows(vec![work, personal], false);
+        assert_eq!(merged.len(), 1);
+        assert_eq!(merged[0].profile_id, None);
+        assert_eq!(merged[0].profile_icon, None);
+        assert_eq!(merged[0].all_hwnds.as_ref().unwrap().len(), 2);
+    }
+
+    #[test]
+    fn group_order_follows_first_seen_window() {
+        let groups = group_windows(
+            vec![
+                window("Notes", r"C:\Apps\notes.exe", 5, "Notes A"),
+                window("Browser", r"C:\Apps\browser.exe", 6, "Browser"),
+                window("Notes", r"C:\Apps\notes.exe", 7, "Notes B"),
+            ],
+            true,
+        );
+        assert_eq!(
+            groups
+                .iter()
+                .map(|app| app.name.as_str())
+                .collect::<Vec<_>>(),
+            vec!["Notes", "Browser"]
+        );
+        assert_eq!(groups[0].all_hwnds.as_ref().unwrap().len(), 2);
     }
 }

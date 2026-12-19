@@ -31,8 +31,10 @@
 | B1 | Shell Dock Slint UI | bloom-frontend | DONE | `3cc094c` | Tanpa taskbar takeover |
 | B2 | Host CLI dan bridge fixture | bloom-rust | DONE | `95eb072` | WM_CLOSE Dock exit 0 |
 | C1 | Model identitas | bloom-rust | DONE | `316ecf0` | Tes browser/PWA/profile |
-| C2 | Penyimpanan pin | bloom-rust | DONE | menunggu commit | Schema kompatibel dan atomic write |
-| D1 | Enumerasi dan presentasi window | bloom-rust | TODO | - | UI thread tidak diblokir |
+| C2 | Penyimpanan pin | bloom-rust | DONE | `6e0147e` | Schema kompatibel dan atomic write |
+| D1a | Pengelompokan window murni | bloom-rust | DONE | menunggu commit | Browser/PWA/profile dan HWND unik |
+| D1b | Enumerasi window native | bloom-rust | TODO | - | Filter/AUMID/profil |
+| D1c | Bridge data window ke UI | bloom-rust | TODO | - | UI thread tidak diblokir |
 | D2 | Fokus dan launch | bloom-rust | TODO | - | Aksi dasar |
 | D3 | Pin/unpin dan indikator | bloom-rust | TODO | - | Persistensi restart |
 | E | QA dan docs | bloom-qa, bloom-docs | TODO | - | Smoke Windows dan gates workspace |
@@ -67,7 +69,13 @@
 
 - **File:** `crates/ethra-core/src/dock.rs`, `crates/ethra-core/src/settings.rs`.
 - **Hasil:** load/save pin ke path Tauri dengan empat default saat file hilang; file rusak menolak overwrite; penulisan memakai lock dan atomic rename.
-- **Verifikasi:** check/Clippy dan 65 tes `ethra-core` PASS; fixture menjaga file pin pengguna. **Commit:** menunggu checkpoint.
+- **Verifikasi:** check/Clippy dan 65 tes `ethra-core` PASS; fixture menjaga file pin pengguna. **Commit:** `6e0147e`.
+
+### 2026-12-19 Fase D1a — grouping window murni
+
+- **File:** `crates/ethra-core/src/dock.rs`.
+- **Hasil:** urutan grup tetap, HWND unik, dua PWA terpisah, dan toggle profil menentukan split/merge browser.
+- **Verifikasi:** check/Clippy dan 69 tes `ethra-core` PASS; diff-check PASS. **Commit:** menunggu checkpoint.
 
 ## 4. Ringkasan file final
 
