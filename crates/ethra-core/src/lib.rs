@@ -1,6 +1,7 @@
 pub mod alttab;
 pub mod audio;
 pub mod diagnostics;
+pub mod dock;
 pub mod dock_extras;
 pub mod events;
 pub mod settings;

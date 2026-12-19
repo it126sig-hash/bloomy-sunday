@@ -29,8 +29,8 @@
 |---|---|---|---|---|---|
 | A | Kontrak data dan batas proses | Orchestrator | DONE | `cd83806` | Audit path/schema pin, roadmap tanpa hybrid |
 | B1 | Shell Dock Slint UI | bloom-frontend | DONE | `3cc094c` | Tanpa taskbar takeover |
-| B2 | Host CLI dan bridge fixture | bloom-rust | DONE | menunggu commit | WM_CLOSE Dock exit 0 |
-| C1 | Model identitas | bloom-rust | TODO | - | Tes browser/PWA/profile |
+| B2 | Host CLI dan bridge fixture | bloom-rust | DONE | `95eb072` | WM_CLOSE Dock exit 0 |
+| C1 | Model identitas | bloom-rust | DONE | menunggu commit | Tes browser/PWA/profile |
 | C2 | Penyimpanan pin | bloom-rust | TODO | - | Schema kompatibel dan atomic write |
 | D1 | Enumerasi dan presentasi window | bloom-rust | TODO | - | UI thread tidak diblokir |
 | D2 | Fokus dan launch | bloom-rust | TODO | - | Aksi dasar |
@@ -55,7 +55,13 @@
 
 - **File:** `crates/ethra-app/src/main.rs`, `crates/ethra-app/src/dock.rs`.
 - **Temuan:** smoke dengan `Start-Process -WindowStyle Hidden` memilih HWND winit tanpa judul untuk `CloseMainWindow`, sehingga tidak menguji Dock. Launch langsung menghasilkan HWND `Bloom Dock`; `WM_CLOSE` pada HWND itu keluar dengan kode 0.
-- **Verifikasi:** check/Clippy/build dan 49 tes `ethra-app` PASS; taskbar asli tetap visible. **Commit:** menunggu checkpoint.
+- **Verifikasi:** check/Clippy/build dan 49 tes `ethra-app` PASS; taskbar asli tetap visible. **Commit:** `95eb072`.
+
+### 2026-12-19 Fase C1 — aturan identitas aplikasi
+
+- **File:** `crates/ethra-core/src/dock.rs`, `crates/ethra-core/src/lib.rs`.
+- **Hasil:** identitas dan fuzzy match pin/running app mencakup browser PWA/profile, AUMID, shortcut, dan executable.
+- **Verifikasi:** check/Clippy dan 62 tes `ethra-core` PASS; diff-check PASS. **Commit:** menunggu checkpoint.
 
 ## 4. Ringkasan file final
 
