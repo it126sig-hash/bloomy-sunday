@@ -19,9 +19,9 @@
 
 | Fase | Lingkup | Agen | Status | Checkpoint commit | Catatan |
 |---|---|---|---|---|---|
-| A | Eksplorasi, kontrak dan rencana | Orchestrator + bloom-explorer | DONE | menunggu commit | Kontrak owner/mutex/marker; belum ada efek taskbar |
+| A | Eksplorasi, kontrak dan rencana | Orchestrator + bloom-explorer | DONE | `e87fa41` | Kontrak owner/mutex/marker; belum ada efek taskbar |
 | B1 | AppBar Dock kiri RAII | bloom-rust | DONE | `95fb3cf` | Geometry test; Notch tidak berubah |
-| B2 | Taskbar lease, marker dan recovery | bloom-rust | TODO | - | Snapshot primer/sekunder dan restore verification |
+| B2 | Taskbar lease, marker dan recovery | bloom-rust | DONE | `c46ce85` | Snapshot primer/sekunder, watchdog child, marker kompatibel Tauri, stale recovery, dan restore verification |
 | B3 | Dispatch watchdog sebelum renderer | bloom-rust | TODO | - | Child process terpisah dan marker PID guard |
 | C | Integrasi Dock, mutex dan shutdown | bloom-rust | TODO | - | Fallback aman untuk mode/monitor unsupported |
 | D | QA independen, smoke, docs | bloom-qa + bloom-docs | TODO | - | Close normal, force-kill, marker cleanup |
@@ -40,6 +40,13 @@
 - **File:** `crates/ethra-win32/src/appbar.rs`.
 - **Hasil:** tambah `DockAppBar` RAII untuk ABE_LEFT, reservasi lebar, bounds hasil pemosisian, validasi input, dan unregister saat drop; `NotchAppBar` tetap tidak berubah.
 - **Verifikasi:** `cargo check --locked -p ethra-win32`, Clippy all-targets, `cargo test --locked -p ethra-win32` (77/77), dan `git diff --check` PASS. Satu warning lama di `audio.rs:143`. **Checkpoint:** `95fb3cf`.
+
+### 2026-12-19 Fase B2 — taskbar lease dan recovery state
+
+- **File:** `crates/ethra-win32/src/taskbar.rs`, ekspor `crates/ethra-win32/src/lib.rs`.
+- **Hasil:** tambah snapshot posisi dan state AppBar primary/secondary, marker atomik kompatibel dengan format Tauri, lease RAII, stale marker recovery, watchdog child dengan PID guard, hide/restore verification, dan tes parser/rect.
+- **Pengaman:** API ini belum dipanggil host saat fase ini; taskbar tidak disembunyikan saat implementasi maupun tes unit.
+- **Verifikasi:** `cargo check --locked -p ethra-app` PASS untuk integrasi yang sedang berlangsung; `cargo clippy --locked -p ethra-win32 --all-targets`, `cargo test --locked -p ethra-win32` (81/81), dan `git diff --check` PASS. Satu warning Clippy lama di `audio.rs:143`. **Checkpoint:** `c46ce85`.
 
 ## 4. Ringkasan file final
 
