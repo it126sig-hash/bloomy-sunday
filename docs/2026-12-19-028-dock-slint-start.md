@@ -1,0 +1,49 @@
+# #028 (2026-12-19) — Log progres dan debugging: Dock Slint mandiri
+
+- **Urutan plan:** `#028`
+- **Tanggal mulai:** 2026-12-19
+- **Base commit:** `9978e7e`
+- **Modul/surface:** `dock` / `slint-migration`
+- **Mode tugas:** `REFACTOR` / `FULL`
+- **Status keseluruhan:** `IN_PROGRESS`
+- **Plan:** [implementation_plan-028-dock-slint-start.md](../implementation_plan-028-dock-slint-start.md)
+
+## 1. Tujuan dan keputusan
+
+1. Bangun `ethra-app --dock` sebagai aplikasi Slint mandiri, tanpa hybrid Dock dengan Tauri.
+2. Slice awal memakai data pin/window nyata tetapi tidak mengambil alih taskbar Windows atau mendaftarkan AppBar Dock.
+3. Pertahankan schema `AppInfo` dan `pinned_apps.json` Tauri serta format setting `bloom-*` yang sudah ada.
+4. Tunda 5B–5D dan takeover taskbar ke rencana berikutnya dengan gerbang terpisah.
+
+### Kontrak data hasil audit Fase A
+
+- Tauri `save_pinned_apps`/`load_pinned_apps` menggunakan `app.path().app_config_dir()/pinned_apps.json`, bukan path settings bersama. Identifier di `src-tauri/tauri.conf.json` adalah `com.sehaz.bloom`; pada Windows saat ini file berada di `%APPDATA%/com.sehaz.bloom/pinned_apps.json` (path ada, isi file pengguna tidak dibaca pada audit ini).
+- Payload adalah JSON array `ethra-core::types::AppInfo`; field wajib `name`, `path`, `icon`, `is_running`, `hwnd`, `executable`, `all_hwnds`; tiga field profile bersifat opsional. Save lama menolak overwrite jika isi yang ada invalid dan menulis secara atomik.
+- Default Tauri bila file hilang/tidak valid: File Explorer, Microsoft Edge, Notepad, Settings. Implementasi Slint harus menolak overwrite file invalid, dan tidak boleh menganggap file invalid sama dengan file kosong saat menyimpan.
+- `appIdentity` menyertakan path ternormalisasi, nama untuk browser host/PWA, dan profile ID/name bila ada. Nama key `bloom-dock-*` dan nilainya tetap string sesuai `SETTINGS.md`.
+- Dock Tauri tetap pemilik taskbar/AppBar saat berjalan. Dock Slint awal tidak menyembunyikan taskbar atau memasang hook Win+1..9; jalankan smoke dengan APPDATA fixture terisolasi bila menulis pin.
+
+## 2. Pelacak progres per fase
+
+| Fase | Lingkup | Agen | Status | Checkpoint commit | Catatan |
+|---|---|---|---|---|---|
+| A | Kontrak data dan batas proses | Orchestrator | IN_PROGRESS | - | Audit path/schema pin, roadmap tanpa hybrid |
+| B | Shell Dock Slint fixture | bloom-rust | TODO | - | Tanpa taskbar takeover |
+| C1 | Model identitas | bloom-rust | TODO | - | Tes browser/PWA/profile |
+| C2 | Penyimpanan pin | bloom-rust | TODO | - | Schema kompatibel dan atomic write |
+| D1 | Enumerasi dan presentasi window | bloom-rust | TODO | - | UI thread tidak diblokir |
+| D2 | Fokus dan launch | bloom-rust | TODO | - | Aksi dasar |
+| D3 | Pin/unpin dan indikator | bloom-rust | TODO | - | Persistensi restart |
+| E | QA dan docs | bloom-qa, bloom-docs | TODO | - | Smoke Windows dan gates workspace |
+
+## 3. Log progres dan debugging
+
+### 2026-12-19 Fase A — kontrak awal
+
+- **File:** plan #028, roadmap migrasi, work doc ini.
+- **Temuan:** path pin Tauri berbeda dari `%APPDATA%/bloom/settings.json`; file pin pengguna ada di `%APPDATA%/com.sehaz.bloom/pinned_apps.json`. Audit hanya memeriksa keberadaan, tanpa membaca atau mengubah konten.
+- **Verifikasi:** `git diff --check` dan inspeksi scope stage setelah dokumen selesai. **Commit:** menunggu gate.
+
+## 4. Ringkasan file final
+
+- Diisi setelah QA dan sinkronisasi docs selesai.

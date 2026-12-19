@@ -265,6 +265,8 @@ Setiap fase didesain agar bisa diselesaikan dalam 1–3 sesi pengembangan, memil
 ### Fase 5: Window #4 (`Dock` & Quick Panels)
 **Tujuan:** Memigrasikan window terbesar (`Dock.tsx`) secara bertahap per sub-fitur agar tidak menjadi satu diff raksasa.
 
+**Keputusan pelaksanaan (2026-12-19, plan #028):** Bloom Tauri/React dan aplikasi Slint dikembangkan sebagai aplikasi terpisah. Dock Slint dimulai lewat `ethra-app --dock`; tidak ada jalur hybrid Dock di proses Tauri. Vertical slice awal memakai data aplikasi dan pin nyata tanpa menyembunyikan taskbar atau mendaftarkan AppBar Dock. Pengambilalihan taskbar baru dilakukan setelah host Slint memiliki owner AppBar, cleanup semua jalur keluar, dan watchdog crash yang lulus smoke Windows. Fase 5B–5D dikerjakan setelah slice 5A awal lulus.
+
 Pecah Fase 5 menjadi 4 sub-fase kecil:
 - **Fase 5A — Core Dock Strip & App Management:**
   - Pinned apps + running windows (pertahankan logika `appIdentity` & browser host PWA/profile grouping dari `Dock.tsx`).
