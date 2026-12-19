@@ -7,9 +7,11 @@ use ethra_core::settings::load_default_raw_settings;
 use ethra_core::types::RgbaImageData;
 use ethra_win32::dock_windows::get_dock_windows;
 use ethra_win32::icon::get_window_icon_rgba;
+use ethra_win32::window::{get_target_monitor_rect, hwnd_from_handle};
+use slint::winit_030::WinitWindowAccessor;
 use slint::{
     CloseRequestResponse, ComponentHandle, Image, ModelRc, Rgba8Pixel, SharedPixelBuffer,
-    SharedString, VecModel,
+    SharedString, Timer, TimerMode, VecModel,
 };
 use std::error::Error;
 use std::rc::Rc;
@@ -17,7 +19,28 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, RecvTimeoutError};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
-use windows::Win32::UI::WindowsAndMessaging::GetForegroundWindow;
+use windows::Win32::UI::WindowsAndMessaging::{
+    GetForegroundWindow, SetWindowPos, HWND_TOPMOST, SWP_NOACTIVATE,
+};
+
+fn position_dock_window(window: &DockWindow) {
+    let bounds = get_target_monitor_rect(Some("primary"));
+    let width = (64.0 * window.window().scale_factor() as f64).round() as i32;
+    let handle = window.window().window_handle();
+    if let Some(hwnd) = hwnd_from_handle(&handle) {
+        unsafe {
+            let _ = SetWindowPos(
+                hwnd,
+                Some(HWND_TOPMOST),
+                bounds.x,
+                bounds.y,
+                width.max(1),
+                bounds.height.max(1),
+                SWP_NOACTIVATE,
+            );
+        }
+    }
+}
 
 struct RenderItem {
     item: DockItem,
@@ -84,6 +107,10 @@ fn to_entry(render: RenderItem) -> DockEntry {
 
 pub fn run() -> Result<(), Box<dyn Error>> {
     let window = DockWindow::new()?;
+    window.window().with_winit_window(|native_window| {
+        use slint::winit_030::winit::platform::windows::WindowExtWindows;
+        native_window.set_skip_taskbar(true);
+    });
     window.on_activate_app(|key| {
         let Some(item) = read_items()
             .into_iter()
@@ -137,6 +164,18 @@ pub fn run() -> Result<(), Box<dyn Error>> {
     window.window().on_close_requested(|| {
         let _ = slint::quit_event_loop();
         CloseRequestResponse::HideWindow
+    });
+
+    window.show()?;
+    position_dock_window(&window);
+    // Winit may apply its initial centered placement after `show`; reassert the
+    // monitor-edge bounds once native window creation has settled.
+    let startup_position_timer = Timer::default();
+    let weak_window = window.as_weak();
+    startup_position_timer.start(TimerMode::SingleShot, Duration::from_millis(120), move || {
+        if let Some(window) = weak_window.upgrade() {
+            position_dock_window(&window);
+        }
     });
 
     let (stop_sender, stop_receiver) = mpsc::channel::<()>();

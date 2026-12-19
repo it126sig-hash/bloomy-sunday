@@ -15,8 +15,8 @@ export component DockWindow inherits Window {
     title: "Bloom Dock";
     no-frame: true;
     background: transparent;
-    preferred-width: 760px;
-    preferred-height: 86px;
+    preferred-width: 64px;
+    preferred-height: 900px;
 
     in property <[DockEntry]> apps: [];
     callback activate-app(string);
@@ -24,57 +24,56 @@ export component DockWindow inherits Window {
     callback close-requested();
 
     Rectangle {
-        x: 1px;
-        y: 1px;
-        width: parent.width - 2px;
-        height: parent.height - 2px;
-        border-radius: 18px;
-        background: #15161e;
-        border-color: #454653;
-        border-width: 1px;
+        width: parent.width;
+        height: parent.height;
+        background: #050505;
 
         Text {
-            x: 15px;
-            y: 4px;
-            text: "BLOOM";
-            color: #a9aab8;
-            font-size: 9px;
+            x: 12px;
+            y: 8px;
+            width: parent.width - 24px;
+            height: 28px;
+            text: "⊞";
+            color: #47c5ff;
+            font-size: 25px;
             font-weight: 700;
+            horizontal-alignment: center;
+            vertical-alignment: center;
         }
 
         ScrollView {
-            x: 10px;
-            y: 17px;
-            width: parent.width - 50px;
-            height: 62px;
-            horizontal-scrollbar-policy: as-needed;
-            vertical-scrollbar-policy: always-off;
+            x: 5px;
+            y: 43px;
+            width: parent.width - 10px;
+            height: parent.height - 88px;
+            horizontal-scrollbar-policy: always-off;
+            vertical-scrollbar-policy: as-needed;
 
-            HorizontalLayout {
-                spacing: 4px;
+            VerticalLayout {
+                spacing: 5px;
                 for app[index] in root.apps: Rectangle {
-                    width: 82px;
-                    height: 58px;
-                    border-radius: 11px;
-                    background: app.focused ? #41445b : item-touch.has-hover ? #30313e : #22232e;
+                    width: 54px;
+                    height: 48px;
+                    border-radius: 13px;
+                    background: app.focused ? #34343d : item-touch.has-hover ? #25252b : #111113;
 
                     item-touch := TouchArea {
                         clicked => { root.activate-app(app.key); }
                     }
 
                     Rectangle {
-                        x: 25px;
-                        y: 3px;
-                        width: 32px;
-                        height: 32px;
-                        border-radius: 8px;
-                        background: #50536b;
+                        x: 10px;
+                        y: 5px;
+                        width: 34px;
+                        height: 34px;
+                        border-radius: 9px;
+                        background: #29292f;
 
                         if app.has-icon: Image {
                             x: 3px;
                             y: 3px;
-                            width: 26px;
-                            height: 26px;
+                            width: 28px;
+                            height: 28px;
                             source: app.icon;
                             image-fit: contain;
                         }
@@ -88,38 +87,26 @@ export component DockWindow inherits Window {
                         }
                     }
 
-                    Text {
-                        x: 4px;
-                        y: 39px;
-                        width: 74px;
-                        height: 15px;
-                        text: app.name;
-                        color: #ececf2;
-                        font-size: 10px;
-                        horizontal-alignment: center;
-                        overflow: elide;
-                    }
-
                     if app.running: Rectangle {
-                        x: 40px;
-                        y: 56px;
-                        width: 3px;
-                        height: 3px;
+                        x: 25px;
+                        y: 42px;
+                        width: 4px;
+                        height: 4px;
                         border-radius: 2px;
-                        background: app.focused ? #c6baff : #a7a7b7;
+                        background: app.focused ? #d4c5ff : #c2c2cc;
                     }
 
                     Rectangle {
-                        x: 65px;
-                        y: 3px;
-                        width: 14px;
-                        height: 14px;
+                        x: 39px;
+                        y: 1px;
+                        width: 13px;
+                        height: 13px;
                         border-radius: 7px;
-                        background: #3b3d4b;
+                        background: #34343d;
                         Text {
                             text: app.pinned ? "•" : "+";
                             color: #ffffff;
-                            font-size: 10px;
+                            font-size: 9px;
                             horizontal-alignment: center;
                             vertical-alignment: center;
                         }
@@ -132,16 +119,16 @@ export component DockWindow inherits Window {
         }
 
         Rectangle {
-            x: parent.width - 30px;
-            y: 9px;
-            width: 20px;
-            height: 20px;
-            border-radius: 10px;
-            background: close-touch.has-hover ? #50515d : #30313b;
+            x: 17px;
+            y: parent.height - 34px;
+            width: 30px;
+            height: 26px;
+            border-radius: 13px;
+            background: close-touch.has-hover ? #34343d : #171719;
             Text {
                 text: "×";
                 color: #dedee7;
-                font-size: 14px;
+                font-size: 17px;
                 horizontal-alignment: center;
                 vertical-alignment: center;
             }
