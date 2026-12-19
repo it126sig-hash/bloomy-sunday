@@ -110,6 +110,7 @@
 - **Perbaikan:** UI menjadi rail ikon vertikal; window diatur selebar 64 logical px dan setinggi monitor utama, diposisikan pada koordinat kiri/atas monitor serta ditaruh topmost tanpa aktivasi. Startup memosisikan ulang sesudah Winit selesai agar default centered tidak menang.
 - **Smoke Windows:** `cargo run --locked -p ethra-app -- --dock` menampilkan window `Bloom Dock` sebagai rail ikon vertikal rata di tepi kiri, sepanjang layar; taskbar tetap terlihat. Jendela uji ditutup setelah pemeriksaan.
 - **Verifikasi:** `cargo check --locked -p ethra-app`, `cargo clippy --locked -p ethra-app --all-targets`, `cargo test --locked -p ethra-app` (51/51), dan `git diff --check` PASS. Clippy hanya melaporkan dua warning lama pada `ethra-win32/src/audio.rs:143` dan `ethra-app/src/weather.rs:169`. **Checkpoint:** `2acbeee`.
+- **QA independen:** `bloom-qa` PASS; caller/contract tidak berubah, tidak ada warning Clippy baru di Dock, `git show --check` PASS. Checklist manual tersisa: monitor sekunder dan DPI berbeda.
 - **Batas:** monitor selain primary, DPI berbeda, dan takeover AppBar/taskbar belum menjadi bagian tahap ini.
 
 ## 4. Ringkasan file final

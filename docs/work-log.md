@@ -55,7 +55,7 @@
 - Fase D menambah grouping HWND, enumerator Dock Win32 berbasis visible/DWM/AUMID, model pin-first, ikon RGBA, refresh worker, serta aksi fokus/launch/pin. Checkpoint `fc66ed6`, `03cb67c`, `247d976`, `9e2d6eb`.
 - QA `cargo check --locked --workspace`, `cargo clippy --locked --workspace --all-targets`, `cargo test --locked --workspace`, `git diff --check`: PASS; 51 tes app, 69 core, 76 Win32, Overlay lulus. Dua warning Clippy lama ada pada `ethra-win32/src/audio.rs:143` dan `ethra-app/src/weather.rs:169`.
 - Status tetap `IN PROGRESS`: taskbar/AppBar ownership, minimize/cycle, profile/PWA-aware launch, preview/reorder, extras/tray, dan quick panels belum masuk implementasi.
-- Fase F mengubah `ui/windows/dock.slint` menjadi rail vertikal dan memosisikan HWND setinggi monitor utama di tepi kiri (`crates/ethra-app/src/dock.rs`). Check/Clippy dan 51 tes app PASS; smoke Windows menunjukkan Dock rata kiri dan taskbar tetap terlihat. Checkpoint kode `2acbeee`.
+- Fase F mengubah `ui/windows/dock.slint` menjadi rail vertikal dan memosisikan HWND setinggi monitor utama di tepi kiri (`crates/ethra-app/src/dock.rs`). QA independen PASS; check/Clippy dan 51 tes app lulus, smoke Windows menunjukkan Dock rata kiri dan taskbar tetap terlihat. Monitor sekunder/DPI berbeda masih pending. Checkpoint kode `2acbeee`.
 
 ### `#027` — `[2026-12-19]` Batasi hit region edge trigger Alt+Tab hanya di atas trigger bar
 - **Status:** `COMPLETED`
