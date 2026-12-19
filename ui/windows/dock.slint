@@ -1,0 +1,153 @@
+import { ScrollView } from "std-widgets.slint";
+
+export struct DockEntry {
+    key: string,
+    name: string,
+    glyph: string,
+    icon: image,
+    has-icon: bool,
+    pinned: bool,
+    running: bool,
+    focused: bool,
+}
+
+export component DockWindow inherits Window {
+    title: "Bloom Dock";
+    no-frame: true;
+    background: transparent;
+    preferred-width: 760px;
+    preferred-height: 86px;
+
+    in property <[DockEntry]> apps: [];
+    callback activate-app(string);
+    callback toggle-pin(string);
+    callback close-requested();
+
+    Rectangle {
+        x: 1px;
+        y: 1px;
+        width: parent.width - 2px;
+        height: parent.height - 2px;
+        border-radius: 18px;
+        background: #15161e;
+        border-color: #454653;
+        border-width: 1px;
+
+        Text {
+            x: 15px;
+            y: 4px;
+            text: "BLOOM";
+            color: #a9aab8;
+            font-size: 9px;
+            font-weight: 700;
+        }
+
+        ScrollView {
+            x: 10px;
+            y: 17px;
+            width: parent.width - 50px;
+            height: 62px;
+            horizontal-scrollbar-policy: as-needed;
+            vertical-scrollbar-policy: always-off;
+
+            HorizontalLayout {
+                spacing: 4px;
+                for app[index] in root.apps: Rectangle {
+                    width: 82px;
+                    height: 58px;
+                    border-radius: 11px;
+                    background: app.focused ? #41445b : item-touch.has-hover ? #30313e : #22232e;
+
+                    item-touch := TouchArea {
+                        clicked => { root.activate-app(app.key); }
+                    }
+
+                    Rectangle {
+                        x: 25px;
+                        y: 3px;
+                        width: 32px;
+                        height: 32px;
+                        border-radius: 8px;
+                        background: #50536b;
+
+                        if app.has-icon: Image {
+                            x: 3px;
+                            y: 3px;
+                            width: 26px;
+                            height: 26px;
+                            source: app.icon;
+                            image-fit: contain;
+                        }
+                        if !app.has-icon: Text {
+                            text: app.glyph;
+                            color: #ffffff;
+                            font-size: 16px;
+                            font-weight: 700;
+                            horizontal-alignment: center;
+                            vertical-alignment: center;
+                        }
+                    }
+
+                    Text {
+                        x: 4px;
+                        y: 39px;
+                        width: 74px;
+                        height: 15px;
+                        text: app.name;
+                        color: #ececf2;
+                        font-size: 10px;
+                        horizontal-alignment: center;
+                        overflow: elide;
+                    }
+
+                    if app.running: Rectangle {
+                        x: 40px;
+                        y: 56px;
+                        width: 3px;
+                        height: 3px;
+                        border-radius: 2px;
+                        background: app.focused ? #c6baff : #a7a7b7;
+                    }
+
+                    Rectangle {
+                        x: 65px;
+                        y: 3px;
+                        width: 14px;
+                        height: 14px;
+                        border-radius: 7px;
+                        background: #3b3d4b;
+                        Text {
+                            text: app.pinned ? "•" : "+";
+                            color: #ffffff;
+                            font-size: 10px;
+                            horizontal-alignment: center;
+                            vertical-alignment: center;
+                        }
+                        TouchArea {
+                            clicked => { root.toggle-pin(app.key); }
+                        }
+                    }
+                }
+            }
+        }
+
+        Rectangle {
+            x: parent.width - 30px;
+            y: 9px;
+            width: 20px;
+            height: 20px;
+            border-radius: 10px;
+            background: close-touch.has-hover ? #50515d : #30313b;
+            Text {
+                text: "×";
+                color: #dedee7;
+                font-size: 14px;
+                horizontal-alignment: center;
+                vertical-alignment: center;
+            }
+            close-touch := TouchArea {
+                clicked => { root.close-requested(); }
+            }
+        }
+    }
+}

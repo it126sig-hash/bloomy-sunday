@@ -27,8 +27,9 @@
 
 | Fase | Lingkup | Agen | Status | Checkpoint commit | Catatan |
 |---|---|---|---|---|---|
-| A | Kontrak data dan batas proses | Orchestrator | IN_PROGRESS | - | Audit path/schema pin, roadmap tanpa hybrid |
-| B | Shell Dock Slint fixture | bloom-rust | TODO | - | Tanpa taskbar takeover |
+| A | Kontrak data dan batas proses | Orchestrator | DONE | `cd83806` | Audit path/schema pin, roadmap tanpa hybrid |
+| B1 | Shell Dock Slint UI | bloom-frontend | DONE | menunggu commit | Tanpa taskbar takeover |
+| B2 | Host CLI dan bridge fixture | bloom-rust | IN_PROGRESS | - | Tanpa taskbar takeover |
 | C1 | Model identitas | bloom-rust | TODO | - | Tes browser/PWA/profile |
 | C2 | Penyimpanan pin | bloom-rust | TODO | - | Schema kompatibel dan atomic write |
 | D1 | Enumerasi dan presentasi window | bloom-rust | TODO | - | UI thread tidak diblokir |
@@ -42,7 +43,13 @@
 
 - **File:** plan #028, roadmap migrasi, work doc ini.
 - **Temuan:** path pin Tauri berbeda dari `%APPDATA%/bloom/settings.json`; file pin pengguna ada di `%APPDATA%/com.sehaz.bloom/pinned_apps.json`. Audit hanya memeriksa keberadaan, tanpa membaca atau mengubah konten.
-- **Verifikasi:** `git diff --check` dan inspeksi scope stage setelah dokumen selesai. **Commit:** menunggu gate.
+- **Verifikasi:** `git diff --cached --check` dan inspeksi stage PASS. **Commit:** `cd83806`.
+
+### 2026-12-19 Fase B1 — UI shell Dock
+
+- **File:** `ui/windows/dock.slint`, `ui/windows/app.slint`.
+- **Hasil:** `DockWindow` mengekspor model `DockEntry` serta callback activate, toggle pin, dan close untuk bridge Rust.
+- **Verifikasi:** `cargo check --locked -p ethra-app` dan `git diff --check` PASS. **Commit:** menunggu checkpoint.
 
 ## 4. Ringkasan file final
 
