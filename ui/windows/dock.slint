@@ -61,6 +61,7 @@ export component DockWindow inherits Window {
     in property <int> battery-percent: -1;
     in property <bool> battery-charging;
     callback activate-app(string);
+    callback app-menu(string);
     callback preview-hover(string, length, bool);
     callback toggle-pin(string);
     callback close-requested();
@@ -216,6 +217,11 @@ export component DockWindow inherits Window {
                                         }
 
                                         item-touch := TouchArea {
+                                            pointer-event(event) => {
+                                                if event.button == PointerEventButton.right && event.kind == PointerEventKind.up {
+                                                    root.app-menu(app.key);
+                                                }
+                                            }
                                             clicked => { root.activate-app(app.key); }
                                         }
 

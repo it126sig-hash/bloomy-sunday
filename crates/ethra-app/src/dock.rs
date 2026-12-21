@@ -1,3 +1,4 @@
+mod menu;
 mod preview;
 mod quick_panel;
 
@@ -414,7 +415,9 @@ pub fn run(managed: bool) -> Result<(), Box<dyn Error>> {
     }
     let (preview_groups, dismiss_preview) = preview::install(&window, live.clone())?;
     let tray_host = Arc::new(quick_panel::DockTrayHost::default());
-    let quick_panel = quick_panel::install(&window, dismiss_preview, Arc::clone(&tray_host))?;
+    let dismiss_preview = Rc::new(dismiss_preview);
+    menu::install(&window, managed, dismiss_preview.clone());
+    let quick_panel = quick_panel::install(&window, move || dismiss_preview(), Arc::clone(&tray_host))?;
     update_clock(&window);
     let clock_timer = Timer::default();
     let weak_clock_window = window.as_weak();
@@ -436,18 +439,8 @@ pub fn run(managed: bool) -> Result<(), Box<dyn Error>> {
         };
         if let Some(hwnd) = item.app.hwnd {
             let _ = ethra_win32::alttab::switch_to_window(hwnd);
-        } else if item.app.path == "bloom-settings" {
-            if managed {
-                if let Err(error) = crate::launcher::request_settings() {
-                    eprintln!("Could not request Bloom Settings: {error}");
-                }
-            } else if let Ok(executable) = std::env::current_exe() {
-                let _ = std::process::Command::new(executable)
-                    .arg("--settings")
-                    .spawn();
-            }
         } else {
-            let _ = ethra_win32::alttab::launch_new_instance(&item.app.path);
+            menu::launch(&item.app, managed);
         }
     });
     window.on_open_start_menu(|| {

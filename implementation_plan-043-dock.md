@@ -68,6 +68,10 @@ Setiap langkah diverifikasi dan di-commit terpisah oleh orkestrator setelah meme
 | 7 | F · panel baterai | Utamakan persentase dan status pengisian, sejajarkan detail, sembunyikan estimasi kosong, uji tanpa baterai | style(dock) [F] |
 | 8 | G · modul libur lokal, quick_panel.rs dan panel Slint | Cocokkan data dengan sumber, uji pergantian bulan dan tahun, tanggal hari ini serta nama panjang | feat(dock) [G] |
 
+### Lanjutan setelah langkah 8 sesuai permintaan pengguna
+
+9. H · Hilangkan tombol pin langsung setelah fitur sebelumnya selesai. Pin/Unpin tetap di menu ikon. Tambahkan seret ikon untuk mengatur urutan, simpan urutan pin dan pertahankan urutan aplikasi berjalan selama sesi tanpa menyematkannya otomatis. Uji klik, seret, scroll, menu dan pemuatan ulang pin. Checkpoint feat(dock) [H].
+
 ## 8. QA dan dokumentasi
 
 1. Jalankan cargo check --locked, cargo clippy --locked --all-targets dan cargo test --locked untuk paket workspace terdampak serta git diff --check per fase.
