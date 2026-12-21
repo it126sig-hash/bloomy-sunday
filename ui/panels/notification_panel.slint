@@ -247,11 +247,16 @@ export component NotificationPanel inherits Rectangle {
                 width: parent.width;
                 height: parent.height;
                 content-width: parent.width;
+                horizontal-scrollbar-policy: always-off;
+                vertical-scrollbar-policy: as-needed;
 
                 VerticalLayout {
+                    alignment: start;
                     spacing: 6px;
                     for item in root.notifications: Rectangle {
-                        min-height: 52px;
+                        // Include both lines of body text in the scrollable row.
+                        height: item.body == "" ? 48px : 78px;
+                        clip: true;
                         border-radius: 10px;
                         background: row-touch.has-hover ? EthraTheme.group-bg-hover : EthraTheme.group-bg;
                         border-width: 1px;
@@ -271,19 +276,29 @@ export component NotificationPanel inherits Rectangle {
                                 spacing: 2px;
                                 horizontal-stretch: 1;
 
-                                Text {
-                                    text: item.app-name + " · " + item.timestamp;
-                                    color: EthraTheme.text-muted;
-                                    font-size: 9.5px;
-                                    overflow: elide;
+                                Rectangle {
+                                    height: 13px;
+                                    clip: true;
+                                    Text {
+                                        text: item.app-name + " · " + item.timestamp;
+                                        color: EthraTheme.text-muted;
+                                        font-size: 9.5px;
+                                        vertical-alignment: top;
+                                        overflow: elide;
+                                    }
                                 }
 
-                                Text {
-                                    text: item.title;
-                                    color: EthraTheme.text-primary;
-                                    font-size: 11.5px;
-                                    font-weight: 600;
-                                    overflow: elide;
+                                Rectangle {
+                                    height: 17px;
+                                    clip: true;
+                                    Text {
+                                        text: item.title;
+                                        color: EthraTheme.text-primary;
+                                        font-size: 11.5px;
+                                        font-weight: 600;
+                                        vertical-alignment: top;
+                                        overflow: elide;
+                                    }
                                 }
 
                                 if item.body != "": Text {
@@ -291,7 +306,8 @@ export component NotificationPanel inherits Rectangle {
                                     color: EthraTheme.text-secondary;
                                     font-size: 10px;
                                     wrap: word-wrap;
-                                    max-height: 28px;
+                                    height: 28px;
+                                    vertical-alignment: top;
                                     overflow: elide;
                                 }
                             }
