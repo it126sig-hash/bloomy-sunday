@@ -48,10 +48,8 @@ pub enum QuickCommand {
     SetTab(Option<QuickTab>),
     WifiToggle,
     WifiScan,
-    WifiSelect(String),
     WifiAction(String, DeviceAction),
     BluetoothToggle,
-    BluetoothSelect(String),
     BluetoothAction(String, DeviceAction),
     SetPowerPlan(String),
     SetVolume(i32),
@@ -259,11 +257,9 @@ impl WindowsControls {
             QuickCommand::SetTab(_) => (),
             QuickCommand::WifiToggle => toggle_radio(RadioKind::WiFi)?,
             QuickCommand::WifiScan => wifi::scan()?,
-            QuickCommand::WifiSelect(ssid) => self.select_wifi(&ssid, None)?,
-            QuickCommand::WifiAction(ssid, action) => self.select_wifi(&ssid, Some(action))?,
+            QuickCommand::WifiAction(ssid, action) => self.select_wifi(&ssid, action)?,
             QuickCommand::BluetoothToggle => toggle_radio(RadioKind::Bluetooth)?,
-            QuickCommand::BluetoothSelect(id) => self.select_bluetooth(&id, None)?,
-            QuickCommand::BluetoothAction(id, action) => self.select_bluetooth(&id, Some(action))?,
+            QuickCommand::BluetoothAction(id, action) => self.select_bluetooth(&id, action)?,
             QuickCommand::SetPowerPlan(id) => set_active_power_plan(&id)?,
             QuickCommand::SetVolume(level) => set_master_volume(level.clamp(0, 100) as f32 / 100.0),
             QuickCommand::SetBrightness(level) => set_brightness(level.clamp(0, 100) as u32),
@@ -271,7 +267,7 @@ impl WindowsControls {
         Ok(())
     }
 
-    fn select_wifi(&mut self, ssid: &str, action: Option<DeviceAction>) -> Result<(), String> {
+    fn select_wifi(&mut self, ssid: &str, action: DeviceAction) -> Result<(), String> {
         let networks = wifi::list_networks()?;
         let network = networks
             .networks
@@ -280,10 +276,10 @@ impl WindowsControls {
         let Some(network) = network else {
             return Err("Wi-Fi network is no longer available".into());
         };
-        if action.is_some_and(|a| !a.applicable(network.connected)) {
+        if !action.applicable(network.connected) {
             return Ok(());
         }
-        if action == Some(DeviceAction::Forget) {
+        if action == DeviceAction::Forget {
             return wifi::forget(ssid);
         }
         if network.connected {
@@ -301,16 +297,16 @@ impl WindowsControls {
         Ok(())
     }
 
-    fn select_bluetooth(&self, id: &str, action: Option<DeviceAction>) -> Result<(), String> {
+    fn select_bluetooth(&self, id: &str, action: DeviceAction) -> Result<(), String> {
         let devices = balance_nested_com(|| self.bluetooth.list_devices())?;
         let device = devices
             .iter()
             .find(|device| device.id == id)
             .ok_or("Bluetooth device is no longer available")?;
-        if action.is_some_and(|a| !a.applicable(device.connected)) {
+        if !action.applicable(device.connected) {
             return Ok(());
         }
-        if action == Some(DeviceAction::Forget) {
+        if action == DeviceAction::Forget {
             return balance_nested_com(|| self.bluetooth.unpair(id));
         }
         if !device.can_connect {

@@ -9,6 +9,8 @@ export struct DockSystemRow {
     active: bool,
     actionable: bool,
     secured: bool,
+    saved: bool,
+    direct: bool,
 }
 
 struct PanelTab {
@@ -297,7 +299,9 @@ export component DockQuickPanelWindow inherits Window {
     min-width: 228px;
     preferred-height: root.panel-height;
     min-height: 162px;
-    out property <length> panel-height: root.tab == 0 ? 416px : root.tab == 1 ? 488px
+    out property <length> panel-height: root.tab <= 1
+        ? min(486px, 177px + max(1, root.rows.length) * 45px
+            + (root.selected-id != "" ? 33px : 0px) + (root.status-message != "" ? 36px : 0px))
         : root.tab == 2 ? 346px : root.tab == 3 ? 358px : root.tab == 5 ? 430px : 424px;
 
     in property <float> progress: 1;
@@ -327,7 +331,10 @@ export component DockQuickPanelWindow inherits Window {
     callback select-tab(int);
     callback close-panel();
     callback action(string);
-    callback activate-row(int, string);
+    callback activate-row(int, string, string);
+    in-out property <string> selected-id;
+    private property <bool> confirming;
+    changed selected-id => { root.confirming = false; }
     callback change-volume(int);
     callback change-brightness(int);
     callback shift-month(int);
@@ -470,6 +477,37 @@ export component DockQuickPanelWindow inherits Window {
                 }
             }
 
+            if root.tab <= 1: HorizontalLayout {
+                height: 36px;
+                padding-top: 9px;
+                padding-left: 12px;
+                padding-right: 12px;
+                spacing: 6px;
+                Text {
+                    text: root.tab == 0 ? "Bluetooth" : "Wi-Fi";
+                    color: #ffffff;
+                    font-size: 13px;
+                    font-weight: 700;
+                    vertical-alignment: center;
+                    horizontal-stretch: 1;
+                }
+                PanelButton {
+                    width: 26px;
+                    label: root.tab == 0 ? "Add device" : "Scan for networks";
+                    vector-icon: root.tab == 0 ? "add" : "refresh";
+                    enabled: root.tab == 0 ? root.bluetooth-enabled : root.wifi-enabled;
+                    activate => { root.action(root.tab == 0 ? "bluetooth-add" : "wifi-scan"); }
+                }
+                VerticalLayout {
+                    width: 32px;
+                    alignment: center;
+                    RadioToggle {
+                        label: root.tab == 0 ? "Bluetooth" : "Wi-Fi";
+                        checked: root.tab == 0 ? root.bluetooth-enabled : root.wifi-enabled;
+                        activate => { root.action(root.tab == 0 ? "bluetooth-toggle" : "wifi-toggle"); }
+                    }
+                }
+            }
             panel-scroll := ScrollView {
                 vertical-stretch: 1;
                 horizontal-scrollbar-policy: always-off;
@@ -486,34 +524,6 @@ export component DockQuickPanelWindow inherits Window {
 
                     if root.tab <= 2: VerticalLayout {
                         spacing: 7px;
-                        if root.tab <= 1: HorizontalLayout {
-                            height: 27px;
-                            spacing: 6px;
-                            Text {
-                                text: root.tab == 0 ? "Bluetooth" : "Wi-Fi";
-                                color: #ffffff;
-                                font-size: 13px;
-                                font-weight: 700;
-                                vertical-alignment: center;
-                                horizontal-stretch: 1;
-                            }
-                            PanelButton {
-                                width: 26px;
-                                label: root.tab == 0 ? "Add device" : "Scan for networks";
-                                vector-icon: root.tab == 0 ? "add" : "refresh";
-                                enabled: root.tab == 0 ? root.bluetooth-enabled : root.wifi-enabled;
-                                activate => { root.action(root.tab == 0 ? "bluetooth-add" : "wifi-scan"); }
-                            }
-                            VerticalLayout {
-                                width: 32px;
-                                alignment: center;
-                                RadioToggle {
-                                    label: root.tab == 0 ? "Bluetooth" : "Wi-Fi";
-                                    checked: root.tab == 0 ? root.bluetooth-enabled : root.wifi-enabled;
-                                    activate => { root.action(root.tab == 0 ? "bluetooth-toggle" : "wifi-toggle"); }
-                                }
-                            }
-                        }
                         if root.tab == 2: RowCard {
                             item: {
                                 title: root.battery-percent >= 0 ? root.battery-percent + "%" : "Battery unavailable",
@@ -535,28 +545,46 @@ export component DockQuickPanelWindow inherits Window {
                             font-size: 11px;
                             wrap: word-wrap;
                         }
-                        for item[index] in root.rows: RowCard {
-                            item: item;
-                            // Unknown Bluetooth devices keep the Bluetooth mark.
-                            private property <string> device-kind: index < root.bluetooth-kinds.length
-                                ? root.bluetooth-kinds[index] : "";
-                            private property <bool> known-device: device-kind == "audio" || device-kind == "phone"
-                                || device-kind == "computer" || device-kind == "keyboard" || device-kind == "mouse"
-                                || device-kind == "gamepad" || device-kind == "wearable";
-                            icon: root.tab == 1 ? @image-url("../assets/icons/wifi.svg")
-                                : root.tab == 0 && !known-device ? @image-url("../assets/icons/bluetooth.svg") : @image-url("");
-                            vector-icon: root.tab == 0 ? (known-device ? device-kind : "")
-                                : root.tab == 2 ? (item.active ? "check" : "power") : "";
-                            activate => { root.activate-row(root.tab, item.id); }
-                        }
-                        settings-link := PanelButton {
-                            label: root.tab == 0 ? "More Bluetooth settings"
-                                : root.tab == 1 ? "More Wi-Fi settings" : "Battery & power settings";
-                            caption: settings-link.label;
-                            filled: true;
-                            activate => {
-                                root.action(root.tab == 0 ? "bluetooth-settings"
-                                    : root.tab == 1 ? "wifi-settings" : "power-settings");
+                        for item[index] in root.rows: VerticalLayout {
+                            spacing: 7px;
+                            RowCard {
+                                item: item;
+                                // Unknown Bluetooth devices keep the Bluetooth mark.
+                                private property <string> device-kind: index < root.bluetooth-kinds.length
+                                    ? root.bluetooth-kinds[index] : "";
+                                private property <bool> known-device: device-kind == "audio" || device-kind == "phone"
+                                    || device-kind == "computer" || device-kind == "keyboard" || device-kind == "mouse"
+                                    || device-kind == "gamepad" || device-kind == "wearable";
+                                icon: root.tab == 1 ? @image-url("../assets/icons/wifi.svg")
+                                    : root.tab == 0 && !known-device ? @image-url("../assets/icons/bluetooth.svg") : @image-url("");
+                                vector-icon: root.tab == 0 ? (known-device ? device-kind : "")
+                                    : root.tab == 2 ? (item.active ? "check" : "power") : "";
+                                activate => {
+                                    if root.tab == 2 { root.activate-row(root.tab, item.id, "power"); }
+                                    else { root.selected-id = root.selected-id == item.id ? "" : item.id; }
+                                }
+                            }
+                            if root.tab <= 1 && root.selected-id == item.id: HorizontalLayout {
+                                spacing: 6px;
+                                PanelButton {
+                                    label: root.confirming ? "Cancel" : item.active ? "Disconnect" : "Connect";
+                                    caption: self.label;
+                                    filled: true;
+                                    activate => {
+                                        if root.confirming { root.confirming = false; }
+                                        else { root.activate-row(root.tab, item.id, item.active ? "disconnect" : "connect"); }
+                                    }
+                                }
+                                if item.saved: PanelButton {
+                                    label: root.confirming ? "Confirm forget" : "Forget";
+                                    caption: self.label;
+                                    selected: root.confirming;
+                                    filled: true;
+                                    activate => {
+                                        if root.confirming { root.activate-row(root.tab, item.id, "forget"); }
+                                        else { root.confirming = true; }
+                                    }
+                                }
                             }
                         }
                     }
@@ -717,6 +745,22 @@ export component DockQuickPanelWindow inherits Window {
                         color: #ffffffa8;
                         font-size: 11px;
                         wrap: word-wrap;
+                    }
+                }
+            }
+            if root.tab <= 2: HorizontalLayout {
+                height: 36px;
+                padding-left: 12px;
+                padding-right: 12px;
+                padding-bottom: 10px;
+                settings-link := PanelButton {
+                    label: root.tab == 0 ? "More Bluetooth settings"
+                        : root.tab == 1 ? "More Wi-Fi settings" : "Battery & power settings";
+                    caption: settings-link.label;
+                    filled: true;
+                    activate => {
+                        root.action(root.tab == 0 ? "bluetooth-settings"
+                            : root.tab == 1 ? "wifi-settings" : "power-settings");
                     }
                 }
             }

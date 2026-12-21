@@ -4,7 +4,9 @@ use super::preview::{contains, window_rect};
 use crate::notch::{current_local_date, month_grid, month_label, CalendarDate};
 use crate::{rgba_to_slint_image, DockQuickPanelWindow, DockSystemRow, DockTrayEntry, DockWindow};
 use ethra_core::types::ScreenRect;
-use ethra_win32::dock_quick_system::{DockQuickSystem, QuickCommand, QuickSnapshot, QuickTab};
+use ethra_win32::dock_quick_system::{
+    DeviceAction, DockQuickSystem, QuickCommand, QuickSnapshot, QuickTab,
+};
 use ethra_win32::window::{apply_overlay_styles, get_target_monitor_rect, hwnd_from_handle};
 use slint::winit_030::{winit::platform::windows::WindowExtWindows, WinitWindowAccessor};
 use slint::{
@@ -12,7 +14,6 @@ use slint::{
     Timer, TimerMode, VecModel,
 };
 use std::cell::RefCell;
-use std::collections::HashSet;
 use std::error::Error;
 use std::rc::Rc;
 use std::sync::Arc;
@@ -50,7 +51,6 @@ pub(super) struct QuickPanel {
     timer: Timer,
     calendar: CalendarDate,
     today: CalendarDate,
-    wifi_saved: HashSet<String>,
     wifi_rows: Rc<VecModel<DockSystemRow>>,
     bluetooth_rows: Rc<VecModel<DockSystemRow>>,
     power_rows: Rc<VecModel<DockSystemRow>>,
@@ -153,7 +153,6 @@ pub(super) fn install(
         timer: Timer::default(),
         calendar: today,
         today,
-        wifi_saved: HashSet::new(),
         wifi_rows,
         bluetooth_rows,
         power_rows,
@@ -230,9 +229,11 @@ pub(super) fn install(
 
     let rail = dock.as_weak();
     let weak = Rc::downgrade(&panel);
-    popup.on_activate_row(move |tab, id| {
+    popup.on_activate_row(move |tab, id, action| {
         if let (Some(panel), Some(dock)) = (weak.upgrade(), rail.upgrade()) {
-            panel.borrow_mut().activate_row(&dock, tab, id.as_str());
+            panel
+                .borrow_mut()
+                .activate_row(&dock, tab, id.as_str(), action.as_str());
         }
     });
 
@@ -293,6 +294,7 @@ impl QuickPanel {
         if dock.get_active_system_tab() == TRAY_TAB && tab != TRAY_TAB {
             self.tray_generation = self.tray.invalidate();
         }
+        self.window.set_selected_id(Default::default());
         self.window.set_tab(tab);
         if let Some(kind) = kind {
             self.reset_rows(kind);
@@ -466,7 +468,6 @@ impl QuickPanel {
     fn reset_rows(&mut self, kind: QuickTab) {
         match kind {
             QuickTab::Wifi => {
-                self.wifi_saved.clear();
                 self.wifi_rows.set_vec(Vec::new());
                 self.window.set_wifi_message("Loading networks…".into());
             }
@@ -631,7 +632,6 @@ impl QuickPanel {
     }
 
     fn render_wifi(&mut self, snapshot: QuickSnapshot) {
-        self.wifi_saved.clear();
         let (message, rows) = match snapshot.wifi_networks {
             Some(Ok(list)) if list.location_denied => (
                 "Windows location access is required to list nearby networks".into(),
@@ -653,15 +653,14 @@ impl QuickPanel {
                     } else {
                         "Open network".into()
                     };
-                    if network.saved || network.connected {
-                        self.wifi_saved.insert(network.ssid.clone());
-                    }
                     rows.push(DockSystemRow {
                         id: network.ssid.as_str().into(),
                         title: network.ssid.into(),
                         detail: detail.into(),
                         active: network.connected,
                         actionable: true,
+                        saved: network.saved,
+                        direct: network.saved || network.connected,
                         secured,
                     });
                 }
@@ -671,6 +670,12 @@ impl QuickPanel {
             None => ("Wi-Fi is off".into(), Vec::new()),
         };
         self.window.set_wifi_message(message.into());
+        if !rows
+            .iter()
+            .any(|row| row.id == self.window.get_selected_id())
+        {
+            self.window.set_selected_id(Default::default());
+        }
         update_rows(&self.wifi_rows, rows);
     }
 
@@ -696,7 +701,9 @@ impl QuickPanel {
                             title: device.name.into(),
                             detail: detail.into(),
                             active: device.connected,
-                            actionable: device.can_connect,
+                            actionable: true,
+                            saved: true,
+                            direct: device.can_connect,
                             secured: false,
                         }
                     })
@@ -715,6 +722,12 @@ impl QuickPanel {
         {
             self.window
                 .set_bluetooth_kinds(Rc::new(VecModel::from(kinds)).into());
+        }
+        if !rows
+            .iter()
+            .any(|row| row.id == self.window.get_selected_id())
+        {
+            self.window.set_selected_id(Default::default());
         }
         update_rows(&self.bluetooth_rows, rows);
     }
@@ -778,7 +791,7 @@ impl QuickPanel {
         }
     }
 
-    fn activate_row(&mut self, dock: &DockWindow, tab: i32, id: &str) {
+    fn activate_row(&mut self, dock: &DockWindow, tab: i32, id: &str, requested: &str) {
         if tab != dock.get_active_system_tab() || self.system.is_busy() {
             return;
         }
@@ -788,17 +801,37 @@ impl QuickPanel {
             Some(QuickTab::Battery) => self.window.get_power_rows(),
             _ => return,
         };
-        if !rows.iter().any(|row| row.id == id && row.actionable) {
+        let Some(row) = rows.iter().find(|row| row.id == id && row.actionable) else {
+            return;
+        };
+        if tab_kind(tab) == Some(QuickTab::Battery) {
+            self.send(QuickCommand::SetPowerPlan(id.into()));
             return;
         }
-        match tab_kind(tab) {
-            Some(QuickTab::Wifi) if !self.wifi_saved.contains(id) => {
-                self.open_target(dock, w!("ms-settings:network-wifi"))
-            }
-            Some(QuickTab::Wifi) => self.send(QuickCommand::WifiSelect(id.into())),
-            Some(QuickTab::Bluetooth) => self.send(QuickCommand::BluetoothSelect(id.into())),
-            Some(QuickTab::Battery) => self.send(QuickCommand::SetPowerPlan(id.into())),
-            _ => (),
+        if self.window.get_selected_id() != id {
+            return;
+        }
+        let action = match requested {
+            "connect" if !row.active => DeviceAction::Connect,
+            "disconnect" if row.active => DeviceAction::Disconnect,
+            "forget" if row.saved => DeviceAction::Forget,
+            _ => return,
+        };
+        self.window.set_selected_id(Default::default());
+        let wifi = tab_kind(tab) == Some(QuickTab::Wifi);
+        if !row.direct && action != DeviceAction::Forget {
+            self.open_target(
+                dock,
+                if wifi {
+                    w!("ms-settings:network-wifi")
+                } else {
+                    w!("ms-settings:bluetooth")
+                },
+            );
+        } else if wifi {
+            self.send(QuickCommand::WifiAction(id.into(), action));
+        } else {
+            self.send(QuickCommand::BluetoothAction(id.into(), action));
         }
     }
 
