@@ -1,8 +1,8 @@
 //! Runs blocking Windows system controls off the Dock UI thread.
 
-use crate::audio::{get_master_volume, set_master_volume};
+use crate::audio::{try_get_master_volume, try_set_master_volume};
 use crate::bluetooth::{BluetoothService, BtDevice};
-use crate::brightness::{get_brightness, set_brightness};
+use crate::brightness::{try_get_brightness, try_set_brightness};
 use crate::power_plans::{list_power_plans, set_active_power_plan, PowerPlan};
 use crate::radio::{get_radio_state_sync, set_radio_state_sync};
 use crate::system_metrics::{read_battery_status, BatteryMetrics};
@@ -244,10 +244,13 @@ impl WindowsControls {
             bluetooth_devices: (bluetooth_enabled && self.tab == Some(QuickTab::Bluetooth))
                 .then(|| balance_nested_com(|| self.bluetooth.list_devices())),
             power_plans: (self.tab == Some(QuickTab::Battery)).then(list_power_plans),
-            volume: (self.tab == Some(QuickTab::Control))
-                .then(|| (get_master_volume().0.clamp(0.0, 1.0) * 100.0).round() as i32),
+            volume: (self.tab == Some(QuickTab::Control)).then(|| {
+                (try_get_master_volume()
+                    .map(|(value, _)| (value.clamp(0.0, 1.0) * 100.0).round() as i32))
+                .unwrap_or(-1)
+            }),
             brightness: (self.tab == Some(QuickTab::Control))
-                .then(|| get_brightness().map(|n| n.min(100) as i32))
+                .then(|| try_get_brightness().map(|n| n.min(100) as i32))
                 .flatten(),
         }
     }
@@ -261,8 +264,14 @@ impl WindowsControls {
             QuickCommand::BluetoothToggle => toggle_radio(RadioKind::Bluetooth)?,
             QuickCommand::BluetoothAction(id, action) => self.select_bluetooth(&id, action)?,
             QuickCommand::SetPowerPlan(id) => set_active_power_plan(&id)?,
-            QuickCommand::SetVolume(level) => set_master_volume(level.clamp(0, 100) as f32 / 100.0),
-            QuickCommand::SetBrightness(level) => set_brightness(level.clamp(0, 100) as u32),
+            QuickCommand::SetVolume(level) => {
+                try_set_master_volume(percent(level) as f32 / 100.0)
+                    .ok_or("Windows could not adjust the audio output")?;
+            }
+            QuickCommand::SetBrightness(level) => {
+                try_set_brightness(percent(level))
+                    .ok_or("Windows could not adjust display brightness")?;
+            }
         }
         Ok(())
     }
@@ -324,6 +333,17 @@ fn stale_actions_never_reverse_the_requested_state() {
     assert!(DeviceAction::Disconnect.applicable(true));
     assert!(DeviceAction::Forget.applicable(true));
     assert!(DeviceAction::Forget.applicable(false));
+}
+
+fn percent(level: i32) -> u32 {
+    level.clamp(0, 100) as u32
+}
+
+#[test]
+fn control_percent_is_bounded_before_unsigned_conversion() {
+    assert_eq!(percent(-1), 0);
+    assert_eq!(percent(42), 42);
+    assert_eq!(percent(105), 100);
 }
 
 fn radio_enabled(kind: RadioKind) -> Result<bool, String> {
