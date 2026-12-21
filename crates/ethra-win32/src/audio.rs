@@ -247,17 +247,18 @@ unsafe fn get_endpoint_volume() -> Option<IAudioEndpointVolume> {
         .ok()
 }
 
-/// Read current master volume `(0.0..=1.0, is_muted)`.
-pub fn get_master_volume() -> (f32, bool) {
+fn master_volume(write: Option<f32>) -> Option<(f32, bool)> {
     unsafe {
         let com = CoInitializeEx(None, COINIT_MULTITHREADED).is_ok();
-        let res = get_endpoint_volume()
-            .and_then(|ep| {
-                let vol = ep.GetMasterVolumeLevelScalar().ok()?;
-                let muted = ep.GetMute().ok()?.as_bool();
-                Some((vol, muted))
-            })
-            .unwrap_or((0.5, false));
+        let res = get_endpoint_volume().and_then(|ep| {
+            if let Some(vol) = write {
+                ep.SetMasterVolumeLevelScalar(vol, std::ptr::null()).ok()?;
+                if vol > 0.0 {
+                    ep.SetMute(false, std::ptr::null()).ok()?;
+                }
+            }
+            Some((ep.GetMasterVolumeLevelScalar().ok()?, ep.GetMute().ok()?.as_bool()))
+        });
         if com {
             CoUninitialize();
         }
@@ -265,21 +266,22 @@ pub fn get_master_volume() -> (f32, bool) {
     }
 }
 
+pub fn try_get_master_volume() -> Option<(f32, bool)> {
+    master_volume(None)
+}
+
+pub fn try_set_master_volume(volume: f32) -> Option<(f32, bool)> {
+    master_volume(Some(volume.clamp(0.0, 1.0)))
+}
+
+/// Read current master volume `(0.0..=1.0, is_muted)`.
+pub fn get_master_volume() -> (f32, bool) {
+    try_get_master_volume().unwrap_or((0.5, false))
+}
+
 /// Set master volume (`0.0..=1.0`) and unmute if `volume > 0.0`.
 pub fn set_master_volume(volume: f32) {
-    let vol = volume.clamp(0.0, 1.0);
-    unsafe {
-        let com = CoInitializeEx(None, COINIT_MULTITHREADED).is_ok();
-        if let Some(ep) = get_endpoint_volume() {
-            let _ = ep.SetMasterVolumeLevelScalar(vol, std::ptr::null());
-            if vol > 0.0 {
-                let _ = ep.SetMute(false, std::ptr::null());
-            }
-        }
-        if com {
-            CoUninitialize();
-        }
-    }
+    let _ = try_set_master_volume(volume);
 }
 
 unsafe fn process_image_path(pid: u32) -> Option<String> {

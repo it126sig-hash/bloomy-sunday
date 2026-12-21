@@ -1,135 +1,203 @@
 use ethra_core::audio::OverlayHudEvent;
-use serde::Deserialize;
-use std::collections::HashMap;
+use serde::{Deserialize, Serialize};
 use std::sync::Arc;
 use std::time::Duration;
-use wmi::{COMLibrary, Variant, WMIConnection};
+use windows::core::BOOL;
+use windows::Win32::Graphics::Gdi::HMONITOR;
+use wmi::{COMLibrary, WMIConnection};
 
 #[derive(Deserialize)]
-#[serde(rename = "WmiMonitorBrightness")]
+#[serde(rename = "WmiMonitorBrightness", rename_all = "PascalCase")]
 struct WmiMonitorBrightness {
-    #[serde(rename = "CurrentBrightness")]
     current_brightness: u8,
+    instance_name: String,
 }
 
 #[derive(Deserialize)]
 #[serde(rename = "WmiMonitorBrightnessMethods")]
-struct WmiMonitorBrightnessMethods {}
+struct WmiMonitorBrightnessMethods {
+    #[serde(rename = "__Path")]
+    path: String,
+    #[serde(rename = "InstanceName")]
+    instance_name: String,
+}
+
+// WMI represents CIM_UINT32 (Timeout) as VT_I4.
+#[derive(Serialize)]
+#[serde(rename_all = "PascalCase")]
+struct BrightnessParams {
+    timeout: i32,
+    brightness: u8,
+}
+
+fn internal_brightness(write: Option<u32>, allow_external: bool) -> Option<u32> {
+    let com = COMLibrary::new().ok()?;
+    let connection = WMIConnection::with_namespace_path(r"ROOT\WMI", com).ok()?;
+    let panels = || {
+        connection.raw_query::<WmiMonitorBrightness>(
+            "SELECT CurrentBrightness, InstanceName FROM WmiMonitorBrightness WHERE Active = TRUE",
+        )
+    };
+    let Some(panel) = panels().ok()?.into_iter().next() else {
+        return if allow_external {
+            primary_brightness(write)
+        } else {
+            None
+        };
+    };
+    let Some(level) = write else {
+        return Some(panel.current_brightness.into());
+    };
+    let methods: Vec<WmiMonitorBrightnessMethods> = connection.query().ok()?;
+    let target = methods
+        .iter()
+        .find(|m| m.instance_name == panel.instance_name)?;
+    connection
+        .exec_instance_method::<WmiMonitorBrightnessMethods, _, ()>(
+            "WmiSetBrightness",
+            &target.path,
+            BrightnessParams {
+                timeout: 0,
+                brightness: level.min(100) as u8,
+            },
+        )
+        .ok()?;
+    panels()
+        .ok()?
+        .into_iter()
+        .find(|p| p.instance_name == panel.instance_name)
+        .map(|p| u32::from(p.current_brightness))
+}
+
+pub fn try_get_brightness() -> Option<u32> {
+    internal_brightness(None, true)
+}
+
+pub fn try_set_brightness(brightness: u32) -> Option<u32> {
+    internal_brightness(Some(brightness), true)
+}
 
 /// Query current internal display brightness (`0..=100`) via WMI, if supported.
 pub fn get_brightness() -> Option<u32> {
-    let com = COMLibrary::new().ok()?;
-    let wmi_con = WMIConnection::with_namespace_path("ROOT\\WMI", com).ok()?;
-    let results: Vec<WmiMonitorBrightness> = wmi_con.query().ok()?;
-    results.first().map(|r| r.current_brightness as u32)
+    internal_brightness(None, false)
 }
 
-/// Set internal display brightness (`0..=100`) via WMI `WmiMonitorBrightnessMethods`.
+/// Set internal display brightness (`0..=100`) via WMI.
 pub fn set_brightness(brightness: u32) {
-    let level = brightness.min(100) as u8;
-    let Ok(com) = COMLibrary::new() else {
-        return;
-    };
-    let Ok(wmi_con) = WMIConnection::with_namespace_path("ROOT\\WMI", com) else {
-        return;
-    };
-    let Ok(instances): Result<Vec<HashMap<String, Variant>>, _> =
-        wmi_con.raw_query("SELECT InstanceName FROM WmiMonitorBrightnessMethods")
-    else {
-        return;
-    };
-    for inst in instances {
-        if let Some(Variant::String(instance_name)) = inst.get("InstanceName") {
-            let mut params = HashMap::new();
-            params.insert("Timeout".to_string(), Variant::UI4(0));
-            params.insert("Brightness".to_string(), Variant::UI1(level));
-            let escaped = instance_name.replace('\\', "\\\\").replace('\'', "\\'");
-            let path = format!("WmiMonitorBrightnessMethods.InstanceName='{escaped}'");
-            let _ = wmi_con
-                .exec_instance_method::<WmiMonitorBrightnessMethods, _, HashMap<String, Variant>>(
-                    "WmiSetBrightness",
-                    &path,
-                    params,
-                );
+    let _ = internal_brightness(Some(brightness), false);
+}
+
+#[repr(C)]
+#[derive(Clone, Copy)]
+struct PhysicalMonitor {
+    handle: usize,
+    description: [u16; 128],
+}
+#[link(name = "dxva2")]
+unsafe extern "system" {
+    fn GetNumberOfPhysicalMonitorsFromHMONITOR(monitor: HMONITOR, count: *mut u32) -> BOOL;
+    fn GetPhysicalMonitorsFromHMONITOR(
+        monitor: HMONITOR,
+        array_size: u32,
+        monitors: *mut PhysicalMonitor,
+    ) -> BOOL;
+    fn DestroyPhysicalMonitors(array_size: u32, monitors: *mut PhysicalMonitor) -> BOOL;
+    fn GetMonitorBrightness(
+        monitor: usize,
+        min: *mut u32,
+        current: *mut u32,
+        max: *mut u32,
+    ) -> BOOL;
+    fn SetMonitorBrightness(monitor: usize, brightness: u32) -> BOOL;
+}
+
+fn with_physical_monitors<T>(
+    monitor: HMONITOR,
+    f: impl FnOnce(&[PhysicalMonitor]) -> T,
+) -> Option<T> {
+    unsafe {
+        let mut count = 0;
+        if !GetNumberOfPhysicalMonitorsFromHMONITOR(monitor, &mut count).as_bool() || count == 0 {
+            return None;
         }
+        let mut monitors = vec![std::mem::zeroed::<PhysicalMonitor>(); count as usize];
+        if !GetPhysicalMonitorsFromHMONITOR(monitor, count, monitors.as_mut_ptr()).as_bool() {
+            return None;
+        }
+        let result = f(&monitors);
+        let _ = DestroyPhysicalMonitors(count, monitors.as_mut_ptr());
+        Some(result)
     }
 }
 
+fn primary_brightness(write: Option<u32>) -> Option<u32> {
+    use windows::Win32::Foundation::POINT;
+    use windows::Win32::Graphics::Gdi::{MonitorFromPoint, MONITOR_DEFAULTTOPRIMARY};
+
+    let monitor = unsafe { MonitorFromPoint(POINT::default(), MONITOR_DEFAULTTOPRIMARY) };
+    with_physical_monitors(monitor, |monitors| {
+        let handle = monitors.first()?.handle;
+        let read = || {
+            let (mut min, mut current, mut max) = (0, 0, 0);
+            let ok = unsafe { GetMonitorBrightness(handle, &mut min, &mut current, &mut max) };
+            (ok.as_bool() && min < max && (min..=max).contains(&current))
+                .then_some((min, current, max))
+        };
+        let (min, current, max) = read()?;
+        let current = if let Some(percent) = write {
+            let raw =
+                min + ((u64::from(max - min) * u64::from(percent.min(100)) + 50) / 100) as u32;
+            if !unsafe { SetMonitorBrightness(handle, raw) }.as_bool() {
+                return None;
+            }
+            read()?.1
+        } else {
+            current
+        };
+        Some(((current.saturating_sub(min) as f64 / (max - min) as f64) * 100.0).round() as u32)
+    })?
+}
+
 fn set_physical_monitors_brightness(brightness: u32) {
-    unsafe {
-        use windows::Win32::Foundation::{LPARAM, RECT};
-        use windows::Win32::Graphics::Gdi::{EnumDisplayMonitors, HDC, HMONITOR};
-        use windows::core::BOOL;
+    use windows::Win32::Foundation::{LPARAM, RECT};
+    use windows::Win32::Graphics::Gdi::{EnumDisplayMonitors, HDC};
 
-        unsafe extern "system" fn monitor_enum_proc(
-            hmonitor: HMONITOR,
-            _: HDC,
-            _: *mut RECT,
-            lparam: LPARAM,
-        ) -> BOOL {
-            let brightness = lparam.0 as u32;
-            #[repr(C)]
-            #[derive(Clone, Copy)]
-            struct PhysicalMonitor {
-                handle: usize,
-                description: [u16; 128],
-            }
-            #[link(name = "dxva2")]
-            unsafe extern "system" {
-                fn GetNumberOfPhysicalMonitorsFromHMONITOR(
-                    monitor: HMONITOR,
-                    count: *mut u32,
-                ) -> BOOL;
-                fn GetPhysicalMonitorsFromHMONITOR(
-                    monitor: HMONITOR,
-                    array_size: u32,
-                    monitors: *mut PhysicalMonitor,
-                ) -> BOOL;
-                fn DestroyPhysicalMonitors(array_size: u32, monitors: *mut PhysicalMonitor)
-                -> BOOL;
-                fn SetMonitorBrightness(monitor: usize, brightness: u32) -> BOOL;
-            }
-
-            let mut count = 0u32;
-            if unsafe { GetNumberOfPhysicalMonitorsFromHMONITOR(hmonitor, &mut count) }.as_bool()
-                && count > 0
-            {
-                let mut monitors = vec![std::mem::zeroed::<PhysicalMonitor>(); count as usize];
-                if unsafe {
-                    GetPhysicalMonitorsFromHMONITOR(hmonitor, count, monitors.as_mut_ptr())
-                }
-                .as_bool()
-                {
-                    for monitor in &monitors {
-                        if monitor.handle != 0 {
-                            let _ = unsafe { SetMonitorBrightness(monitor.handle, brightness) };
-                        }
-                    }
-                    let _ = unsafe { DestroyPhysicalMonitors(count, monitors.as_mut_ptr()) };
+    unsafe extern "system" fn monitor_enum_proc(
+        hmonitor: HMONITOR,
+        _: HDC,
+        _: *mut RECT,
+        lparam: LPARAM,
+    ) -> BOOL {
+        with_physical_monitors(hmonitor, |monitors| {
+            for monitor in monitors {
+                if monitor.handle != 0 {
+                    let _ = unsafe { SetMonitorBrightness(monitor.handle, lparam.0 as u32) };
                 }
             }
-            true.into()
-        }
+        });
+        true.into()
+    }
 
-        let _ = EnumDisplayMonitors(
+    let _ = unsafe {
+        EnumDisplayMonitors(
             None,
             None,
             Some(monitor_enum_proc),
             LPARAM(brightness as isize),
-        );
-    }
+        )
+    };
 }
 
 /// Run coalesced brightness writes for internal WMI panels and external DXVA2 monitors.
 pub fn start_brightness_set_worker(rx: std::sync::mpsc::Receiver<u32>) {
     std::thread::spawn(move || unsafe {
         use windows::Win32::System::Com::{
-            CLSCTX_ALL, COINIT_MULTITHREADED, CoCreateInstance, CoInitializeEx, CoSetProxyBlanket,
-            CoUninitialize, EOAC_NONE, RPC_C_AUTHN_LEVEL_CALL, RPC_C_IMP_LEVEL_IMPERSONATE,
+            CoCreateInstance, CoInitializeEx, CoSetProxyBlanket, CoUninitialize, CLSCTX_ALL,
+            COINIT_MULTITHREADED, EOAC_NONE, RPC_C_AUTHN_LEVEL_CALL, RPC_C_IMP_LEVEL_IMPERSONATE,
         };
-        use windows::Win32::System::Variant::{VARENUM, VARIANT, VariantClear};
+        use windows::Win32::System::Variant::{VariantClear, VARENUM, VARIANT};
         use windows::Win32::System::Wmi::{
-            IWbemClassObject, IWbemLocator, WBEM_GENERIC_FLAG_TYPE, WbemLocator,
+            IWbemClassObject, IWbemLocator, WbemLocator, WBEM_GENERIC_FLAG_TYPE,
         };
 
         let _ = CoInitializeEx(None, COINIT_MULTITHREADED);
