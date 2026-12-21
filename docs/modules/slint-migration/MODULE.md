@@ -23,6 +23,8 @@ Migrasikan Bloom dari Tauri + React ke host Slint secara bertahap, sambil menjag
 
 ## Change Log
 
+- #045: `./build-installer.ps1` membangun installer Ethra dan memilih sertifikat untuk identitas notifikasi dari store pengguna.
+
 - #039 B2: installer menambahkan Overlay dan memakai satu shortcut Bloom. Launcher mengelola umur Dock, Notch, Overlay dan Settings. Build release memakai GUI subsystem.
 
 - 2026-12-15: #009 membuktikan proses `ethra-overlay --perf-smoke` membuat HWND Windows yang terlihat dan responsif setelah setup; CUA tidak memasukkannya ke inventaris window. Koreksi ini mengubah diagnosis “tidak ada HWND” menjadi masalah observabilitas, tetapi bukan visual smoke PASS. Prasyarat #003 tetap `PENDING_MANUAL`; Notch belum boleh dimulai.

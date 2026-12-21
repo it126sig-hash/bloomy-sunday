@@ -10,6 +10,7 @@
 
 | Urutan | Tanggal | Modul / Area | Mode / Tier | Judul Pekerjaan | Status | Work Doc / Referensi | Commit |
 |---|---|---|---|---|---|---|---|
+| `#045` | `2026-12-21` | Ethra installer | `FEATURE` / `LITE` | Satu perintah build installer dengan signing notifikasi | Skrip root memilih sertifikat sesuai manifest, membangun kedua executable dan menjalankan NSIS. | [release checklist](../RELEASE_CHECKLIST.md) | - |
 | `#044` | `2026-12-21` | Notch Slint | UI_POLISH / LITE | Ikon, teks berjalan dan batas merah baterai | COMPLETED — QA PASS | [modul](./modules/notch/MODULE.md) | LITE |
 | `#042` | `2026-12-21` | Notch Slint | `BUGFIX + FEATURE + UI_POLISH` / `FULL` | Pratinjau notifikasi dan kontrol Windows | `COMPLETED` — QA PASS, 149 tes | [plan #042](../implementation_plan-042-notch.md), [work doc #042](./2026-12-21-042-notch.md) | `077083f` |
 | `#040` | `2026-12-21` | Installer / Dock / Notch | `BUGFIX` / `FULL` | Nama Ethra, Task View, dan notifikasi Notch | Upgrade, style HWND, toast sintetis dan 212 tes PASS. Kartu Win+Tab belum teramati. | [plan #040](../implementation_plan-040-ethra-task-view-notifications.md), [work doc #040](./2026-12-21-040-ethra-task-view-notifications.md) | `29195ab` |

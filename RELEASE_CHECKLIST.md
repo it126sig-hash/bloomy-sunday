@@ -54,6 +54,11 @@ silently. Run this checklist for every release, every time.
 
 ## Slint migration installer pilot
 
+Run `./build-installer.ps1` from the repository root in PowerShell to build Ethra
+and Overlay, sign the notification identity package using a matching certificate
+in the current user's Personal store, and write the installer and checksum to
+`artifacts/`. Set `ETHRA_SIGNING_THUMBPRINT` to select a specific certificate.
+
 The manual **Slint installer** workflow creates a temporary Actions artifact;
 it does not publish a stable release or replace the Tauri release workflow.
 
