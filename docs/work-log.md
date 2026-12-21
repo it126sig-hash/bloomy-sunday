@@ -10,6 +10,7 @@
 
 | Urutan | Tanggal | Modul / Area | Mode / Tier | Judul Pekerjaan | Status | Work Doc / Referensi | Commit |
 |---|---|---|---|---|---|---|---|
+| `#037` | `2026-12-21` | Dock Slint | `FEATURE + BUGFIX` / `FULL` | System Tray dan lonceng Dock | `COMPLETED` — QA statis dan fixture lulus | [Rencana #037](../bugfix_plan-037-dock-system-tray.md), [work doc #037](./2026-12-21-037-dock-system-tray.md) | A `68da0bf`, B di work doc |
 | `#036` | `2026-12-21` | Dock Slint | `BUGFIX + UI_POLISH` / `FULL` | Kontur sambungan, animasi panel sistem, dan jam kalender | `COMPLETED` — QA PASS dan fixture WGPU lulus | [Rencana #036](../bugfix_plan-036-dock-panel-morph.md), [work doc #036](./2026-12-21-036-dock-panel-morph.md) | A `c141d3f`, A2 `b470a96`, B `a846901` |
 | `#035` | `2026-12-21` | Dock Slint | `FEATURE` / `FULL` | Panel sistem, kalender dan notifikasi Windows | `COMPLETED` — QA PASS, klik langsung di Windows belum diuji | [Rencana #035](../implementation_plan-035-dock-quick-panels.md), [work doc #035](./2026-12-21-035-dock-quick-panels.md) | A `abbf8d1`, B `1970f78`, C `298b2be` |
 | `#034` | `2026-12-21` | Dock Slint | BUGFIX / LITE | Perbaiki tanda pada badge pin | COMPLETED · QA PASS | [Modul Dock](./modules/dock/MODULE.md) | Checkpoint LITE |
@@ -54,6 +55,11 @@
 ---
 
 ## Rincian Pekerjaan yang Sudah Dikerjakan
+
+### `#037` — `[2026-12-21]` System Tray dan lonceng Dock
+
+- Panah rail membuka tab System Tray (ID 5), dengan grid lima kolom dan animasi panel sistem. Worker menyajikan ikon native dan mengirim aksi melalui UI Automation tanpa mengubah style Explorer atau menyuntikkan klik. Lonceng menunda `Win+N` hingga callback input Slint selesai dan memakai jeda minimum 450 ms antarpemanggilan.
+- QA statis lulus. Fixture WGPU merender 22 entri contoh dan enumerasi Windows baca-saja memperoleh 22 dari 22 ikon. Aktivasi, menu tray, dan lonceng belum diuji langsung di Windows. Crash yang dilaporkan belum berhasil direproduksi.
 
 ### `#036` — `[2026-12-21]` Kontur sambungan, animasi panel sistem, dan jam kalender
 

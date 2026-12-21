@@ -17,3 +17,5 @@ Uji manual tersisa di Windows dengan `ethra-app --dock`
 1. Buka panah, pindah tab lalu kembali. Periksa morph dan refresh ikon.
 2. Klik kiri dan kanan ikon, tutup menu dan periksa pemulihan taskbar setelah keluar.
 3. Klik lonceng saat panel tertutup dan terbuka, lalu klik cepat berulang. Pastikan pusat notifikasi terbuka dan Dock tetap berjalan. Crash awal belum berhasil direproduksi.
+
+Fase C memverifikasi 68da0bf dan 8df9467. Cargo check, Clippy, 141 tes (59 + 82), build debug ethra-app dan diff-check lulus. Dua peringatan Clippy lama di audio.rs dan weather.rs.
