@@ -17,7 +17,9 @@ export component DockWindow inherits Window {
     title: "Bloom Dock";
     no-frame: true;
     background: transparent;
-    preferred-width: 64px;
+    preferred-width: 48px;
+    private property <length> tile-width: Math.clamp(root.width - 8px, 32px, 48px);
+    private property <length> icon-size: root.tile-width / 2;
     preferred-height: 900px;
 
     in property <[DockEntry]> apps: [];
@@ -31,16 +33,7 @@ export component DockWindow inherits Window {
     Rectangle {
         width: parent.width;
         height: parent.height;
-        background: #050505;
-
-        // Subtle right divider separating the dock rail from the desktop
-        Rectangle {
-            x: parent.width - 1px;
-            y: 0;
-            width: 1px;
-            height: parent.height;
-            background: EthraTheme.notch-border;
-        }
+        background: #000;
 
         VerticalLayout {
             x: 0;
@@ -106,12 +99,10 @@ export component DockWindow inherits Window {
                 HorizontalLayout {
                     alignment: center;
                     Rectangle {
-                        width: 44px;
+                        width: root.tile-width;
                         height: Math.min(root.height * 0.52, Math.max(48px, root.apps.length * 36px + 18px));
-                        border-radius: 22px;
-                        background: #141416;
-                        border-width: 1px;
-                        border-color: #ffffff14;
+                        border-radius: self.width / 2;
+                        background: #141414;
                         clip: true;
 
                         ScrollView {
@@ -138,7 +129,7 @@ export component DockWindow inherits Window {
                                     }
 
                                     tile := Rectangle {
-                                        width: 42px;
+                                        width: root.tile-width;
                                         height: 34px;
                                         property <bool> hovered: item-touch.has-hover || pin-touch.has-hover;
                                         changed hovered => {
@@ -149,34 +140,19 @@ export component DockWindow inherits Window {
                                             }
                                         }
 
-                                        // Soft rounded highlight for focused/hovered app
                                         Rectangle {
-                                            x: 5px;
-                                            y: 1px;
-                                            width: 32px;
-                                            height: 32px;
-                                            border-radius: 9px;
-                                            background: app.focused ? #ffffff18 : tile.hovered ? #ffffff0f : transparent;
-                                            border-width: app.focused ? 1px : 0px;
-                                            border-color: #e2869b60;
-
-                                            animate background, border-color {
-                                                duration: 140ms;
-                                            }
+                                            x: (parent.width - self.width) / 2;
+                                            y: (parent.height - self.height) / 2;
+                                            width: root.icon-size + 7px;
+                                            height: self.width;
+                                            border-radius: 7px;
+                                            background: app.focused ? #454545 : tile.hovered ? #363636 : #222;
+                                            animate background { duration: 140ms; }
                                         }
 
-                                        // Left-edge active/running indicator
-                                        if app.focused: Rectangle {
-                                            x: 1px;
-                                            y: 11px;
-                                            width: 2.5px;
-                                            height: 12px;
-                                            border-radius: 1.5px;
-                                            background: EthraTheme.accent;
-                                        }
-                                        if app.running && !app.focused: Rectangle {
-                                            x: 1.5px;
-                                            y: 15.5px;
+                                        if app.running: Rectangle {
+                                            x: (tile.width - root.icon-size - 7px) / 4 - self.width / 2;
+                                            y: (tile.height - self.height) / 2;
                                             width: 3px;
                                             height: 3px;
                                             border-radius: 1.5px;
@@ -188,18 +164,18 @@ export component DockWindow inherits Window {
                                         }
 
                                         if app.has-icon: Image {
-                                            x: 9px;
-                                            y: 5px;
-                                            width: 24px;
-                                            height: 24px;
+                                            x: (tile.width - self.width) / 2;
+                                            y: (tile.height - self.height) / 2;
+                                            width: root.icon-size;
+                                            height: root.icon-size;
                                             source: app.icon;
                                             image-fit: contain;
                                         }
                                         if !app.has-icon: Rectangle {
-                                            x: 9px;
-                                            y: 5px;
-                                            width: 24px;
-                                            height: 24px;
+                                            x: (tile.width - self.width) / 2;
+                                            y: (tile.height - self.height) / 2;
+                                            width: root.icon-size;
+                                            height: root.icon-size;
                                             border-radius: 7px;
                                             background: #2b2b32;
 
@@ -215,7 +191,7 @@ export component DockWindow inherits Window {
 
                                         // Hover-only pin/unpin corner badge
                                         Rectangle {
-                                            x: 27px;
+                                            x: tile.width - self.width - 1px;
                                             y: 0px;
                                             width: 13px;
                                             height: 13px;
@@ -228,7 +204,7 @@ export component DockWindow inherits Window {
                                             animate opacity { duration: 120ms; }
 
                                             Text {
-                                                text: app.pinned ? "•" : "+";
+                                                text: app.pinned ? "â€¢" : "+";
                                                 color: #ffffff;
                                                 font-size: 9px;
                                                 horizontal-alignment: center;
@@ -307,16 +283,14 @@ export component DockWindow inherits Window {
                 HorizontalLayout {
                     alignment: center;
                     Rectangle {
-                        width: 40px;
-                        border-radius: 20px;
-                        background: #141416;
-                        border-width: 1px;
-                        border-color: #ffffff14;
+                        width: Math.min(root.tile-width, 36px);
+                        border-radius: self.width / 2;
+                        background: #141414;
 
                         VerticalLayout {
                             padding-top: 10px;
                             padding-bottom: 10px;
-                            spacing: 11px;
+                            spacing: 8px;
                             alignment: center;
 
                             HorizontalLayout {
@@ -382,7 +356,7 @@ export component DockWindow inherits Window {
                     }
                 }
 
-                // Vertical stacked clock (HH / ••• / MM)
+                // Vertical stacked clock (HH / â€¢â€¢â€¢ / MM)
                 VerticalLayout {
                     spacing: 2px;
                     alignment: center;
@@ -390,7 +364,7 @@ export component DockWindow inherits Window {
                     Text {
                         text: root.clock-hour;
                         color: #ffffff;
-                        font-size: 13px;
+                        font-size: 12px;
                         font-weight: 700;
                         horizontal-alignment: center;
                     }
@@ -421,7 +395,7 @@ export component DockWindow inherits Window {
                     Text {
                         text: root.clock-minute;
                         color: #ffffff;
-                        font-size: 13px;
+                        font-size: 12px;
                         font-weight: 700;
                         horizontal-alignment: center;
                     }

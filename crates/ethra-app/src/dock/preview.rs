@@ -1,13 +1,14 @@
-use super::{CapturedDockPreview, DockPreviewWorker, RenderItem};
-use crate::{DockPreviewRow, DockPreviewWindow, DockWindow, rgba_to_slint_image};
+use super::{CapturedDockPreview, DockPreviewWorker, LiveSettings, RenderItem};
+use crate::{rgba_to_slint_image, DockPreviewRow, DockPreviewWindow, DockWindow};
 use ethra_core::dock::item_key;
 use ethra_win32::window::{apply_overlay_styles, get_target_monitor_rect, hwnd_from_handle};
-use slint::winit_030::{WinitWindowAccessor, winit::platform::windows::WindowExtWindows};
+use slint::winit_030::{winit::platform::windows::WindowExtWindows, WinitWindowAccessor};
 use slint::{ComponentHandle, Model, PhysicalPosition, PhysicalSize, Timer, TimerMode, VecModel};
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::rc::Rc;
-use std::sync::{Arc, Mutex, mpsc::Receiver};
+use std::sync::atomic::Ordering;
+use std::sync::{mpsc::Receiver, Arc, Mutex};
 use std::time::{Duration, Instant};
 use windows::Win32::Foundation::{POINT, RECT};
 use windows::Win32::UI::WindowsAndMessaging::{GetCursorPos, GetWindowRect};
@@ -40,6 +41,7 @@ struct Target {
 }
 
 struct Preview {
+    live: Arc<LiveSettings>,
     popup: DockPreviewWindow,
     timer: Timer,
     groups: Groups,
@@ -50,13 +52,17 @@ struct Preview {
     hide_at: Option<Instant>,
 }
 
-pub(super) fn install(dock: &DockWindow) -> Result<Groups, slint::PlatformError> {
+pub(super) fn install(
+    dock: &DockWindow,
+    live: Arc<LiveSettings>,
+) -> Result<Groups, slint::PlatformError> {
     let groups = Groups::default();
     let (worker, results) = DockPreviewWorker::new();
     let popup = DockPreviewWindow::new()?;
     let rows = Rc::new(VecModel::default());
     popup.set_rows(rows.clone().into());
     let preview = Rc::new(RefCell::new(Preview {
+        live,
         popup,
         timer: Timer::default(),
         groups: groups.clone(),
@@ -105,6 +111,9 @@ pub(super) fn install(dock: &DockWindow) -> Result<Groups, slint::PlatformError>
 
 impl Preview {
     fn enter(&mut self, key: &str, center_y: f32) {
+        if !self.live.preview_enabled.load(Ordering::Relaxed) {
+            return;
+        }
         if let Some(target) = &mut self.target {
             if target.key == key {
                 target.center_y = center_y;
@@ -140,6 +149,9 @@ impl Preview {
             self.rows.set_vec(Vec::new());
             self.hide_at = None;
         }
+        if self.target.is_some() && !self.live.preview_enabled.load(Ordering::Relaxed) {
+            self.close();
+        }
         let Some(target) = &mut self.target else {
             if self.hide_at.is_none() {
                 self.timer.stop();
@@ -152,6 +164,13 @@ impl Preview {
         };
         let scale = dock.window().scale_factor();
         let center = rail.top + (target.center_y * scale).round() as i32;
+        if self.popup.get_opened()
+            && window_rect(self.popup.window()).is_some_and(|rect| rect.left != rail.right)
+            && !show(&self.popup, rail.right, center, scale, target.windows.len())
+        {
+            self.close();
+            return;
+        }
         // Slint can replace a hovered tile on model refresh without a leave event.
         // Track both native surfaces, including the gap crossed on the way to a card.
         let mut point = POINT::default();
@@ -243,9 +262,10 @@ fn contains(rect: RECT, point: POINT) -> bool {
 
 fn over_tile(rail: RECT, center: i32, scale: f32, point: POINT) -> bool {
     let x = (rail.left + rail.right) / 2;
-    // The tile in dock.slint is 42x34 logical pixels.
+    // Match the responsive tile in dock.slint.
+    let tile_width = ((rail.right - rail.left) as f32 / scale - 8.0).clamp(32.0, 48.0);
     contains(rail, point)
-        && (point.x - x).abs() <= (21.0 * scale).ceil() as i32
+        && (point.x - x).abs() <= (tile_width * scale / 2.0).ceil() as i32
         && (point.y - center).abs() <= (17.0 * scale).ceil() as i32
 }
 

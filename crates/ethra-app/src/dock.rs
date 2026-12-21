@@ -1,6 +1,6 @@
 mod preview;
 
-use crate::dock_model::{DockItem, combine_apps, item_signature};
+use crate::dock_model::{combine_apps, item_signature, DockItem};
 use crate::{DockEntry, DockWindow};
 use ethra_core::dock::{
     default_pinned_apps_path, group_windows, item_key, load_pinned_apps, save_pinned_apps,
@@ -10,7 +10,7 @@ use ethra_core::types::RgbaImageData;
 use ethra_win32::appbar::DockAppBar;
 use ethra_win32::dock_windows::get_dock_windows;
 use ethra_win32::icon::get_window_icon_rgba;
-use ethra_win32::taskbar::{TaskbarLease, recover_stale_marker};
+use ethra_win32::taskbar::{recover_stale_marker, TaskbarLease};
 use ethra_win32::thumbnail::capture_hwnd_rgba;
 use ethra_win32::window::{
     apply_overlay_styles, get_monitor_count, get_target_monitor_rect, hwnd_from_handle,
@@ -20,22 +20,22 @@ use slint::{
     CloseRequestResponse, ComponentHandle, Image, ModelRc, PhysicalPosition, Rgba8Pixel,
     SharedPixelBuffer, SharedString, Timer, TimerMode, VecModel,
 };
-use std::cell::{Cell, RefCell};
+use std::cell::RefCell;
 use std::error::Error;
 use std::rc::Rc;
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicI32, AtomicU64, Ordering};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError};
 use std::sync::{Arc, Condvar, Mutex};
 use std::thread;
 use std::time::Duration;
-use windows::Win32::Foundation::{CloseHandle, ERROR_ALREADY_EXISTS, GetLastError, HANDLE, RECT};
+use windows::core::w;
+use windows::Win32::Foundation::{CloseHandle, GetLastError, ERROR_ALREADY_EXISTS, HANDLE, RECT};
 use windows::Win32::System::SystemInformation::GetLocalTime;
 use windows::Win32::System::Threading::{CreateMutexW, ReleaseMutex};
 use windows::Win32::UI::WindowsAndMessaging::{
-    GetForegroundWindow, GetWindowRect, HWND_TOPMOST, SWP_FRAMECHANGED, SWP_NOACTIVATE,
-    SetWindowPos,
+    GetForegroundWindow, GetWindowRect, SetWindowPos, HWND_TOPMOST, SWP_FRAMECHANGED,
+    SWP_NOACTIVATE,
 };
-use windows::core::w;
 
 struct DockInstanceGuard(HANDLE);
 
@@ -59,14 +59,32 @@ impl Drop for DockInstanceGuard {
     }
 }
 
-fn dock_width(window: &DockWindow) -> i32 {
-    ((64.0 * window.window().scale_factor() as f64).round() as i32).max(1)
+struct LiveSettings {
+    logical_width: AtomicI32,
+    preview_enabled: AtomicBool,
 }
 
-fn position_dock_window(window: &DockWindow) -> bool {
+impl LiveSettings {
+    fn refresh(&self, settings: &ethra_core::settings::RawSettings) {
+        let width = settings
+            .get("bloom-dock-width")
+            .and_then(|value| value.parse::<i32>().ok())
+            .unwrap_or(48)
+            .clamp(40, 64);
+        self.logical_width.store(width, Ordering::Relaxed);
+        self.preview_enabled.store(
+            settings
+                .get("bloom-dock-preview-enabled")
+                .is_none_or(|v| v != "false"),
+            Ordering::Relaxed,
+        );
+    }
+}
+
+fn position_dock_window(window: &DockWindow, width: i32) -> bool {
     // The shell reservation can start inside the monitor. The window never does.
     let bounds = get_target_monitor_rect(Some("primary"));
-    let (x, y, width, height) = (bounds.x, bounds.y, dock_width(window), bounds.height.max(1));
+    let (x, y, height) = (bounds.x, bounds.y, bounds.height.max(1));
     let handle = window.window().window_handle();
     let Some(hwnd) = hwnd_from_handle(&handle) else {
         return false;
@@ -87,7 +105,7 @@ fn position_dock_window(window: &DockWindow) -> bool {
         if GetWindowRect(hwnd, &mut actual).is_ok() {
             return actual.left == x
                 && actual.top == y
-                && (actual.right - actual.left) >= width - 1
+                && actual.right - actual.left == width
                 && (actual.bottom - actual.top) >= height - 2;
         }
     }
@@ -174,9 +192,9 @@ impl DockPreviewWorker {
             let request = {
                 let (lock, changed) = &*worker_queue;
                 let Ok(state) = lock.lock() else { return };
-                let mut state = match changed.wait_while(state, |state| {
-                    state.pending.is_none() && !state.stopping
-                }) {
+                let mut state = match changed
+                    .wait_while(state, |state| state.pending.is_none() && !state.stopping)
+                {
                     Ok(state) => state,
                     Err(_) => return,
                 };
@@ -252,7 +270,7 @@ impl Drop for DockPreviewWorker {
     }
 }
 
-fn read_items() -> Vec<DockItem> {
+fn read_items(live: Option<&LiveSettings>) -> Vec<DockItem> {
     let pins = default_pinned_apps_path()
         .and_then(|path| load_pinned_apps(&path))
         .unwrap_or_else(|error| {
@@ -261,6 +279,9 @@ fn read_items() -> Vec<DockItem> {
         });
     let separate_profiles = load_default_raw_settings()
         .map(|settings| {
+            if let Some(live) = live {
+                live.refresh(&settings);
+            }
             settings
                 .get("bloom-dock-separate-browser-profiles")
                 .is_none_or(|value| value != "false")
@@ -341,7 +362,14 @@ pub fn run() -> Result<(), Box<dyn Error>> {
     }
 
     let window = DockWindow::new()?;
-    let preview_groups = preview::install(&window)?;
+    let live = Arc::new(LiveSettings {
+        logical_width: AtomicI32::new(48),
+        preview_enabled: AtomicBool::new(true),
+    });
+    if let Ok(settings) = load_default_raw_settings() {
+        live.refresh(&settings);
+    }
+    let preview_groups = preview::install(&window, live.clone())?;
     update_clock(&window);
     let clock_timer = Timer::default();
     let weak_clock_window = window.as_weak();
@@ -355,7 +383,7 @@ pub fn run() -> Result<(), Box<dyn Error>> {
         native_window.set_skip_taskbar(true);
     });
     window.on_activate_app(|key| {
-        let Some(item) = read_items()
+        let Some(item) = read_items(None)
             .into_iter()
             .find(|item| item_key(&item.app) == key.as_str())
         else {
@@ -374,7 +402,7 @@ pub fn run() -> Result<(), Box<dyn Error>> {
         }
     });
     window.on_toggle_pin(|key| {
-        let items = read_items();
+        let items = read_items(None);
         let Some(app) = items
             .iter()
             .find(|item| item_key(&item.app) == key.as_str())
@@ -425,42 +453,34 @@ pub fn run() -> Result<(), Box<dyn Error>> {
     window.show()?;
     let native_owners = Rc::new(RefCell::new(NativeDockOwners::default()));
     let fatal_startup_error = Rc::new(RefCell::new(None::<String>));
-    let takeover_attempted = Rc::new(Cell::new(false));
-    let attempts = Rc::new(Cell::new(0_u8));
-    let stable_ticks = Rc::new(Cell::new(0_u8));
-    // Winit may apply its initial placement after `show`; apply overlay styles,
-    // register the AppBar once HWND is ready, and reassert left-edge bounds until
-    // GetWindowRect confirms alignment across startup layout ticks.
-    let startup_position_timer = Timer::default();
-    let timer_handle = Rc::new(RefCell::new(startup_position_timer));
+    // Winit can reapply initial bounds. Verify three ticks after startup or
+    // a width/DPI change, then skip all native calls until the next change.
+    let geometry_timer = Timer::default();
+    let geometry = live.clone();
+    let mut takeover_pending = takeover_requested;
+    let mut applied_width = 0;
+    let mut attempts = 0;
+    let mut stable_ticks = 0;
     let weak_window = window.as_weak();
     let startup_owners = Rc::clone(&native_owners);
     let startup_error = Rc::clone(&fatal_startup_error);
     let marker_for_startup = marker.clone();
-    let takeover_flag = Rc::clone(&takeover_attempted);
-    let attempts_for_startup = Rc::clone(&attempts);
-    let stable_for_startup = Rc::clone(&stable_ticks);
-    let timer_for_stop = Rc::clone(&timer_handle);
-    timer_handle.borrow().start(
+    geometry_timer.start(
         TimerMode::Repeated,
         Duration::from_millis(120),
         move || {
-            let attempt = attempts_for_startup.get().saturating_add(1);
-            attempts_for_startup.set(attempt);
-            let Some(window) = weak_window.upgrade() else {
-                timer_for_stop.borrow().stop();
+            let Some(window) = weak_window.upgrade() else { return };
+            let logical = geometry.logical_width.load(Ordering::Relaxed);
+            let width = (logical as f32 * window.window().scale_factor()).round() as i32;
+            if applied_width == width && (stable_ticks >= 3 || attempts >= 16) {
                 return;
-            };
+            }
             let Some(hwnd) = hwnd_from_handle(&window.window().window_handle()) else {
-                if attempt >= 16 {
-                    eprintln!("Dock HWND unavailable after startup; taskbar remains visible");
-                    timer_for_stop.borrow().stop();
-                }
                 return;
             };
-
-            if takeover_requested && !takeover_flag.get() {
-                takeover_flag.set(true);
+            if applied_width != width {
+                attempts = 0;
+                stable_ticks = 0;
                 let monitor = get_target_monitor_rect(Some("primary"));
                 let monitor_rect = RECT {
                     left: monitor.x,
@@ -468,16 +488,28 @@ pub fn run() -> Result<(), Box<dyn Error>> {
                     right: monitor.x + monitor.width,
                     bottom: monitor.y + monitor.height,
                 };
-                if let (Some(marker), Ok(executable)) = (
+                if let Some(appbar) = startup_owners.borrow_mut().appbar.as_mut() {
+                    if let Err(error) = appbar.set_left_width(monitor_rect, width) {
+                        eprintln!("Dock resize failed: {error}");
+                        if let Err(error) = appbar.set_left_width(monitor_rect, applied_width) {
+                            *startup_error.borrow_mut() = Some(format!("Dock rollback failed: {error}"));
+                            let _ = slint::quit_event_loop();
+                        }
+                        return;
+                    }
+                }
+                applied_width = width;
+                if let (true, Some(marker), Ok(executable)) = (takeover_pending,
                     marker_for_startup.as_deref(),
                     std::env::current_exe(),
                 ) {
+                    takeover_pending = false;
                     // Query the shell only after the protected takeover. A failed
                     // registration drops the lease before checking for rollback.
                     let takeover = TaskbarLease::acquire(marker, &executable)
                         .map_err(|error| error.to_string())
                         .and_then(|lease| {
-                            let appbar = DockAppBar::register_left(hwnd, monitor_rect, dock_width(&window))?;
+                            let appbar = DockAppBar::register_left(hwnd, monitor_rect, width)?;
                             Ok(NativeDockOwners { appbar: Some(appbar), taskbar: Some(lease) })
                         });
                     match takeover {
@@ -488,7 +520,6 @@ pub fn run() -> Result<(), Box<dyn Error>> {
                             );
                             eprintln!("{message}");
                             *startup_error.borrow_mut() = Some(message);
-                            timer_for_stop.borrow().stop();
                             let _ = slint::quit_event_loop();
                             return;
                         }
@@ -499,18 +530,14 @@ pub fn run() -> Result<(), Box<dyn Error>> {
                 }
             }
 
-            if position_dock_window(&window) {
-                let stable = stable_for_startup.get().saturating_add(1);
-                stable_for_startup.set(stable);
-                if stable >= 3 {
-                    timer_for_stop.borrow().stop();
-                }
+            attempts += 1;
+            if position_dock_window(&window, width) {
+                stable_ticks += 1;
             } else {
-                stable_for_startup.set(0);
-            }
-
-            if attempt >= 16 {
-                timer_for_stop.borrow().stop();
+                stable_ticks = 0;
+                if attempts == 16 {
+                    eprintln!("Dock position did not stabilize at width {width}");
+                }
             }
         },
     );
@@ -527,7 +554,7 @@ pub fn run() -> Result<(), Box<dyn Error>> {
             move || {
                 let mut last_signature = None;
                 loop {
-                    let items = read_items();
+                    let items = read_items(Some(&live));
                     let signature = item_signature(&items);
                     if last_signature.as_ref() != Some(&signature) {
                         last_signature = Some(signature);
