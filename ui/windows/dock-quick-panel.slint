@@ -205,6 +205,7 @@ component SettingLevel inherits Rectangle {
     in property <image> icon;
     callback change(int);
 
+    changed level => { slider.value = Math.max(0, root.level); }
     height: 47px;
     background: #131313;
     border-radius: 9px;
@@ -233,7 +234,7 @@ component SettingLevel inherits Rectangle {
             value: Math.max(0, root.level);
             enabled: root.level >= 0;
             accessible-label: root.label;
-            released(value) => { root.change(Math.round(value)); }
+            changed(value) => { root.change(Math.round(value)); }
         }
     }
 }
@@ -320,7 +321,7 @@ export component DockQuickPanelWindow inherits Window {
     in property <string> status-message;
     in property <int> battery-percent: -1;
     in property <bool> battery-charging;
-    in property <int> volume;
+    in property <int> volume: -1;
     in property <int> brightness: -1;
     in property <string> calendar-label;
     in property <string> calendar-clock;

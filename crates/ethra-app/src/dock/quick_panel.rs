@@ -39,7 +39,54 @@ const RAIL_POLL: Duration = Duration::from_millis(250);
 const TRAY_TAB: i32 = 5;
 const NOTIFICATION_REPEAT: Duration = Duration::from_millis(450);
 
+// Delay writes until rapid pointer or key changes settle. Each control keeps
+// its own final value, even when the panel closes before the next tick.
+#[derive(Default)]
+struct LevelInput {
+    pending: Option<i32>,
+    changed: Option<Instant>,
+}
+
+impl LevelInput {
+    fn edit(&mut self, level: i32) {
+        self.pending = Some(level.clamp(0, 100));
+        self.changed = Some(Instant::now());
+    }
+
+    fn take_ready(&mut self, now: Instant) -> Option<i32> {
+        if now.duration_since(self.changed?) < Duration::from_millis(65) {
+            return None;
+        }
+        let level = self.pending.take()?;
+        self.changed = Some(now);
+        Some(level)
+    }
+
+    fn accepts_snapshot(&self, now: Instant) -> bool {
+        self.pending.is_none()
+            && self
+                .changed
+                .is_none_or(|time| now.duration_since(time) >= Duration::from_millis(450))
+    }
+}
+
+#[test]
+fn slider_edits_keep_latest_value_and_ignore_overlapping_poll() {
+    let mut input = LevelInput::default();
+    input.edit(10);
+    input.edit(85);
+    let start = input.changed.unwrap();
+    assert_eq!(input.take_ready(start), None);
+    let sent = start + Duration::from_millis(100);
+    assert_eq!(input.take_ready(sent), Some(85));
+    assert_eq!(input.take_ready(sent), None);
+    assert!(!input.accepts_snapshot(sent));
+    assert!(input.accepts_snapshot(sent + Duration::from_secs(1)));
+}
+
 pub(super) struct QuickPanel {
+    volume: LevelInput,
+    brightness: LevelInput,
     window: DockQuickPanelWindow,
     system: DockQuickSystem,
     tray: TrayWorker,
@@ -142,6 +189,8 @@ pub(super) fn install(
     popup.set_bluetooth_rows(bluetooth_rows.clone().into());
     popup.set_power_rows(power_rows.clone().into());
     let panel = Rc::new(RefCell::new(QuickPanel {
+        volume: LevelInput::default(),
+        brightness: LevelInput::default(),
         window: popup.clone_strong(),
         system: DockQuickSystem::start()?,
         tray: TrayWorker::start(tray_host)?,
@@ -250,14 +299,18 @@ pub(super) fn install(
     let weak = Rc::downgrade(&panel);
     popup.on_change_volume(move |level| {
         if let Some(panel) = weak.upgrade() {
-            panel.borrow_mut().send(QuickCommand::SetVolume(level));
+            let mut panel = panel.borrow_mut();
+            panel.volume.edit(level);
+            panel.window.set_volume(level);
         }
     });
 
     let weak = Rc::downgrade(&panel);
     popup.on_change_brightness(move |level| {
         if let Some(panel) = weak.upgrade() {
-            panel.borrow_mut().send(QuickCommand::SetBrightness(level));
+            let mut panel = panel.borrow_mut();
+            panel.brightness.edit(level);
+            panel.window.set_brightness(level);
         }
     });
 
@@ -351,6 +404,13 @@ impl QuickPanel {
     }
 
     fn tick(&mut self, dock: &DockWindow) {
+        let now = Instant::now();
+        if let Some(value) = self.volume.take_ready(now) {
+            self.send(QuickCommand::SetVolume(value));
+        }
+        if let Some(value) = self.brightness.take_ready(now) {
+            self.send(QuickCommand::SetBrightness(value));
+        }
         let tray_events: Vec<_> = self.tray.drain().collect();
         for event in tray_events {
             self.apply_tray_event(dock, event);
@@ -509,11 +569,14 @@ impl QuickPanel {
             Some(QuickTab::Control) => {
                 self.window
                     .set_wifi_name(snapshot.wifi_name.unwrap_or_default().into());
-                if let Some(volume) = snapshot.volume {
-                    self.window.set_volume(volume);
+                let now = Instant::now();
+                if self.volume.accepts_snapshot(now) {
+                    self.window.set_volume(snapshot.volume.unwrap_or(-1));
                 }
-                self.window
-                    .set_brightness(snapshot.brightness.unwrap_or(-1));
+                if self.brightness.accepts_snapshot(now) {
+                    self.window
+                        .set_brightness(snapshot.brightness.unwrap_or(-1));
+                }
             }
             _ => (),
         }
