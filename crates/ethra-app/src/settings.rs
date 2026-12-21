@@ -1012,7 +1012,7 @@ pub fn run(managed: bool) -> Result<(), Box<dyn Error>> {
     let window = SettingsWindow::new()?;
     refresh_entries(&window, &path, &descriptors)?;
 
-    match ethra_win32::autostart::is_enabled() {
+    match ethra_win32::autostart::ethra_is_enabled() {
         Ok(enabled) => window.set_autostart_enabled(enabled),
         Err(error) => {
             window.set_autostart_enabled(false);
@@ -1023,15 +1023,15 @@ pub fn run(managed: bool) -> Result<(), Box<dyn Error>> {
     let window_weak = window.as_weak();
     window.on_autostart_changed(move |enabled| {
         if let Some(window) = window_weak.upgrade() {
-            match ethra_win32::autostart::set_enabled(enabled) {
+            match ethra_win32::autostart::set_ethra_enabled(enabled) {
                 Ok(()) => {
                     window.set_autostart_enabled(enabled);
                     set_status(
                         &window,
                         if enabled {
-                            "Bloom will start when you sign in."
+                            "Ethra will start when you sign in."
                         } else {
-                            "Bloom will no longer start when you sign in."
+                            "Ethra will no longer start when you sign in."
                         },
                     );
                 }

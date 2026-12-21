@@ -153,10 +153,10 @@ pub(crate) fn create_tray_icon(mode: TrayMenuMode) -> Result<TrayIcon, Box<dyn E
         TrayMenuMode::Settings => (
             "show-settings",
             "Show Settings",
-            "Quit Bloom",
-            "Bloom Settings",
+            "Quit Ethra",
+            "Ethra Settings",
         ),
-        TrayMenuMode::Launcher => ("show-settings", "Open Settings", "Quit Bloom", "Bloom"),
+        TrayMenuMode::Launcher => ("show-settings", "Open Settings", "Quit Ethra", "Ethra"),
     };
     let build_tray_icon = || -> Result<TrayIcon, Box<dyn Error>> {
         let show_controls = MenuItem::with_id(show_id, show_label, true, None);

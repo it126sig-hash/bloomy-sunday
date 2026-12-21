@@ -38,14 +38,35 @@ jobs:
         run: choco install nsis --no-progress -y
 
       - name: Build per-user installer
+        id: installer
         shell: pwsh
-        run: ./scripts/build-slint-installer.ps1
+        env:
+          ETHRA_SIGNING_PFX: ${{ secrets.ETHRA_SIGNING_PFX }}
+          ETHRA_SIGNING_PASSWORD: ${{ secrets.ETHRA_SIGNING_PASSWORD }}
+        run: |
+          if ($env:ETHRA_SIGNING_PFX) {
+            $pfx = Join-Path $env:RUNNER_TEMP "ethra-signing.pfx"
+            try {
+              [IO.File]::WriteAllBytes($pfx, [Convert]::FromBase64String($env:ETHRA_SIGNING_PFX))
+              $password = ConvertTo-SecureString $env:ETHRA_SIGNING_PASSWORD -AsPlainText -Force
+              $cert = Import-PfxCertificate -FilePath $pfx -CertStoreLocation Cert:\CurrentUser\My -Password $password |
+                Where-Object HasPrivateKey | Select-Object -First 1
+              if (!$cert) { throw "The signing PFX does not contain a private key." }
+              ./scripts/build-slint-installer.ps1 -SigningThumbprint $cert.Thumbprint
+              "artifact=ethra-windows-x64" >> $env:GITHUB_OUTPUT
+            } finally {
+              if (Test-Path -LiteralPath $pfx) { Remove-Item -LiteralPath $pfx }
+            }
+          } else {
+            ./scripts/build-slint-installer.ps1
+            "artifact=ethra-windows-x64-without-notification-identity" >> $env:GITHUB_OUTPUT
+          }
 
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
-          name: bloom-slint-windows-x64
+          name: ${{ steps.installer.outputs.artifact }}
           path: |
-            artifacts/Bloom-Slint_*_x64-setup.exe
-            artifacts/Bloom-Slint_*_x64-setup.exe.sha256
+            artifacts/Ethra_*_x64-setup.exe
+            artifacts/Ethra_*_x64-setup.exe.sha256
           if-no-files-found: error
           retention-days: 30

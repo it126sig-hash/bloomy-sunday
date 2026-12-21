@@ -312,7 +312,7 @@ unsafe extern "system" fn enum_alttab_windows_proc(hwnd: HWND, lparam: LPARAM) -
 
     if matches!(
         title.as_str(),
-        "Program Manager" | "Bloom" | "Bloom Dock" | "Overlay" | "ETHRA Overlay"
+        "Program Manager" | "Bloom" | "Bloom Dock" | "Ethra Dock" | "Ethra Notch" | "Overlay" | "ETHRA Overlay"
     ) {
         return true.into();
     }

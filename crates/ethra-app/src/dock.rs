@@ -14,7 +14,8 @@ use ethra_win32::icon::get_window_icon_rgba;
 use ethra_win32::taskbar::{recover_stale_marker, TaskbarLease};
 use ethra_win32::thumbnail::capture_hwnd_rgba;
 use ethra_win32::window::{
-    apply_overlay_styles, get_monitor_count, get_target_monitor_rect, hwnd_from_handle,
+    apply_overlay_styles, exclude_from_shell_switchers, get_monitor_count, get_target_monitor_rect,
+    hwnd_from_handle,
 };
 use slint::winit_030::WinitWindowAccessor;
 use slint::{
@@ -90,6 +91,7 @@ fn position_dock_window(window: &DockWindow, width: i32) -> bool {
     let Some(hwnd) = hwnd_from_handle(&handle) else {
         return false;
     };
+    exclude_from_shell_switchers(hwnd);
     let matches = |actual: RECT| {
         actual.left == x
             && actual.top == y
@@ -467,6 +469,9 @@ pub fn run(managed: bool) -> Result<(), Box<dyn Error>> {
         .window()
         .set_position(PhysicalPosition::new(initial_monitor.x, initial_monitor.y));
     window.show()?;
+    if let Some(hwnd) = hwnd_from_handle(&window.window().window_handle()) {
+        apply_overlay_styles(hwnd);
+    }
     let native_owners = Rc::new(RefCell::new(NativeDockOwners::default()));
     let fatal_startup_error = Rc::new(RefCell::new(None::<String>));
     // Winit can reapply initial bounds. Verify three ticks after startup or

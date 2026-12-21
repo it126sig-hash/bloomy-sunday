@@ -10,6 +10,7 @@ const RUN_KEY: PCWSTR = w!("Software\\Microsoft\\Windows\\CurrentVersion\\Run");
 const STARTUP_APPROVED_RUN_KEY: PCWSTR =
     w!("Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\StartupApproved\\Run");
 const BLOOM_VALUE: PCWSTR = w!("bloom");
+const ETHRA_VALUE: PCWSTR = w!("Ethra");
 const MAX_REGISTRY_COMMAND_BYTES: u32 = 64 * 1024;
 
 struct RegistryKey(HKEY);
@@ -99,6 +100,21 @@ pub fn resolve_bloom_autostart_exe() -> Result<PathBuf, String> {
 
 /// Check whether the HKCU Run value points at a Bloom release executable.
 pub fn is_enabled() -> Result<bool, String> {
+    startup_is_enabled(BLOOM_VALUE, is_bloom_release_executable)
+}
+
+pub fn ethra_is_enabled() -> Result<bool, String> {
+    startup_is_enabled(ETHRA_VALUE, is_ethra_release_executable)
+}
+
+fn is_ethra_release_executable(path: &Path) -> bool {
+    path.file_name()
+        .is_some_and(|name| name.to_string_lossy().eq_ignore_ascii_case("ethra-app.exe"))
+        && !is_debug_path(path)
+        && path.is_file()
+}
+
+fn startup_is_enabled(value: PCWSTR, matches: fn(&Path) -> bool) -> Result<bool, String> {
     let key = unsafe {
         let mut key = HKEY::default();
         match RegOpenKeyExW(HKEY_CURRENT_USER, RUN_KEY, Some(0), KEY_READ, &mut key).ok() {
@@ -113,7 +129,7 @@ pub fn is_enabled() -> Result<bool, String> {
     unsafe {
         match RegQueryValueExW(
             key.0,
-            BLOOM_VALUE,
+            value,
             None,
             Some(&mut kind),
             None,
@@ -134,7 +150,7 @@ pub fn is_enabled() -> Result<bool, String> {
     unsafe {
         RegQueryValueExW(
             key.0,
-            BLOOM_VALUE,
+            value,
             None,
             Some(&mut kind),
             Some(bytes.as_mut_ptr()),
@@ -159,11 +175,29 @@ pub fn is_enabled() -> Result<bool, String> {
     let Some(executable) = executable_from_command(&command) else {
         return Ok(false);
     };
-    Ok(is_bloom_release_executable(&executable))
+    Ok(matches(&executable))
 }
 
 /// Enable or disable Bloom's per-user startup value.
 pub fn set_enabled(enabled: bool) -> Result<(), String> {
+    set_startup(BLOOM_VALUE, enabled, resolve_bloom_autostart_exe)
+}
+
+pub fn set_ethra_enabled(enabled: bool) -> Result<(), String> {
+    set_startup(ETHRA_VALUE, enabled, || {
+        let executable = std::env::current_exe().map_err(|error| error.to_string())?;
+        if cfg!(debug_assertions) || !is_ethra_release_executable(&executable) {
+            return Err("Install Ethra or run its release build to enable startup.".into());
+        }
+        Ok(executable)
+    })
+}
+
+fn set_startup(
+    value: PCWSTR,
+    enabled: bool,
+    resolve: impl FnOnce() -> Result<PathBuf, String>,
+) -> Result<(), String> {
     if !enabled {
         let key = unsafe {
             let mut key = HKEY::default();
@@ -176,7 +210,7 @@ pub fn set_enabled(enabled: bool) -> Result<(), String> {
             }
         };
         return unsafe {
-            match RegDeleteValueW(key.0, BLOOM_VALUE).ok() {
+            match RegDeleteValueW(key.0, value).ok() {
                 Ok(()) => Ok(()),
                 Err(error) if is_missing_registry_error(&error) => Ok(()),
                 Err(error) => Err(format!("Failed to remove Bloom autostart value: {error}")),
@@ -184,7 +218,7 @@ pub fn set_enabled(enabled: bool) -> Result<(), String> {
         };
     }
 
-    let executable = resolve_bloom_autostart_exe()?;
+    let executable = resolve()?;
     let command = format!("\"{}\"", executable.display());
     let wide: Vec<u16> = command.encode_utf16().chain(Some(0)).collect();
     let bytes = unsafe { std::slice::from_raw_parts(wide.as_ptr().cast::<u8>(), wide.len() * 2) };
@@ -197,7 +231,7 @@ pub fn set_enabled(enabled: bool) -> Result<(), String> {
         RegistryKey(key)
     };
     unsafe {
-        RegSetValueExW(key.0, BLOOM_VALUE, None, REG_SZ, Some(bytes))
+        RegSetValueExW(key.0, value, None, REG_SZ, Some(bytes))
             .ok()
             .map_err(|error| format!("Failed to write Bloom autostart value: {error}"))?;
     }
@@ -224,7 +258,7 @@ pub fn set_enabled(enabled: bool) -> Result<(), String> {
     if let Some(key) = startup_approved_key {
         let enabled_marker = [0x02, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
         unsafe {
-            let _ = RegSetValueExW(key.0, BLOOM_VALUE, None, REG_BINARY, Some(&enabled_marker));
+            let _ = RegSetValueExW(key.0, value, None, REG_BINARY, Some(&enabled_marker));
         }
     }
     Ok(())

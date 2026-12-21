@@ -130,7 +130,9 @@ impl WindowsNotificationService {
     {
         let (listener, status) = request.await?;
         if status == NotificationAccessStatus::Allowed {
-            self.start_listener(listener)?;
+            // A permission grant and event subscription are independent. Hosts
+            // can read snapshots even when Windows rejects the subscription.
+            let _ = self.start_listener(listener);
         }
         Ok(status)
     }
@@ -145,7 +147,7 @@ impl WindowsNotificationService {
         if access_status != UserNotificationListenerAccessStatus::Allowed {
             return Ok(Vec::new());
         }
-        self.start_listener(listener.clone())?;
+        let _ = self.start_listener(listener.clone());
         get_notifications(&listener)
     }
 
@@ -219,20 +221,22 @@ impl WindowsNotificationService {
                         return Ok(());
                     };
 
-                    if args.ChangeKind().ok() == Some(UserNotificationChangedKind::Added) {
-                        if let Ok(notification) = event_listener.GetNotification(notification_id) {
-                            if let Ok(notification) = parse_notification(&notification) {
-                                emit_best_effort(
-                                    sink.as_ref(),
-                                    ShellEvent::WindowsNotificationAdded(notification),
-                                );
+                    match args.ChangeKind() {
+                        Ok(UserNotificationChangedKind::Added) => {
+                            if let Ok(notification) = event_listener.GetNotification(notification_id) {
+                                if let Ok(notification) = parse_notification(&notification) {
+                                    emit_best_effort(
+                                        sink.as_ref(),
+                                        ShellEvent::WindowsNotificationAdded(notification),
+                                    );
+                                }
                             }
                         }
-                    } else {
-                        emit_best_effort(
+                        Ok(UserNotificationChangedKind::Removed) => emit_best_effort(
                             sink.as_ref(),
                             ShellEvent::WindowsNotificationRemoved(notification_id),
-                        );
+                        ),
+                        _ => {}
                     }
                     Ok(())
                 },

@@ -22,7 +22,9 @@ use ethra_win32::wifi::{
     WifiNotificationWatcher, connected_ssid, disconnect as disconnect_wifi,
     list_networks as list_wifi_networks, scan as scan_wifi_networks,
 };
-use ethra_win32::window::{apply_overlay_styles, get_target_monitor_rect, hwnd_from_handle};
+use ethra_win32::window::{
+    apply_overlay_styles, exclude_from_shell_switchers, get_target_monitor_rect, hwnd_from_handle,
+};
 use serde_json::{Value, json};
 use slint::winit_030::WinitWindowAccessor;
 use slint::{
@@ -308,15 +310,10 @@ fn trigger_notification_access_request(
     service: &Arc<WindowsNotificationService>,
     state: &Arc<Mutex<NotificationUiState>>,
     commands: &SyncSender<NotificationCommand>,
-    activate_and_fallback: bool,
 ) {
     let weak = window.as_weak();
-    let hwnd_and_style = if activate_and_fallback {
-        hwnd_from_handle(&window.window().window_handle())
-            .and_then(|hwnd| temporarily_allow_activation(hwnd).map(|style| (hwnd, style)))
-    } else {
-        None
-    };
+    let hwnd_and_style = hwnd_from_handle(&window.window().window_handle())
+        .and_then(|hwnd| temporarily_allow_activation(hwnd).map(|style| (hwnd, style)));
     match service.begin_access_request() {
         Ok(request) => {
             let service = Arc::clone(service);
@@ -333,7 +330,7 @@ fn trigger_notification_access_request(
                 let should_open_settings = match &status {
                     Ok(NotificationAccessStatus::Allowed) => false,
                     Ok(NotificationAccessStatus::Denied | NotificationAccessStatus::NotRequested)
-                    | Err(_) => activate_and_fallback,
+                    | Err(_) => true,
                 };
                 current.access_status = match status {
                     Ok(status) => status.as_str().to_owned(),
@@ -365,10 +362,8 @@ fn trigger_notification_access_request(
                 render_notifications(&window, &current);
             }
             drop(current);
-            if activate_and_fallback {
-                if let Err(open_error) = open_notification_settings() {
-                    eprintln!("Could not open Windows notification settings: {open_error}");
-                }
+            if let Err(open_error) = open_notification_settings() {
+                eprintln!("Could not open Windows notification settings: {open_error}");
             }
         }
     }
@@ -1568,6 +1563,7 @@ fn set_notch_window_bounds(
     let height_i32 = height.max(1) as i32;
     let (x, y) = notch_window_position(bounds, width_i32, height_i32, bottom);
     if let Some(hwnd) = hwnd_from_handle(&window.window().window_handle()) {
+        exclude_from_shell_switchers(hwnd);
         unsafe {
             let _ = SetWindowPos(
                 hwnd,
@@ -2575,18 +2571,6 @@ pub fn run() -> Result<(), Box<dyn Error>> {
     } else {
         None
     };
-    if matches!(
-        notification_service.access_status(),
-        Ok(NotificationAccessStatus::NotRequested)
-    ) {
-        trigger_notification_access_request(
-            &window,
-            &notification_service,
-            &notification_state,
-            &notification_commands_tx,
-            false,
-        );
-    }
     // Apply once now and again after Winit has started processing events.
     // The native position request can be ignored during initial window setup,
     // leaving the Notch centered until the next resize or user interaction.
@@ -2614,6 +2598,7 @@ pub fn run() -> Result<(), Box<dyn Error>> {
         if let Some(window) = startup_position_window.upgrade() {
             position_notch_window(&window, bounds, bottom);
             if let Some(hwnd) = hwnd_from_handle(&window.window().window_handle()) {
+                apply_overlay_styles(hwnd);
                 if let Some(mut previous) = startup_drop_target_owner.borrow_mut().take() {
                     if let Err(error) = previous.stop() {
                         eprintln!("Could not revoke previous Notch Shelf drop target: {error}");
@@ -2814,6 +2799,9 @@ pub fn run() -> Result<(), Box<dyn Error>> {
             let Some(window) = weak.upgrade() else {
                 return;
             };
+            if let Some(hwnd) = hwnd_from_handle(&window.window().window_handle()) {
+                exclude_from_shell_switchers(hwnd);
+            }
             settings_refresh_ticks = settings_refresh_ticks.wrapping_add(1);
             if settings_refresh_ticks.is_multiple_of(8) {
                 if let Ok(fresh_settings) = load_default_raw_settings() {
@@ -3171,7 +3159,7 @@ pub fn run() -> Result<(), Box<dyn Error>> {
         let weak = window.as_weak();
         move || {
             if let Some(window) = weak.upgrade() {
-                trigger_notification_access_request(&window, &service, &state, &commands, true);
+                trigger_notification_access_request(&window, &service, &state, &commands);
             }
         }
     });

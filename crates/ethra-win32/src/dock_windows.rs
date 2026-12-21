@@ -83,7 +83,7 @@ unsafe fn dock_app_for_hwnd(hwnd: HWND) -> Option<AppInfo> {
     let ex_style = unsafe { GetWindowLongW(hwnd, GWL_EXSTYLE) } as u32;
     if (ex_style & WS_EX_TOOLWINDOW.0) != 0
         || ((ex_style & WS_EX_APPWINDOW.0) == 0 && unsafe { has_visible_owner(hwnd) })
-        || matches!(title.as_str(), "Program Manager" | "Bloom" | "Bloom Dock")
+        || matches!(title.as_str(), "Program Manager" | "Bloom" | "Bloom Dock" | "Ethra Dock" | "Ethra Notch")
     {
         return None;
     }
