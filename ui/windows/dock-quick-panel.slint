@@ -303,7 +303,7 @@ export component DockQuickPanelWindow inherits Window {
     out property <length> panel-height: root.tab <= 1
         ? min(486px, 177px + max(1, root.rows.length) * 45px
             + (root.selected-id != "" ? 33px : 0px) + (root.status-message != "" ? 36px : 0px))
-        : root.tab == 2 ? 346px : root.tab == 3 ? 358px : root.tab == 5 ? 430px : 424px;
+        : root.tab == 2 ? min(428px, (root.battery-percent < 0 ? 216px : 248px) + max(1, root.rows.length) * 41px) : root.tab == 3 ? 358px : root.tab == 5 ? 430px : 424px;
 
     in property <float> progress: 1;
     in property <length> anchor-y;
@@ -525,12 +525,54 @@ export component DockQuickPanelWindow inherits Window {
 
                     if root.tab <= 2: VerticalLayout {
                         spacing: 7px;
-                        if root.tab == 2: RowCard {
-                            item: {
-                                title: root.battery-percent >= 0 ? root.battery-percent + "%" : "Battery unavailable",
-                                detail: root.battery-percent < 0 ? "" : root.battery-charging ? "Charging" : "On battery",
-                            };
-                            vector-icon: root.battery-charging ? "charging" : "battery";
+                        if root.tab == 2: parent-card := Rectangle {
+                            height: root.battery-percent < 0 ? 42px : 74px;
+                            border-radius: 12px;
+                            background: #151515;
+                            private property <color> tone: root.battery-charging ? #65d49b
+                                : root.battery-percent <= 20 ? #ff936d : EthraTheme.accent;
+                            VerticalLayout {
+                                padding: 12px;
+                                spacing: 10px;
+                                HorizontalLayout {
+                                    spacing: 8px;
+                                    DockQuickIcon {
+                                        width: 18px;
+                                        height: 18px;
+                                        kind: root.battery-charging ? "charging" : "battery";
+                                        tint: root.battery-percent < 0 ? #ffffff88 : parent-card.tone;
+                                    }
+                                    Text {
+                                        horizontal-stretch: 1;
+                                        vertical-alignment: center;
+                                        text: root.battery-percent < 0 ? "Battery unavailable"
+                                            : root.battery-charging ? (root.battery-percent == 100 ? "Fully charged" : "Plugged in")
+                                            : root.battery-percent <= 20 ? "Low battery" : "On battery";
+                                        color: #ffffffcc;
+                                        font-size: 12px;
+                                        overflow: elide;
+                                    }
+                                    if root.battery-percent >= 0: Text {
+                                        text: root.battery-percent + "%";
+                                        color: white;
+                                        font-weight: 700;
+                                        font-size: 22px;
+                                        vertical-alignment: center;
+                                    }
+                                }
+                                if root.battery-percent >= 0: Rectangle {
+                                    height: 6px;
+                                    border-radius: 3px;
+                                    background: #ffffff1a;
+                                    Rectangle {
+                                        x: 0;
+                                        width: parent.width * root.battery-percent / 100;
+                                        height: parent.height;
+                                        border-radius: 3px;
+                                        background: parent-card.tone;
+                                    }
+                                }
+                            }
                         }
                         if root.tab == 2: Text {
                             height: 20px;
