@@ -114,6 +114,7 @@ fn format_relative_timestamp(timestamp_ms: i64, now_ms: i64) -> String {
 
 fn render_notifications(window: &NotchWindow, state: &NotificationUiState) {
     let now_ms = current_unix_ms();
+    let single_line = |text: &str| text.split_whitespace().collect::<Vec<_>>().join(" ");
     let entries = state
         .notifications
         .iter()
@@ -121,8 +122,8 @@ fn render_notifications(window: &NotchWindow, state: &NotificationUiState) {
             id: notification.id.clone().into(),
             windows_id: notification.windows_id as i32,
             app_id: notification.app_id.clone().into(),
-            app_name: notification.app_name.clone().into(),
-            title: notification.title.clone().into(),
+            app_name: single_line(&notification.app_name).into(),
+            title: single_line(&notification.title).into(),
             body: notification.body.clone().into(),
             timestamp: format_relative_timestamp(notification.timestamp, now_ms).into(),
         })
