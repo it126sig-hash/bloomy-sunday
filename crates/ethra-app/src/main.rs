@@ -337,7 +337,11 @@ fn schedule_window_registration_attempts(
 }
 
 fn select_app_renderer(renderer: &str) -> Result<(), Box<dyn Error>> {
-    let backend = slint::BackendSelector::new().backend_name("winit".into());
+    let mut backend = slint::BackendSelector::new().backend_name("winit".into());
+    if std::env::args_os().any(|argument| argument == "--dock") {
+        // The rail and hover preview must both map without activating their HWND.
+        backend = backend.with_winit_window_attributes_hook(|attrs| attrs.with_active(false));
+    }
     match renderer {
         "software" => backend.renderer_name("software".into()).select()?,
         "femtovg-wgpu" => backend

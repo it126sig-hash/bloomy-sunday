@@ -1,0 +1,274 @@
+use super::{CapturedDockPreview, DockPreviewWorker, RenderItem};
+use crate::{DockPreviewRow, DockPreviewWindow, DockWindow, rgba_to_slint_image};
+use ethra_core::dock::item_key;
+use ethra_win32::window::{apply_overlay_styles, get_target_monitor_rect, hwnd_from_handle};
+use slint::winit_030::{WinitWindowAccessor, winit::platform::windows::WindowExtWindows};
+use slint::{ComponentHandle, Model, PhysicalPosition, PhysicalSize, Timer, TimerMode, VecModel};
+use std::cell::RefCell;
+use std::collections::HashMap;
+use std::rc::Rc;
+use std::sync::{Arc, Mutex, mpsc::Receiver};
+use std::time::{Duration, Instant};
+use windows::Win32::Foundation::{POINT, RECT};
+use windows::Win32::UI::WindowsAndMessaging::{GetCursorPos, GetWindowRect};
+
+const DWELL: Duration = Duration::from_millis(100);
+const LEAVE_GRACE: Duration = Duration::from_millis(180);
+const EXIT: Duration = Duration::from_millis(220); // Match dock-preview.slint.
+
+type Windows = Arc<[(isize, String)]>;
+pub(super) type Groups = Arc<Mutex<HashMap<String, Windows>>>;
+
+pub(super) fn update_groups(groups: &Groups, items: &[RenderItem]) {
+    let running = items.iter().filter_map(|render| {
+        let app = &render.item.app;
+        let windows = app.all_hwnds.as_deref()?;
+        (app.is_running && !windows.is_empty()).then(|| (item_key(app), Windows::from(windows)))
+    });
+    if let Ok(mut groups) = groups.lock() {
+        *groups = running.collect();
+    }
+}
+
+struct Target {
+    key: String,
+    center_y: f32,
+    entered: Instant,
+    left: Option<Instant>,
+    windows: Windows,
+    generation: u64,
+}
+
+struct Preview {
+    popup: DockPreviewWindow,
+    timer: Timer,
+    groups: Groups,
+    worker: DockPreviewWorker,
+    results: Receiver<CapturedDockPreview>,
+    rows: Rc<VecModel<DockPreviewRow>>,
+    target: Option<Target>,
+    hide_at: Option<Instant>,
+}
+
+pub(super) fn install(dock: &DockWindow) -> Result<Groups, slint::PlatformError> {
+    let groups = Groups::default();
+    let (worker, results) = DockPreviewWorker::new();
+    let popup = DockPreviewWindow::new()?;
+    let rows = Rc::new(VecModel::default());
+    popup.set_rows(rows.clone().into());
+    let preview = Rc::new(RefCell::new(Preview {
+        popup,
+        timer: Timer::default(),
+        groups: groups.clone(),
+        worker,
+        results,
+        rows,
+        target: None,
+        hide_at: None,
+    }));
+
+    let weak = Rc::downgrade(&preview);
+    preview.borrow().popup.on_activate_window(move |index| {
+        let Some(preview) = weak.upgrade() else {
+            return;
+        };
+        let mut preview = preview.borrow_mut();
+        // Use the displayed snapshot, even if a refresh just reordered the group.
+        if let Some(&(hwnd, _)) = preview
+            .target
+            .as_ref()
+            .and_then(|t| t.windows.get(index as usize))
+        {
+            preview.close();
+            let _ = ethra_win32::alttab::switch_to_window(hwnd);
+        }
+    });
+
+    let weak = Rc::downgrade(&preview);
+    let rail = dock.as_weak();
+    preview
+        .borrow()
+        .timer
+        .start(TimerMode::Repeated, Duration::from_millis(20), move || {
+            if let (Some(preview), Some(dock)) = (weak.upgrade(), rail.upgrade()) {
+                preview.borrow_mut().tick(&dock);
+            }
+        });
+    preview.borrow().timer.stop();
+    dock.on_preview_hover(move |key, center_y, entered| {
+        if entered {
+            preview.borrow_mut().enter(key.as_str(), center_y);
+        }
+    });
+    Ok(groups)
+}
+
+impl Preview {
+    fn enter(&mut self, key: &str, center_y: f32) {
+        if let Some(target) = &mut self.target {
+            if target.key == key {
+                target.center_y = center_y;
+                target.left = None;
+                return;
+            }
+            self.close();
+        }
+        self.target = Some(Target {
+            key: key.into(),
+            center_y,
+            entered: Instant::now(),
+            left: None,
+            windows: Windows::default(),
+            generation: 0,
+        });
+        self.timer.restart();
+    }
+
+    fn close(&mut self) {
+        self.target = None;
+        self.worker.cancel();
+        if self.popup.get_opened() {
+            self.popup.set_opened(false);
+            self.hide_at = Some(Instant::now() + EXIT);
+        }
+    }
+
+    fn tick(&mut self, dock: &DockWindow) {
+        let now = Instant::now();
+        if self.hide_at.is_some_and(|deadline| now >= deadline) {
+            let _ = self.popup.hide();
+            self.rows.set_vec(Vec::new());
+            self.hide_at = None;
+        }
+        let Some(target) = &mut self.target else {
+            if self.hide_at.is_none() {
+                self.timer.stop();
+            }
+            return;
+        };
+        let Some(rail) = window_rect(dock.window()) else {
+            self.close();
+            return;
+        };
+        let scale = dock.window().scale_factor();
+        let center = rail.top + (target.center_y * scale).round() as i32;
+        // Slint can replace a hovered tile on model refresh without a leave event.
+        // Track both native surfaces, including the gap crossed on the way to a card.
+        let mut point = POINT::default();
+        let inside = unsafe { GetCursorPos(&mut point) }.is_ok()
+            && (over_tile(rail, center, scale, point)
+                || (self.popup.get_opened()
+                    && window_rect(self.popup.window()).is_some_and(|rect| contains(rect, point))));
+        if !inside {
+            if target.windows.is_empty() || target.left.get_or_insert(now).elapsed() >= LEAVE_GRACE
+            {
+                self.close();
+            }
+            return;
+        }
+        target.left = None;
+        if target.entered.elapsed() < DWELL {
+            return;
+        }
+        let group = self
+            .groups
+            .lock()
+            .ok()
+            .and_then(|groups| groups.get(&target.key).cloned());
+        let Some(windows) = group else {
+            self.close();
+            return;
+        };
+        if windows != target.windows {
+            let Some(app) = dock
+                .get_apps()
+                .iter()
+                .find(|app| app.key.as_str() == target.key)
+            else {
+                self.close();
+                return;
+            };
+            self.popup.set_app(app);
+            self.rows.set_vec(
+                windows
+                    .iter()
+                    .map(|(_, title)| DockPreviewRow {
+                        title: title.as_str().into(),
+                        ..Default::default()
+                    })
+                    .collect::<Vec<_>>(),
+            );
+            if !show(&self.popup, rail.right, center, scale, windows.len()) {
+                self.close();
+                return;
+            }
+            self.hide_at = None;
+            self.popup.set_opened(true);
+            target.generation = self.worker.request(target.key.clone(), windows.to_vec());
+            target.windows = windows;
+        }
+        for result in self.results.try_iter() {
+            if result.generation != target.generation || result.app_key != target.key {
+                continue;
+            }
+            let Some(image) = result.image else { continue };
+            if let Some(index) = target
+                .windows
+                .iter()
+                .position(|(hwnd, _)| *hwnd == result.hwnd)
+            {
+                self.rows.set_row_data(
+                    index,
+                    DockPreviewRow {
+                        title: result.title.into(),
+                        thumbnail: rgba_to_slint_image(&image),
+                        has_thumbnail: true,
+                    },
+                );
+            }
+        }
+    }
+}
+
+fn window_rect(window: &slint::Window) -> Option<RECT> {
+    let hwnd = hwnd_from_handle(&window.window_handle())?;
+    let mut rect = RECT::default();
+    unsafe { GetWindowRect(hwnd, &mut rect) }.ok()?;
+    Some(rect)
+}
+
+fn contains(rect: RECT, point: POINT) -> bool {
+    (rect.left..rect.right).contains(&point.x) && (rect.top..rect.bottom).contains(&point.y)
+}
+
+fn over_tile(rail: RECT, center: i32, scale: f32, point: POINT) -> bool {
+    let x = (rail.left + rail.right) / 2;
+    // The tile in dock.slint is 42x34 logical pixels.
+    contains(rail, point)
+        && (point.x - x).abs() <= (21.0 * scale).ceil() as i32
+        && (point.y - center).abs() <= (17.0 * scale).ceil() as i32
+}
+
+fn show(popup: &DockPreviewWindow, x: i32, center: i32, scale: f32, count: usize) -> bool {
+    let window = popup.window();
+    let Some(hwnd) = hwnd_from_handle(&window.window_handle()) else {
+        return false;
+    };
+    let monitor = get_target_monitor_rect(Some("primary"));
+    let width = ((264.0 * scale).round() as i32).min((monitor.x + monitor.width - x).max(1));
+    let height =
+        (((56 + 162 * count.min(4)) as f32 * scale).round() as i32).min(monitor.height.max(1));
+    let y = (center - height / 2).clamp(monitor.y, monitor.y + monitor.height - height);
+    window.with_winit_window(|native| native.set_skip_taskbar(true));
+    window.set_size(PhysicalSize::new(width as u32, height as u32));
+    window.set_position(PhysicalPosition::new(x, y));
+    apply_overlay_styles(hwnd);
+    if !window.is_visible() {
+        if popup.show().is_err() {
+            return false;
+        }
+        // Winit rewrites GWL_EXSTYLE as part of its visibility transition.
+        apply_overlay_styles(hwnd);
+    }
+    true
+}

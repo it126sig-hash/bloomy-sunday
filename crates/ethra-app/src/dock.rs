@@ -1,3 +1,5 @@
+mod preview;
+
 use crate::dock_model::{DockItem, combine_apps, item_signature};
 use crate::{DockEntry, DockWindow};
 use ethra_core::dock::{
@@ -349,6 +351,7 @@ pub fn run() -> Result<(), Box<dyn Error>> {
     }
 
     let window = DockWindow::new()?;
+    let preview_groups = preview::install(&window)?;
     update_clock(&window);
     let clock_timer = Timer::default();
     let weak_clock_window = window.as_weak();
@@ -560,11 +563,13 @@ pub fn run() -> Result<(), Box<dyn Error>> {
                             let latest_for_ui = Arc::clone(&latest);
                             let queued_for_ui = Arc::clone(&queued);
                             let weak_for_ui = weak_window.clone();
+                            let groups_for_ui = Arc::clone(&preview_groups);
                             if slint::invoke_from_event_loop(move || {
                                 queued_for_ui.store(false, Ordering::Release);
                                 if let Some(window) = weak_for_ui.upgrade() {
                                     if let Ok(mut slot) = latest_for_ui.lock() {
                                         if let Some(items) = slot.take() {
+                                            preview::update_groups(&groups_for_ui, &items);
                                             let entries = to_entries(items);
                                             window.set_apps(ModelRc::from(Rc::new(
                                                 VecModel::from(entries),
