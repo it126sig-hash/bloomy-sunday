@@ -1,4 +1,3 @@
-import { ScrollView } from "std-widgets.slint";
 import { EthraTheme } from "../theme/tokens.slint";
 
 export struct DockEntry {
@@ -61,6 +60,11 @@ export component DockWindow inherits Window {
     in property <int> battery-percent: -1;
     in property <bool> battery-charging;
     callback activate-app(string);
+    callback begin-drag();
+    callback move-app(string, string);
+    private property <string> drag-key;
+    private property <bool> drag-pinned;
+    private property <length> pointer-y;
     callback app-menu(string);
     callback dock-menu();
     callback preview-hover(string, length, bool);
@@ -166,13 +170,33 @@ export component DockWindow inherits Window {
                         background: #141414;
                         clip: true;
 
-                        ScrollView {
+                        viewport := TouchArea {
                             width: parent.width;
                             height: parent.height;
-                            horizontal-scrollbar-policy: always-off;
-                            vertical-scrollbar-policy: always-off;
-
-                            VerticalLayout {
+                            property <length> offset;
+                            property <length> limit: max(0px, rows.height - self.height);
+                            property <int> target: clamp(floor((root.pointer-y + self.offset - 8px) / 36px), 0, max(0, root.apps.length - 1));
+                            changed limit => { self.offset = min(self.offset, self.limit); }
+                            pointer-event(event) => {
+                                if event.button == PointerEventButton.right && event.kind == PointerEventKind.up {
+                                    root.dock-menu();
+                                }
+                            }
+                            scroll-event(ev) => {
+                                self.offset = clamp(self.offset - ev.delta-y, 0px, self.limit);
+                                accept
+                            }
+                            Timer {
+                                running: root.drag-key != "" && (root.pointer-y < 15px || root.pointer-y > viewport.height - 15px);
+                                interval: 40ms;
+                                triggered => {
+                                    viewport.offset = clamp(viewport.offset + (root.pointer-y < 15px ? -8px : 8px), 0px, viewport.limit);
+                                }
+                            }
+                            rows := VerticalLayout {
+                                width: parent.width;
+                                height: self.preferred-height;
+                                y: -viewport.offset;
                                 padding-top: 8px;
                                 padding-bottom: 8px;
                                 spacing: 2px;
@@ -201,7 +225,7 @@ export component DockWindow inherits Window {
                                     tile := Rectangle {
                                         width: root.tile-width;
                                         height: 34px;
-                                        property <bool> hovered: item-touch.has-hover || pin-touch.has-hover;
+                                        property <bool> hovered: item-touch.has-hover && root.drag-key == "";
                                         property <length> center-y: self.absolute-position.y - root.absolute-position.y + self.height / 2;
                                         changed center-y => {
                                             if app.running && self.hovered {
@@ -220,7 +244,9 @@ export component DockWindow inherits Window {
                                             width: root.icon-size + 7px;
                                             height: self.width;
                                             border-radius: 7px;
-                                            background: app.focused ? #454545 : tile.hovered ? #363636 : #222;
+                                            border-width: root.drag-key != "" && viewport.target == index && app.pinned == root.drag-pinned ? 2px : 0px;
+                                            border-color: EthraTheme.accent;
+                                            background: app.key == root.drag-key ? #535366 : app.focused ? #454545 : tile.hovered ? #363636 : #222;
                                             animate background { duration: 140ms; }
                                         }
 
@@ -235,12 +261,41 @@ export component DockWindow inherits Window {
                                         }
 
                                         item-touch := TouchArea {
+                                            private property <length> start-y;
+                                            private property <string> source;
+                                            private property <bool> dragged;
+                                            moved => {
+                                                if self.pressed && self.source != "" {
+                                                    root.pointer-y = self.mouse-y + self.absolute-position.y - viewport.absolute-position.y;
+                                                    if !self.dragged && abs(root.pointer-y - self.start-y) >= 5px {
+                                                        self.dragged = true;
+                                                        root.drag-pinned = app.pinned;
+                                                        root.drag-key = self.source;
+                                                        root.begin-drag();
+                                                    }
+                                                }
+                                            }
                                             pointer-event(event) => {
+                                                if event.button == PointerEventButton.left && event.kind == PointerEventKind.down {
+                                                    self.start-y = self.mouse-y + self.absolute-position.y - viewport.absolute-position.y;
+                                                    self.dragged = false;
+                                                    self.source = app.key;
+                                                }
+                                                if event.kind == PointerEventKind.cancel {
+                                                    root.drag-key = "";
+                                                    self.source = "";
+                                                }
+                                                if event.button == PointerEventButton.left && event.kind == PointerEventKind.up {
+                                                    root.drag-key = "";
+                                                    if self.dragged && root.apps.length > 0 {
+                                                        root.move-app(self.source, root.apps[viewport.target].key);
+                                                    }
+                                                }
                                                 if event.button == PointerEventButton.right && event.kind == PointerEventKind.up {
                                                     root.app-menu(app.key);
                                                 }
                                             }
-                                            clicked => { root.activate-app(app.key); }
+                                            clicked => { if !self.dragged && self.source == app.key { root.activate-app(app.key); } }
                                         }
 
                                         if app.has-icon: Image {
@@ -293,38 +348,6 @@ export component DockWindow inherits Window {
                                             }
                                         }
 
-                                        // Hover-only pin/unpin corner badge
-                                        Rectangle {
-                                            x: tile.width - self.width - 1px;
-                                            y: 0px;
-                                            width: 13px;
-                                            height: 13px;
-                                            border-radius: 7px;
-                                            background: #2b2b32ee;
-                                            border-width: 1px;
-                                            border-color: #ffffff24;
-                                            opacity: tile.hovered ? 1.0 : 0.0;
-
-                                            animate opacity { duration: 120ms; }
-
-                                            Rectangle {
-                                                width: 7px;
-                                                height: 1px;
-                                                x: (parent.width - self.width) / 2;
-                                                y: (parent.height - self.height) / 2;
-                                                background: #fff;
-                                            }
-                                            if !app.pinned: Rectangle {
-                                                width: 1px;
-                                                height: 7px;
-                                                x: (parent.width - self.width) / 2;
-                                                y: (parent.height - self.height) / 2;
-                                                background: #fff;
-                                            }
-                                            pin-touch := TouchArea {
-                                                clicked => { root.toggle-pin(app.key); }
-                                            }
-                                        }
                                     }
                                 }
                             }

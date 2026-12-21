@@ -2,7 +2,7 @@ mod menu;
 mod preview;
 mod quick_panel;
 
-use crate::dock_model::{combine_apps, item_signature, DockItem};
+use crate::dock_model::{combine_apps, item_signature, move_item, retain_order, DockItem};
 use crate::{DockEntry, DockWindow};
 use ethra_core::dock::{
     default_pinned_apps_path, group_windows, item_key, load_pinned_apps, save_pinned_apps,
@@ -19,6 +19,7 @@ use ethra_win32::window::{
     hwnd_from_handle,
 };
 use slint::winit_030::WinitWindowAccessor;
+use slint::Model;
 use slint::{
     CloseRequestResponse, ComponentHandle, Image, ModelRc, PhysicalPosition, Rgba8Pixel,
     SharedPixelBuffer, SharedString, Timer, TimerMode, VecModel,
@@ -352,7 +353,7 @@ fn update_clock(window: &DockWindow) {
     )));
 }
 
-fn to_entry(render: RenderItem, show_divider: bool) -> DockEntry {
+fn to_entry(render: RenderItem) -> DockEntry {
     let name = &render.item.app.name;
     let glyph = name
         .chars()
@@ -378,20 +379,41 @@ fn to_entry(render: RenderItem, show_divider: bool) -> DockEntry {
         pinned: render.item.pinned,
         running: render.item.app.is_running,
         focused: render.item.focused,
-        show_divider,
+        show_divider: false,
     }
 }
 
-fn to_entries(items: Vec<RenderItem>) -> Vec<DockEntry> {
-    let mut prev_pinned = false;
-    items
-        .into_iter()
-        .map(|item| {
-            let show_divider = prev_pinned && !item.item.pinned;
-            prev_pinned = item.item.pinned;
-            to_entry(item, show_divider)
-        })
-        .collect()
+fn reorder(window: &DockWindow, source: &str, target: &str) -> std::io::Result<()> {
+    let mut entries: Vec<_> = window.get_apps().iter().collect();
+    let Some(item) = entries.iter().find(|e| e.key == source) else {
+        return Ok(());
+    };
+    if !entries
+        .iter()
+        .any(|e| e.key == target && e.pinned == item.pinned)
+    {
+        return Ok(());
+    }
+    if item.pinned {
+        let path = default_pinned_apps_path()?;
+        let mut pins = load_pinned_apps(&path)?;
+        if !move_item(&mut pins, source, target, item_key) {
+            return Ok(());
+        }
+        save_pinned_apps(&path, &pins)?;
+    }
+    if move_item(&mut entries, source, target, |e| e.key.to_string()) {
+        display_entries(window, entries);
+    }
+    Ok(())
+}
+
+fn display_entries(window: &DockWindow, mut entries: Vec<DockEntry>) {
+    let first_running = entries.partition_point(|e| e.pinned);
+    for (index, entry) in entries.iter_mut().enumerate() {
+        entry.show_divider = index == first_running && index > 0;
+    }
+    window.set_apps(ModelRc::from(Rc::new(VecModel::from(entries))));
 }
 
 pub fn run(managed: bool) -> Result<(), Box<dyn Error>> {
@@ -416,8 +438,19 @@ pub fn run(managed: bool) -> Result<(), Box<dyn Error>> {
     let (preview_groups, dismiss_preview) = preview::install(&window, live.clone())?;
     let tray_host = Arc::new(quick_panel::DockTrayHost::default());
     let dismiss_preview = Rc::new(dismiss_preview);
+    let weak = window.as_weak();
+    let dismiss_drag = dismiss_preview.clone();
+    window.on_begin_drag(move || dismiss_drag());
+    window.on_move_app(move |source, target| {
+        if let Some(window) = weak.upgrade() {
+            if let Err(error) = reorder(&window, &source, &target) {
+                eprintln!("Dock reorder failed: {error}");
+            }
+        }
+    });
     menu::install(&window, managed, dismiss_preview.clone());
-    let quick_panel = quick_panel::install(&window, move || dismiss_preview(), Arc::clone(&tray_host))?;
+    let quick_panel =
+        quick_panel::install(&window, move || dismiss_preview(), Arc::clone(&tray_host))?;
     update_clock(&window);
     let clock_timer = Timer::default();
     let weak_clock_window = window.as_weak();
@@ -685,10 +718,19 @@ pub fn run(managed: bool) -> Result<(), Box<dyn Error>> {
                                     if let Ok(mut slot) = latest_for_ui.lock() {
                                         if let Some(items) = slot.take() {
                                             preview::update_groups(&groups_for_ui, &items);
-                                            let entries = to_entries(items);
-                                            window.set_apps(ModelRc::from(Rc::new(
-                                                VecModel::from(entries),
-                                            )));
+                                            let mut entries: Vec<_> =
+                                                items.into_iter().map(to_entry).collect();
+                                            let order: Vec<_> = window
+                                                .get_apps()
+                                                .iter()
+                                                .filter(|e| !e.pinned)
+                                                .map(|e| e.key.to_string())
+                                                .collect();
+                                            let start = entries.partition_point(|e| e.pinned);
+                                            retain_order(&mut entries[start..], &order, |e| {
+                                                e.key.as_str()
+                                            });
+                                            display_entries(&window, entries);
                                         }
                                     }
                                 }

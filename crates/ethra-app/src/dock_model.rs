@@ -85,6 +85,37 @@ pub fn item_signature(items: &[DockItem]) -> Vec<(String, String, bool, bool)> {
         .collect()
 }
 
+/// Move within a group only. Dragging across the divider never changes pin state.
+pub fn move_item<T>(
+    items: &mut Vec<T>,
+    source: &str,
+    target: &str,
+    key: impl Fn(&T) -> String,
+) -> bool {
+    let Some(from) = items.iter().position(|item| key(item) == source) else {
+        return false;
+    };
+    let Some(to) = items.iter().position(|item| key(item) == target) else {
+        return false;
+    };
+    if from == to {
+        return false;
+    }
+    let item = items.remove(from);
+    items.insert(to, item);
+    true
+}
+
+/// Windows enumeration follows Z-order. Keep the session order when focus changes.
+pub fn retain_order<T>(items: &mut [T], order: &[String], key: impl Fn(&T) -> &str) {
+    items.sort_by_key(|item| {
+        order
+            .iter()
+            .position(|id| id == key(item))
+            .unwrap_or(usize::MAX)
+    });
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -97,6 +128,19 @@ mod tests {
             is_running: hwnd.is_some(),
             ..Default::default()
         }
+    }
+
+    #[test]
+    fn moving_keeps_order_after_refresh_and_ignores_missing_targets() {
+        let mut order = vec!["a".to_owned(), "b".to_owned(), "c".to_owned()];
+        assert!(move_item(&mut order, "a", "c", String::clone));
+        assert_eq!(order, ["b", "c", "a"]);
+        assert!(!move_item(&mut order, "a", "closed", String::clone));
+        let mut refreshed = ["a", "new", "c", "b"];
+        retain_order(&mut refreshed, &order, |s| *s);
+        assert_eq!(refreshed, ["b", "c", "a", "new"]);
+        assert!(move_item(&mut order, "a", "b", String::clone));
+        assert_eq!(order, ["a", "b", "c"]);
     }
 
     #[test]
