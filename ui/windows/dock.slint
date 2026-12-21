@@ -67,6 +67,7 @@ export component DockWindow inherits Window {
         battery.absolute-position.y - root.absolute-position.y + battery.height / 2,
         control-button.absolute-position.y - root.absolute-position.y + control-button.height / 2,
         clock-button.absolute-position.y - root.absolute-position.y + clock-button.height / 2,
+        tray-button.absolute-position.y - root.absolute-position.y + tray-button.height / 2,
     ];
     callback system-tab(int);
     callback open-notifications();
@@ -316,14 +317,14 @@ export component DockWindow inherits Window {
                 spacing: 8px;
                 alignment: end;
 
-                // Systray chevron indicator
                 HorizontalLayout {
                     alignment: center;
-                    Image {
-                        width: 13px;
-                        height: 13px;
-                        source: @image-url("../assets/icons/chevron-down.svg");
-                        colorize: #ffffff99;
+                    tray-button := SystemButton {
+                        icon: @image-url("../assets/icons/chevron-right.svg");
+                        label: "System tray";
+                        enabled-status: false;
+                        selected: root.active-system-tab == 5;
+                        activate => { root.system-tab(5); }
                     }
                 }
 

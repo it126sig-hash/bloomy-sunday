@@ -12,8 +12,16 @@ export struct DockSystemRow {
 }
 
 struct PanelTab {
+    id: int,
     title: string,
     icon: image,
+}
+
+export struct DockTrayEntry {
+    id: string,
+    name: string,
+    icon: image,
+    glyph: string,
 }
 
 component PanelButton inherits Rectangle {
@@ -228,6 +236,59 @@ component SettingLevel inherits Rectangle {
     }
 }
 
+component TrayTile inherits Rectangle {
+    in property <DockTrayEntry> entry;
+    out property <bool> hovered: touch.has-hover;
+    callback activate(bool);
+    height: 48px;
+    border-radius: 11px;
+    border-width: 1px;
+    border-color: touch.has-hover ? EthraTheme.accent : #ffffff24;
+    background: touch.has-hover ? EthraTheme.accent-soft : #121212;
+    accessible-role: button;
+    accessible-label: root.entry.name;
+    accessible-action-default => { root.activate(false); }
+
+    if root.entry.icon.width > 0: Image {
+        width: 22px;
+        height: 22px;
+        x: (parent.width - self.width) / 2;
+        y: (parent.height - self.height) / 2;
+        source: root.entry.icon;
+        image-fit: contain;
+    }
+    if root.entry.icon.width == 0: Text {
+        text: root.entry.glyph;
+        color: #ffffffd9;
+        font-size: 17px;
+        font-weight: 700;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+    touch := TouchArea {
+        private property <bool> right-pressed;
+        mouse-cursor: pointer;
+        clicked => { root.activate(false); }
+        pointer-event(event) => {
+            if (event.kind == PointerEventKind.cancel) {
+                self.right-pressed = false;
+            }
+            if (event.button == PointerEventButton.right) {
+                if (event.kind == PointerEventKind.down) {
+                    self.right-pressed = true;
+                }
+                if (event.kind == PointerEventKind.up) {
+                    if (self.right-pressed && self.has-hover) {
+                        self.right-pressed = false;
+                        root.activate(true);
+                    }
+                    self.right-pressed = false;
+                }
+            }
+        }
+    }
+}
+
 export component DockQuickPanelWindow inherits Window {
     title: "Bloom Dock quick panel";
     no-frame: true;
@@ -237,7 +298,7 @@ export component DockQuickPanelWindow inherits Window {
     preferred-height: root.panel-height;
     min-height: 162px;
     out property <length> panel-height: root.tab == 0 ? 416px : root.tab == 1 ? 488px
-        : root.tab == 2 ? 346px : root.tab == 3 ? 358px : 424px;
+        : root.tab == 2 ? 346px : root.tab == 3 ? 358px : root.tab == 5 ? 430px : 424px;
 
     in property <float> progress: 1;
     in property <length> anchor-y;
@@ -261,6 +322,8 @@ export component DockQuickPanelWindow inherits Window {
     in property <string> calendar-clock;
     in property <[int]> calendar-days;
     in property <int> calendar-today;
+    in property <[DockTrayEntry]> tray-apps;
+    in property <string> tray-message;
     callback select-tab(int);
     callback close-panel();
     callback action(string);
@@ -268,19 +331,26 @@ export component DockQuickPanelWindow inherits Window {
     callback change-volume(int);
     callback change-brightness(int);
     callback shift-month(int);
+    callback tray-activate(string, bool);
 
     private property <[PanelTab]> tabs: [
-        { title: "Bluetooth", icon: @image-url("../assets/icons/bluetooth.svg") },
-        { title: "Wi-Fi", icon: @image-url("../assets/icons/wifi.svg") },
-        { title: "Battery" },
-        { title: "Control Center", icon: @image-url("../assets/icons/sliders.svg") },
-        { title: "Calendar", icon: @image-url("../assets/icons/calendar.svg") },
+        { id: 0, title: "Bluetooth", icon: @image-url("../assets/icons/bluetooth.svg") },
+        { id: 1, title: "Wi-Fi", icon: @image-url("../assets/icons/wifi.svg") },
+        { id: 2, title: "Battery" },
+        { id: 3, title: "Control Center", icon: @image-url("../assets/icons/sliders.svg") },
+        { id: 5, title: "System Tray" },
+        { id: 4, title: "Calendar", icon: @image-url("../assets/icons/calendar.svg") },
     ];
     private property <[DockSystemRow]> rows: root.tab == 0 ? root.bluetooth-rows
         : root.tab == 1 ? root.wifi-rows : root.power-rows;
     private property <string> message: root.tab == 0 ? root.bluetooth-message
         : root.tab == 1 ? root.wifi-message : root.power-message;
-    changed tab => { panel-scroll.content-y = 0px; }
+    private property <DockTrayEntry> hovered-tray-entry;
+    changed tab => {
+        panel-scroll.content-y = 0px;
+        root.hovered-tray-entry = {};
+    }
+    changed tray-apps => { root.hovered-tray-entry = {}; }
 
     // Match the app preview contour where the window joins the rail.
     Rectangle {
@@ -336,13 +406,13 @@ export component DockQuickPanelWindow inherits Window {
                     padding-left: 12px;
                     padding-right: 12px;
                     spacing: 6px;
-                    for entry[index] in root.tabs: PanelButton {
+                    for entry in root.tabs: PanelButton {
                         width: 26px;
                         label: entry.title;
                         icon: entry.icon;
-                        vector-icon: index == 2 ? "battery" : "";
-                        selected: root.tab == index;
-                        activate => { root.select-tab(index); }
+                        vector-icon: entry.id == 2 ? "battery" : entry.id == 5 ? "grid" : "";
+                        selected: root.tab == entry.id;
+                        activate => { root.select-tab(entry.id); }
                     }
                     Rectangle { horizontal-stretch: 1; }
                     PanelButton {
@@ -354,6 +424,51 @@ export component DockQuickPanelWindow inherits Window {
                 }
             }
             Rectangle { height: 1px; background: #ffffff14; }
+
+            if root.tab == 5: VerticalLayout {
+                height: 40px;
+                alignment: center;
+                HorizontalLayout {
+                    height: 26px;
+                    padding-left: 12px;
+                    padding-right: 12px;
+                    spacing: 6px;
+                    Text {
+                        text: "SYSTEM TRAY";
+                        color: #fff;
+                        font-size: 11px;
+                        font-weight: 700;
+                        vertical-alignment: center;
+                    }
+                    Rectangle {
+                        width: tray-count.preferred-width + 10px;
+                        height: 16px;
+                        border-radius: 8px;
+                        background: EthraTheme.accent-soft;
+                        tray-count := Text {
+                            text: root.tray-apps.length + (root.tray-apps.length == 1 ? " app" : " apps");
+                            color: EthraTheme.accent;
+                            font-size: 9px;
+                            font-weight: 600;
+                            horizontal-alignment: center;
+                            vertical-alignment: center;
+                        }
+                    }
+                    Rectangle { horizontal-stretch: 1; }
+                    PanelButton {
+                        width: 26px;
+                        label: "Refresh system tray";
+                        vector-icon: "refresh";
+                        activate => { root.action("tray-refresh"); }
+                    }
+                    PanelButton {
+                        width: 26px;
+                        label: "Windows taskbar settings";
+                        vector-icon: "external";
+                        activate => { root.action("tray-settings"); }
+                    }
+                }
+            }
 
             panel-scroll := ScrollView {
                 vertical-stretch: 1;
@@ -568,6 +683,54 @@ export component DockQuickPanelWindow inherits Window {
                             }
                         }
                     }
+                    if root.tab == 5 && root.tray-apps.length == 0: Text {
+                        text: root.tray-message != "" ? root.tray-message : "No tray apps found";
+                        color: #ffffffa8;
+                        font-size: 12px;
+                        horizontal-alignment: center;
+                        wrap: word-wrap;
+                    }
+                    if root.tab == 5 && root.tray-apps.length > 0: GridLayout {
+                        spacing: 8px;
+                        for offset in Math.max(0, 5 - root.tray-apps.length): Rectangle {
+                            row: 0;
+                            col: root.tray-apps.length + offset;
+                            horizontal-stretch: 1;
+                        }
+                        for entry[index] in root.tray-apps: TrayTile {
+                            row: index / 5;
+                            col: Math.mod(index, 5);
+                            horizontal-stretch: 1;
+                            entry: entry;
+                            activate(context-menu) => { root.tray-activate(entry.id, context-menu); }
+                            changed hovered => {
+                                if (self.hovered) {
+                                    root.hovered-tray-entry = entry;
+                                } else if (root.hovered-tray-entry.id == entry.id) {
+                                    root.hovered-tray-entry = {};
+                                }
+                            }
+                        }
+                    }
+                    if root.tab == 5 && root.tray-apps.length > 0 && root.tray-message != "": Text {
+                        text: root.tray-message;
+                        color: #ffffffa8;
+                        font-size: 11px;
+                        wrap: word-wrap;
+                    }
+                }
+            }
+            if root.tab == 5: HorizontalLayout {
+                height: 23px;
+                padding-left: 12px;
+                padding-right: 12px;
+                Text {
+                    text: root.hovered-tray-entry.name;
+                    color: #ffffffbd;
+                    font-size: 11px;
+                    horizontal-alignment: center;
+                    vertical-alignment: center;
+                    overflow: elide;
                 }
             }
         }
