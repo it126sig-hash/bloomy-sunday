@@ -24,6 +24,7 @@ use ethra_win32::wifi::{
 };
 use ethra_win32::window::{
     apply_overlay_styles, exclude_from_shell_switchers, get_target_monitor_rect, hwnd_from_handle,
+    re_assert_topmost,
 };
 use serde_json::{Value, json};
 use slint::winit_030::WinitWindowAccessor;
@@ -56,6 +57,7 @@ use windows::Win32::UI::WindowsAndMessaging::{
     EnumWindows, GWL_EXSTYLE, GetClassNameW, GetCursorPos, GetWindowLongPtrW, GetWindowRect,
     GetWindowThreadProcessId, IsIconic, IsWindowVisible, IsZoomed, SWP_NOACTIVATE, SWP_NOZORDER,
     SetForegroundWindow, SetWindowLongPtrW, SetWindowPos, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW,
+    WS_EX_TOPMOST,
 };
 
 #[derive(Default)]
@@ -2575,6 +2577,9 @@ pub fn run() -> Result<(), Box<dyn Error>> {
     // The native position request can be ignored during initial window setup,
     // leaving the Notch centered until the next resize or user interaction.
     position_notch_window(&window, bounds, bottom);
+    if let Some(hwnd) = hwnd_from_handle(&window.window().window_handle()) {
+        re_assert_topmost(hwnd);
+    }
     let drop_target_owner: Rc<RefCell<Option<ethra_win32::shelf::ShelfDropTargetRegistration>>> =
         Rc::new(RefCell::new(
             hwnd_from_handle(&window.window().window_handle()).and_then(|hwnd| {
@@ -2801,6 +2806,10 @@ pub fn run() -> Result<(), Box<dyn Error>> {
             };
             if let Some(hwnd) = hwnd_from_handle(&window.window().window_handle()) {
                 exclude_from_shell_switchers(hwnd);
+                // Repair a lost topmost flag without competing with other topmost windows.
+                if unsafe { GetWindowLongPtrW(hwnd, GWL_EXSTYLE) } & WS_EX_TOPMOST.0 as isize == 0 {
+                    re_assert_topmost(hwnd);
+                }
             }
             settings_refresh_ticks = settings_refresh_ticks.wrapping_add(1);
             if settings_refresh_ticks.is_multiple_of(8) {
