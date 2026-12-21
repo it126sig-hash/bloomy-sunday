@@ -82,16 +82,20 @@ fn choose(owner: HWND, pinned: bool, windows: &[(isize, String)]) -> Result<usiz
     menu.show(owner)
 }
 
+fn settings(managed: bool) -> bool {
+    if managed {
+        crate::launcher::request_settings().is_ok()
+    } else {
+        std::env::current_exe()
+            .and_then(|exe| Command::new(exe).arg("--settings").spawn())
+            .is_ok()
+    }
+}
+
 pub(super) fn launch(app: &AppInfo, managed: bool) {
     let path = &app.path;
     let launched = if path == "bloom-settings" {
-        if managed {
-            crate::launcher::request_settings().is_ok()
-        } else {
-            std::env::current_exe()
-                .and_then(|exe| Command::new(exe).arg("--settings").spawn())
-                .is_ok()
-        }
+        settings(managed)
     } else if path.contains('!')
         || ethra_core::dock::chrome_web_app_id(path).is_some()
         || path.contains("._crx_")
@@ -114,7 +118,44 @@ pub(super) fn launch(app: &AppInfo, managed: bool) {
     }
 }
 
+fn system_menu(owner: HWND, managed: bool) -> Result<()> {
+    let menu = Menu::new()?;
+    menu.add(1, "Task Manager")?;
+    menu.add(2, "Settings")?;
+    menu.add(3, "Quit Ethra")?;
+    let success = match menu.show(owner)? {
+        1 => Command::new("taskmgr.exe").spawn().is_ok(),
+        2 => settings(managed),
+        3 if managed => crate::launcher::request_quit().is_ok(),
+        3 => slint::quit_event_loop().is_ok(),
+        _ => true,
+    };
+    if !success {
+        unsafe {
+            let _ = MessageBoxW(
+                Some(owner),
+                &HSTRING::from("Could not complete this action."),
+                &HSTRING::from("Ethra"),
+                MB_ICONERROR,
+            );
+        }
+    }
+    Ok(())
+}
+
 pub(super) fn install(window: &DockWindow, managed: bool, dismiss: Rc<dyn Fn()>) {
+    let weak = window.as_weak();
+    let dismiss_system = dismiss.clone();
+    window.on_dock_menu(move || {
+        let Some(window) = weak.upgrade() else { return };
+        let Some(owner) = hwnd_from_handle(&window.window().window_handle()) else {
+            return;
+        };
+        dismiss_system();
+        if let Err(error) = system_menu(owner, managed) {
+            eprintln!("Dock menu failed: {error}");
+        }
+    });
     let weak = window.as_weak();
     window.on_app_menu(move |key| {
         let Some(window) = weak.upgrade() else { return };

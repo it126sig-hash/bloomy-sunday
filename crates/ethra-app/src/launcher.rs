@@ -22,6 +22,7 @@ use windows::Win32::System::Threading::{
 
 const POLL: Duration = Duration::from_millis(100);
 const OPEN_SETTINGS: PCWSTR = w!("BloomSlintOpenSettings");
+const QUIT: PCWSTR = w!("BloomSlintQuit");
 
 pub(super) fn shutdown_timer(stopping: Arc<AtomicBool>) -> Timer {
     let timer = Timer::default();
@@ -42,8 +43,37 @@ impl Drop for KernelHandle {
 }
 
 pub(super) fn request_settings() -> windows::core::Result<()> {
-    let event = KernelHandle(unsafe { OpenEventW(EVENT_MODIFY_STATE, false, OPEN_SETTINGS)? });
+    signal(OPEN_SETTINGS)
+}
+
+pub(super) fn request_quit() -> windows::core::Result<()> {
+    signal(QUIT)
+}
+
+fn signal(name: PCWSTR) -> windows::core::Result<()> {
+    let event = KernelHandle(unsafe { OpenEventW(EVENT_MODIFY_STATE, false, name)? });
     unsafe { SetEvent(event.0) }
+}
+
+fn focus_settings(pid: u32) {
+    use windows::Win32::Foundation::{HWND, LPARAM};
+    use windows::Win32::UI::WindowsAndMessaging::{
+        EnumWindows, GetWindowThreadProcessId, IsWindowVisible,
+    };
+    unsafe extern "system" fn visit(hwnd: HWND, target: LPARAM) -> windows::core::BOOL {
+        let mut owner = 0;
+        unsafe {
+            GetWindowThreadProcessId(hwnd, Some(&mut owner));
+            if owner == target.0 as u32 && IsWindowVisible(hwnd).as_bool() {
+                ethra_win32::alttab::switch_to_window(hwnd.0 as isize);
+                return false.into();
+            }
+        }
+        true.into()
+    }
+    unsafe {
+        let _ = EnumWindows(Some(visit), LPARAM(pid as isize));
+    }
 }
 
 #[derive(Default)]
@@ -96,6 +126,7 @@ pub(super) fn run() -> Result<(), Box<dyn Error>> {
     super::select_app_renderer("software")?;
     let settings_request =
         KernelHandle(unsafe { CreateEventW(None, false, false, OPEN_SETTINGS)? });
+    let quit_request = KernelHandle(unsafe { CreateEventW(None, false, false, QUIT)? });
     let executable = std::env::current_exe()?;
     let overlay = executable.with_file_name("ethra-overlay.exe");
     let mut workers = Workers::default();
@@ -109,10 +140,11 @@ pub(super) fn run() -> Result<(), Box<dyn Error>> {
     let workers_for_timer = workers.clone();
     timer.start(TimerMode::Repeated, POLL, move || {
         let mut workers = workers_for_timer.borrow_mut();
-        if workers
-            .shell
-            .iter_mut()
-            .any(|child| !matches!(child.try_wait(), Ok(None)))
+        if unsafe { WaitForSingleObject(quit_request.0, 0) } == WAIT_OBJECT_0
+            || workers
+                .shell
+                .iter_mut()
+                .any(|child| !matches!(child.try_wait(), Ok(None)))
         {
             let _ = slint::quit_event_loop();
             return;
@@ -136,7 +168,11 @@ pub(super) fn run() -> Result<(), Box<dyn Error>> {
                 _ => {}
             }
         }
-        if open_settings && workers.settings.is_none() {
+        if open_settings {
+            if let Some(child) = &workers.settings {
+                focus_settings(child.id());
+                return;
+            }
             match spawn(&executable, &["--settings"]) {
                 Ok(child) => workers.settings = Some(child),
                 Err(error) => eprintln!("Could not open Bloom Settings: {error}"),

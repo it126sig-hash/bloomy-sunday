@@ -62,6 +62,7 @@ export component DockWindow inherits Window {
     in property <bool> battery-charging;
     callback activate-app(string);
     callback app-menu(string);
+    callback dock-menu();
     callback preview-hover(string, length, bool);
     callback toggle-pin(string);
     callback close-requested();
@@ -81,6 +82,14 @@ export component DockWindow inherits Window {
         width: parent.width;
         height: parent.height;
         background: #000;
+
+        TouchArea {
+            pointer-event(event) => {
+                if event.button == PointerEventButton.right && event.kind == PointerEventKind.up {
+                    root.dock-menu();
+                }
+            }
+        }
 
         VerticalLayout {
             x: 0;
@@ -177,6 +186,15 @@ export component DockWindow inherits Window {
                                             width: 20px;
                                             height: 1px;
                                             background: #ffffff24;
+                                            TouchArea {
+                                                y: -2px;
+                                                height: 5px;
+                                                pointer-event(event) => {
+                                                    if event.button == PointerEventButton.right && event.kind == PointerEventKind.up {
+                                                        root.dock-menu();
+                                                    }
+                                                }
+                                            }
                                         }
                                     }
 
