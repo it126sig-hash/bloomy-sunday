@@ -71,6 +71,7 @@ export component DockWindow inherits Window {
     ];
     callback system-tab(int);
     callback open-notifications();
+    callback open-start-menu();
 
     Rectangle {
         width: parent.width;
@@ -133,7 +134,9 @@ export component DockWindow inherits Window {
                             background: #47c5ff;
                         }
 
-                        start-touch := TouchArea {}
+                        start-touch := TouchArea {
+                            clicked => { root.open-start-menu(); }
+                        }
                     }
                 }
 

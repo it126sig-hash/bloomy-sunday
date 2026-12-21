@@ -408,6 +408,11 @@ pub fn run() -> Result<(), Box<dyn Error>> {
             let _ = ethra_win32::alttab::launch_new_instance(&item.app.path);
         }
     });
+    window.on_open_start_menu(|| {
+        if let Err(error) = ethra_win32::notifications::open_start_menu() {
+            eprintln!("Dock couldn't open Windows Start menu: {error}");
+        }
+    });
     window.on_toggle_pin(|key| {
         let items = read_items(None);
         let Some(app) = items

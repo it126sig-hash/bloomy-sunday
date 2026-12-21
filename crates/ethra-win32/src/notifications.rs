@@ -276,6 +276,29 @@ pub fn open_action_center() -> Result<(), String> {
     Ok(())
 }
 
+/// Opens the Windows Start menu by sending a Windows-key press and release.
+pub fn open_start_menu() -> Result<(), String> {
+    let key = |up| INPUT {
+        r#type: INPUT_KEYBOARD,
+        Anonymous: INPUT_0 {
+            ki: KEYBDINPUT {
+                wVk: VK_LWIN,
+                wScan: 0,
+                dwFlags: if up { KEYEVENTF_KEYUP } else { Default::default() },
+                time: 0,
+                dwExtraInfo: 0,
+            },
+        },
+    };
+    let inputs = [key(false), key(true)];
+    let sent = unsafe { SendInput(&inputs, std::mem::size_of::<INPUT>() as i32) };
+    if sent == inputs.len() as u32 {
+        Ok(())
+    } else {
+        Err("Windows did not accept the Start menu shortcut.".into())
+    }
+}
+
 fn shell_execute_open(target: &str, error_context: &str) -> Result<(), String> {
     let verb: Vec<u16> = "open".encode_utf16().chain(std::iter::once(0)).collect();
     let target: Vec<u16> = target.encode_utf16().chain(std::iter::once(0)).collect();

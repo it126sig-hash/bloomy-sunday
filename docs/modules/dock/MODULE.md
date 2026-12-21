@@ -41,3 +41,5 @@ Taskbar takeover memiliki satu mode aman awal. Sebelum konfigurasi didukung, jal
 - 2026-12-21 — [#032](../../2026-12-21-032-dock-edge-morph.md) memperbaiki posisi tepi kiri, menambah slider lebar dan morph thumbnail, serta memulihkan taskbar jika penempatan gagal. QA PASS.
 - 2026-12-21 — [#033](../../2026-12-21-033-dock-workarea-preview.md) menyinkronkan batas area kerja dan memulihkannya lewat lease atau watchdog. Kartu dirender di luar clip morph. QA statis dan fixture WGPU lulus. Batasan resize jendela yang sudah maximized tercatat di log.
 - 2026-12-21 — [FEATURE] [#031](../../2026-12-20-031-dock-hover-thumbnails.md) menambahkan preview per HWND, memperbaiki posisi header dan menjaga fokus saat hover (`f13b658`, `e57f6e9`, `f8eefd0`, `a7853cb`). QA dan simulasi Windows PASS. AppBar produksi, aktivasi nyata, hover cepat dan variasi DPI masih perlu diuji.
+
+- 2026-12-21 — [#038](../../work-log.md) menyambungkan klik logo Windows pada rail ke Start menu lewat callback Dock dan pasangan tombol Win di helper Win32. Build dan QA statis lulus; uji runtime Windows pending.
