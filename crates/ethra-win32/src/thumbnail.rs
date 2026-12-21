@@ -1,3 +1,4 @@
+use ethra_core::types::RgbaImageData;
 use windows::Win32::Foundation::{HWND, RECT};
 use windows::Win32::Graphics::Dwm::{DWMWA_EXTENDED_FRAME_BOUNDS, DwmGetWindowAttribute};
 use windows::Win32::Graphics::Gdi::{
@@ -44,6 +45,27 @@ impl Drop for GdiCaptureHandles {
 /// Captures an HWND to a base64-encoded PNG thumbnail, scaling it down if it
 /// exceeds max_width x max_height.
 pub fn capture_hwnd_to_base64(hwnd: isize, max_width: u32, max_height: u32) -> Option<String> {
+    let data = capture_hwnd_rgba(hwnd, max_width, max_height)?;
+    let image = image::RgbaImage::from_raw(data.width, data.height, data.rgba)?;
+    let mut output = std::io::Cursor::new(Vec::new());
+    image::write_buffer_with_format(
+        &mut output,
+        &image,
+        image.width(),
+        image.height(),
+        image::ColorType::Rgba8,
+        image::ImageFormat::Png,
+    )
+    .ok()?;
+    use base64::Engine;
+    Some(format!(
+        "data:image/png;base64,{}",
+        base64::engine::general_purpose::STANDARD.encode(output.into_inner())
+    ))
+}
+
+/// Captures an HWND as scaled RGBA pixels for direct Slint texture upload.
+pub fn capture_hwnd_rgba(hwnd: isize, max_width: u32, max_height: u32) -> Option<RgbaImageData> {
     unsafe {
         let hwnd = HWND(hwnd as *mut _);
         if !IsWindow(Some(hwnd)).as_bool() {
@@ -156,21 +178,11 @@ pub fn capture_hwnd_to_base64(hwnd: isize, max_width: u32, max_height: u32) -> O
                     .resize(max_width, max_height, image::imageops::FilterType::Triangle)
                     .into_rgba8();
             }
-            let mut output = std::io::Cursor::new(Vec::new());
-            image::write_buffer_with_format(
-                &mut output,
-                &image,
-                image.width(),
-                image.height(),
-                image::ColorType::Rgba8,
-                image::ImageFormat::Png,
-            )
-            .ok()?;
-            use base64::Engine;
-            Some(format!(
-                "data:image/png;base64,{}",
-                base64::engine::general_purpose::STANDARD.encode(output.into_inner())
-            ))
+            Some(RgbaImageData {
+                width: image.width(),
+                height: image.height(),
+                rgba: image.into_raw(),
+            })
         }))
         .ok()?
     }

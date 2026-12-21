@@ -9,6 +9,7 @@ use ethra_win32::appbar::DockAppBar;
 use ethra_win32::dock_windows::get_dock_windows;
 use ethra_win32::icon::get_window_icon_rgba;
 use ethra_win32::taskbar::{TaskbarLease, recover_stale_marker};
+use ethra_win32::thumbnail::capture_hwnd_rgba;
 use ethra_win32::window::{
     apply_overlay_styles, get_monitor_count, get_target_monitor_rect, hwnd_from_handle,
 };
@@ -20,9 +21,10 @@ use slint::{
 use std::cell::{Cell, RefCell};
 use std::error::Error;
 use std::rc::Rc;
-use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::mpsc::{self, RecvTimeoutError};
-use std::sync::{Arc, Mutex};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::mpsc::{self, Receiver, RecvTimeoutError};
+use std::sync::{Arc, Condvar, Mutex};
+use std::thread;
 use std::time::Duration;
 use windows::Win32::Foundation::{CloseHandle, ERROR_ALREADY_EXISTS, GetLastError, HANDLE, RECT};
 use windows::Win32::System::SystemInformation::GetLocalTime;
@@ -133,6 +135,129 @@ fn dock_takeover_supported() -> bool {
 struct RenderItem {
     item: DockItem,
     icon: Option<RgbaImageData>,
+}
+
+#[derive(Clone, Debug)]
+pub(crate) struct CapturedDockPreview {
+    pub(crate) generation: u64,
+    pub(crate) app_key: String,
+    pub(crate) hwnd: isize,
+    pub(crate) title: String,
+    pub(crate) image: Option<RgbaImageData>,
+}
+
+struct DockPreviewRequest {
+    generation: u64,
+    app_key: String,
+    windows: Vec<(isize, String)>,
+}
+
+struct PreviewQueue {
+    pending: Option<DockPreviewRequest>,
+    stopping: bool,
+}
+
+pub(crate) struct DockPreviewWorker {
+    queue: Arc<(Mutex<PreviewQueue>, Condvar)>,
+    generation: Arc<AtomicU64>,
+}
+
+impl DockPreviewWorker {
+    pub(crate) fn new() -> (Self, Receiver<CapturedDockPreview>) {
+        let queue = Arc::new((
+            Mutex::new(PreviewQueue {
+                pending: None,
+                stopping: false,
+            }),
+            Condvar::new(),
+        ));
+        let generation = Arc::new(AtomicU64::new(0));
+        let worker_queue = Arc::clone(&queue);
+        let worker_generation = Arc::clone(&generation);
+        let (sender, receiver) = mpsc::channel();
+
+        // Detached deliberately: PrintWindow can block on a hung target window,
+        // so Dock shutdown must never wait for an in-flight capture to finish.
+        thread::spawn(move || loop {
+            let request = {
+                let (lock, changed) = &*worker_queue;
+                let Ok(state) = lock.lock() else { return };
+                let mut state = match changed.wait_while(state, |state| {
+                    state.pending.is_none() && !state.stopping
+                }) {
+                    Ok(state) => state,
+                    Err(_) => return,
+                };
+                if state.stopping {
+                    return;
+                }
+                state.pending.take()
+            };
+            let Some(request) = request else { continue };
+
+            for (hwnd, title) in request.windows {
+                if worker_generation.load(Ordering::Acquire) != request.generation {
+                    break;
+                }
+                let image = capture_hwnd_rgba(hwnd, 320, 200);
+                if worker_generation.load(Ordering::Acquire) != request.generation {
+                    break;
+                }
+                if sender
+                    .send(CapturedDockPreview {
+                        generation: request.generation,
+                        app_key: request.app_key.clone(),
+                        hwnd,
+                        title,
+                        image,
+                    })
+                    .is_err()
+                {
+                    return;
+                }
+            }
+        });
+
+        (Self { queue, generation }, receiver)
+    }
+
+    pub(crate) fn request(&self, app_key: String, windows: Vec<(isize, String)>) -> u64 {
+        let generation = self.generation.fetch_add(1, Ordering::AcqRel) + 1;
+        let (lock, changed) = &*self.queue;
+        if let Ok(mut state) = lock.lock() {
+            if !state.stopping {
+                state.pending = Some(DockPreviewRequest {
+                    generation,
+                    app_key,
+                    windows,
+                });
+                changed.notify_one();
+            }
+        }
+        generation
+    }
+
+    pub(crate) fn cancel(&self) -> u64 {
+        let generation = self.generation.fetch_add(1, Ordering::AcqRel) + 1;
+        let (lock, changed) = &*self.queue;
+        if let Ok(mut state) = lock.lock() {
+            state.pending = None;
+            changed.notify_one();
+        }
+        generation
+    }
+}
+
+impl Drop for DockPreviewWorker {
+    fn drop(&mut self) {
+        self.generation.fetch_add(1, Ordering::AcqRel);
+        let (lock, changed) = &*self.queue;
+        if let Ok(mut state) = lock.lock() {
+            state.stopping = true;
+            state.pending = None;
+            changed.notify_one();
+        }
+    }
 }
 
 fn read_items() -> Vec<DockItem> {
