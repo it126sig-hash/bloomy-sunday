@@ -59,24 +59,14 @@ impl Drop for DockInstanceGuard {
     }
 }
 
-fn target_dock_rect(window: &DockWindow, appbar_bounds: Option<RECT>) -> (i32, i32, i32, i32) {
-    let bounds = get_target_monitor_rect(Some("primary"));
-    let width = (64.0 * window.window().scale_factor() as f64).round() as i32;
-    appbar_bounds.map_or(
-        (bounds.x, bounds.y, width.max(1), bounds.height.max(1)),
-        |rect| {
-            (
-                rect.left,
-                rect.top,
-                (rect.right - rect.left).max(1),
-                (rect.bottom - rect.top).max(1),
-            )
-        },
-    )
+fn dock_width(window: &DockWindow) -> i32 {
+    ((64.0 * window.window().scale_factor() as f64).round() as i32).max(1)
 }
 
-fn position_dock_window(window: &DockWindow, appbar_bounds: Option<RECT>) -> bool {
-    let (x, y, width, height) = target_dock_rect(window, appbar_bounds);
+fn position_dock_window(window: &DockWindow) -> bool {
+    // The shell reservation can start inside the monitor. The window never does.
+    let bounds = get_target_monitor_rect(Some("primary"));
+    let (x, y, width, height) = (bounds.x, bounds.y, dock_width(window), bounds.height.max(1));
     let handle = window.window().window_handle();
     let Some(hwnd) = hwnd_from_handle(&handle) else {
         return false;
@@ -435,7 +425,6 @@ pub fn run() -> Result<(), Box<dyn Error>> {
     window.show()?;
     let native_owners = Rc::new(RefCell::new(NativeDockOwners::default()));
     let fatal_startup_error = Rc::new(RefCell::new(None::<String>));
-    let appbar_bounds = Rc::new(Cell::new(None::<RECT>));
     let takeover_attempted = Rc::new(Cell::new(false));
     let attempts = Rc::new(Cell::new(0_u8));
     let stable_ticks = Rc::new(Cell::new(0_u8));
@@ -448,7 +437,6 @@ pub fn run() -> Result<(), Box<dyn Error>> {
     let startup_owners = Rc::clone(&native_owners);
     let startup_error = Rc::clone(&fatal_startup_error);
     let marker_for_startup = marker.clone();
-    let bounds_for_startup = Rc::clone(&appbar_bounds);
     let takeover_flag = Rc::clone(&takeover_attempted);
     let attempts_for_startup = Rc::clone(&attempts);
     let stable_for_startup = Rc::clone(&stable_ticks);
@@ -480,50 +468,38 @@ pub fn run() -> Result<(), Box<dyn Error>> {
                     right: monitor.x + monitor.width,
                     bottom: monitor.y + monitor.height,
                 };
-                let width = (64.0 * window.window().scale_factor() as f64).round() as i32;
-                match DockAppBar::register_left(hwnd, monitor_rect, width.max(1)) {
-                    Ok((owner, bounds)) => {
-                        if bounds.left != monitor_rect.left {
-                            eprintln!(
-                                "Dock AppBar left offset detected: got {}, expected {}",
-                                bounds.left, monitor_rect.left
+                if let (Some(marker), Ok(executable)) = (
+                    marker_for_startup.as_deref(),
+                    std::env::current_exe(),
+                ) {
+                    // Query the shell only after the protected takeover. A failed
+                    // registration drops the lease before checking for rollback.
+                    let takeover = TaskbarLease::acquire(marker, &executable)
+                        .map_err(|error| error.to_string())
+                        .and_then(|lease| {
+                            let appbar = DockAppBar::register_left(hwnd, monitor_rect, dock_width(&window))?;
+                            Ok(NativeDockOwners { appbar: Some(appbar), taskbar: Some(lease) })
+                        });
+                    match takeover {
+                        Ok(owners) => *startup_owners.borrow_mut() = owners,
+                        Err(error) if marker.exists() => {
+                            let message = format!(
+                                "taskbar rollback is incomplete; exiting so the watchdog can restore it: {error}"
                             );
+                            eprintln!("{message}");
+                            *startup_error.borrow_mut() = Some(message);
+                            timer_for_stop.borrow().stop();
+                            let _ = slint::quit_event_loop();
+                            return;
                         }
-                        startup_owners.borrow_mut().appbar = Some(owner);
-                        bounds_for_startup.set(Some(bounds));
-                    }
-                    Err(error) => eprintln!(
-                        "Dock AppBar registration failed; taskbar remains visible: {error}"
-                    ),
-                }
-
-                if bounds_for_startup.get().is_some() {
-                    if let (Some(marker), Some(executable)) = (
-                        marker_for_startup.as_deref(),
-                        std::env::current_exe().ok(),
-                    ) {
-                        match TaskbarLease::acquire(marker, &executable) {
-                            Ok(lease) => startup_owners.borrow_mut().taskbar = Some(lease),
-                            Err(error) if marker.exists() => {
-                                let message = format!(
-                                    "taskbar rollback is incomplete; exiting so the watchdog can restore it: {error}"
-                                );
-                                eprintln!("{message}");
-                                *startup_error.borrow_mut() = Some(message);
-                                startup_owners.borrow_mut().appbar.take();
-                                timer_for_stop.borrow().stop();
-                                let _ = slint::quit_event_loop();
-                                return;
-                            }
-                            Err(error) => eprintln!(
-                                "Taskbar takeover failed; native taskbar remains visible: {error}"
-                            ),
-                        }
+                        Err(error) => eprintln!(
+                            "Taskbar takeover failed; native taskbar remains visible: {error}"
+                        ),
                     }
                 }
             }
 
-            if position_dock_window(&window, bounds_for_startup.get()) {
+            if position_dock_window(&window) {
                 let stable = stable_for_startup.get().saturating_add(1);
                 stable_for_startup.set(stable);
                 if stable >= 3 {

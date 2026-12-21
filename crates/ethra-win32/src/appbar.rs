@@ -11,8 +11,8 @@ pub struct DockAppBar {
 }
 
 impl DockAppBar {
-    /// Registers the Dock as a left-edge AppBar and returns its reserved bounds.
-    pub fn register_left(hwnd: HWND, monitor: RECT, width: i32) -> Result<(Self, RECT), String> {
+    /// Reserves only the part of the Dock outside the existing shell inset.
+    pub fn register_left(hwnd: HWND, monitor: RECT, width: i32) -> Result<Self, String> {
         if hwnd.0.is_null() {
             return Err("Dock AppBar HWND cannot be null".into());
         }
@@ -30,18 +30,37 @@ impl DockAppBar {
         }
         owner.registered = true;
 
+        owner.set_left_width(monitor, width)?;
+        Ok(owner)
+    }
+
+    pub fn set_left_width(&mut self, monitor: RECT, width: i32) -> Result<(), String> {
+        if width <= 0 || width >= monitor.right.saturating_sub(monitor.left) {
+            return Err("Dock width must fit the monitor".into());
+        }
+        let mut data = appbar_data(self.hwnd);
         data.uEdge = ABE_LEFT;
         data.rc = left_edge_rect(monitor, width);
         if unsafe { SHAppBarMessage(ABM_QUERYPOS, &mut data) } == 0 {
             return Err("Windows could not calculate Dock AppBar bounds".into());
         }
-        data.rc.right = data.rc.left + width;
+        // Explorer may still reserve a hidden left taskbar. Request only the
+        // remaining strip, including a zero-width strip when shrinking.
+        let right = (monitor.left + width).max(data.rc.left);
+        data.rc.right = right;
         data.rc.top = monitor.top;
         data.rc.bottom = monitor.bottom;
         if unsafe { SHAppBarMessage(ABM_SETPOS, &mut data) } == 0 {
             return Err("Windows could not reserve Dock AppBar bounds".into());
         }
-        Ok((owner, data.rc))
+        let work = crate::window::get_work_area_rect(Some("primary"));
+        if work.x != right {
+            return Err(format!(
+                "Dock work area starts at {}, expected {right}",
+                work.x
+            ));
+        }
+        Ok(())
     }
 }
 
