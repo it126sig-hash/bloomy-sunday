@@ -125,7 +125,7 @@ unsafe fn process_windows() -> Vec<(isize, String)> {
     windows
 }
 
-fn process_image_path(pid: u32) -> Option<String> {
+pub fn process_image_path(pid: u32) -> Option<String> {
     let handle = unsafe { OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid) }.ok()?;
     let mut buffer = [0u16; 1024];
     let mut size = buffer.len() as u32;
@@ -279,6 +279,12 @@ pub trait TrayHost {
     fn restore_taskbar(&self);
     fn process_image_path(&self, pid: u32) -> Option<String>;
     fn friendly_process_name(&self, path: &str) -> String;
+    fn cancel_menu_wait(&self) -> bool {
+        false
+    }
+    fn allow_shell_style_changes(&self) -> bool {
+        true
+    }
 }
 
 struct ComApartment;
@@ -313,13 +319,23 @@ impl<'a> TrayExposure<'a> {
         if host.is_shutting_down() {
             return Err("Bloom is shutting down.".into());
         }
-        let hwnd = FindWindowW(w!("Shell_TrayWnd"), PCWSTR::null())
-            .map_err(|_| "Windows taskbar is unavailable.")?;
-        let mut rect = RECT::default();
-        GetWindowRect(hwnd, &mut rect).map_err(|error| error.to_string())?;
         if !host.try_begin_interaction() {
             return Err("Another tray menu is already opening.".into());
         }
+        let taskbar = FindWindowW(w!("Shell_TrayWnd"), PCWSTR::null())
+            .map_err(|_| "Windows taskbar is unavailable.".to_string())
+            .and_then(|hwnd| {
+                let mut rect = RECT::default();
+                GetWindowRect(hwnd, &mut rect).map_err(|error| error.to_string())?;
+                Ok((hwnd, rect))
+            });
+        let (hwnd, rect) = match taskbar {
+            Ok(taskbar) => taskbar,
+            Err(error) => {
+                host.set_interaction_active(false);
+                return Err(error);
+            }
+        };
         let guard = Self {
             host,
             taskbar: hwnd,
@@ -329,13 +345,20 @@ impl<'a> TrayExposure<'a> {
             overflow: None,
         };
         if guard.was_hidden {
-            SetWindowLongW(
-                hwnd,
-                GWL_EXSTYLE,
-                guard.style | WS_EX_LAYERED.0 as i32 | WS_EX_TRANSPARENT.0 as i32,
-            );
-            SetLayeredWindowAttributes(hwnd, windows::Win32::Foundation::COLORREF(0), 1, LWA_ALPHA)
+            if host.allow_shell_style_changes() {
+                SetWindowLongW(
+                    hwnd,
+                    GWL_EXSTYLE,
+                    guard.style | WS_EX_LAYERED.0 as i32 | WS_EX_TRANSPARENT.0 as i32,
+                );
+                SetLayeredWindowAttributes(
+                    hwnd,
+                    windows::Win32::Foundation::COLORREF(0),
+                    1,
+                    LWA_ALPHA,
+                )
                 .map_err(|error| error.to_string())?;
+            }
             if let Some(rect) = host.original_tray_rect() {
                 SetWindowPos(
                     hwnd,
@@ -463,26 +486,30 @@ impl Drop for TrayExposure<'_> {
     fn drop(&mut self) {
         unsafe {
             if let Some(hwnd) = self.overflow {
-                let ex = GetWindowLongW(hwnd, GWL_EXSTYLE);
-                let _ = SetWindowLongW(
-                    hwnd,
-                    GWL_EXSTYLE,
-                    ex | WS_EX_LAYERED.0 as i32 | WS_EX_TRANSPARENT.0 as i32,
-                );
-                let _ = SetWindowPos(
-                    hwnd,
-                    None,
-                    -10000,
-                    -10000,
-                    0,
-                    0,
-                    SWP_NOSIZE | SWP_NOACTIVATE | SWP_NOZORDER,
-                );
+                if self.host.allow_shell_style_changes() {
+                    let ex = GetWindowLongW(hwnd, GWL_EXSTYLE);
+                    let _ = SetWindowLongW(
+                        hwnd,
+                        GWL_EXSTYLE,
+                        ex | WS_EX_LAYERED.0 as i32 | WS_EX_TRANSPARENT.0 as i32,
+                    );
+                    let _ = SetWindowPos(
+                        hwnd,
+                        None,
+                        -10000,
+                        -10000,
+                        0,
+                        0,
+                        SWP_NOSIZE | SWP_NOACTIVATE | SWP_NOZORDER,
+                    );
+                }
                 let _ = ShowWindow(hwnd, SW_HIDE);
             }
             if self.was_hidden && !self.host.is_shutting_down() && self.host.taskbar_is_hidden() {
                 let _ = ShowWindow(self.taskbar, SW_HIDE);
-                SetWindowLongW(self.taskbar, GWL_EXSTYLE, self.style);
+                if self.host.allow_shell_style_changes() {
+                    SetWindowLongW(self.taskbar, GWL_EXSTYLE, self.style);
+                }
                 let _ = SetWindowPos(
                     self.taskbar,
                     None,
@@ -735,7 +762,7 @@ pub fn activate_tray_icon(key: &str, host: &dyn TrayHost) -> Result<(), String> 
                 }
             }
         }
-        if !activated {
+        if !activated && host.allow_shell_style_changes() {
             if let Ok(rect) = element.CurrentBoundingRectangle() {
                 let cx = (rect.left + rect.right) / 2;
                 let cy = (rect.top + rect.bottom) / 2;
@@ -860,9 +887,10 @@ unsafe fn move_new_menu_to(
     None
 }
 
-unsafe fn wait_for_menu_close(menu: HWND) {
+unsafe fn wait_for_menu_close(menu: HWND, host: &dyn TrayHost) {
     let deadline = std::time::Instant::now() + std::time::Duration::from_secs(60);
     while std::time::Instant::now() < deadline
+        && !host.cancel_menu_wait()
         && IsWindow(Some(menu)).as_bool()
         && IsWindowVisible(menu).as_bool()
     {
@@ -909,12 +937,12 @@ pub fn show_tray_context_menu(key: &str, host: &dyn TrayHost) -> Result<(), Stri
             .ShowContextMenu()
             .map_err(|_| "Windows could not open this app's native tray menu.".to_string())?;
         if let Some(menu) = move_new_menu_to(host, &icon.path, &before, cursor) {
-            wait_for_menu_close(menu);
+            wait_for_menu_close(menu, host);
         } else {
             let start = std::time::Instant::now();
             let mut app_gained_focus = false;
             let deadline = start + std::time::Duration::from_secs(5);
-            while std::time::Instant::now() < deadline {
+            while std::time::Instant::now() < deadline && !host.cancel_menu_wait() {
                 let foreground = GetForegroundWindow();
                 let mut pid = 0u32;
                 GetWindowThreadProcessId(foreground, Some(&mut pid));

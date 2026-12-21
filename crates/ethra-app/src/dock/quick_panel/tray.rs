@@ -1,0 +1,289 @@
+use ethra_core::types::RgbaImageData;
+use ethra_win32::icon::get_window_icon_rgba;
+use ethra_win32::notifications::open_action_center;
+use ethra_win32::tray::{TrayHost, enumerate_with_name_resolver, interact, process_image_path};
+use std::io;
+use std::path::Path;
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::mpsc::{self, Receiver, Sender};
+use std::sync::{Arc, Mutex, MutexGuard};
+use std::thread::{self, JoinHandle};
+use windows::Win32::Foundation::RECT;
+use windows::Win32::UI::WindowsAndMessaging::{FindWindowW, GetWindowRect};
+use windows::core::{PCWSTR, w};
+
+#[derive(Default)]
+pub(in crate::dock) struct TaskbarState {
+    leased: bool,
+    original: Option<RECT>,
+    active: bool,
+}
+
+impl TaskbarState {
+    pub(in crate::dock) fn record_lease(&mut self, original: Option<RECT>) {
+        self.leased = true;
+        self.original = original;
+    }
+}
+
+#[derive(Default)]
+pub(in crate::dock) struct DockTrayHost {
+    taskbar: Mutex<TaskbarState>,
+    stopping: AtomicBool,
+}
+
+impl DockTrayHost {
+    pub(in crate::dock) fn prepare_takeover(&self) -> Option<MutexGuard<'_, TaskbarState>> {
+        self.taskbar.try_lock().ok().filter(|state| !state.active)
+    }
+}
+
+impl TrayHost for DockTrayHost {
+    fn is_shutting_down(&self) -> bool {
+        // Let an admitted exposure drop restore the hidden window's original
+        // parked position before the main thread releases the lease.
+        self.stopping.load(Ordering::Acquire)
+            && !self.taskbar.lock().is_ok_and(|state| state.active)
+    }
+
+    fn taskbar_is_hidden(&self) -> bool {
+        self.taskbar.lock().is_ok_and(|state| state.leased)
+    }
+
+    fn original_tray_rect(&self) -> Option<RECT> {
+        self.taskbar.lock().ok()?.original
+    }
+
+    fn try_begin_interaction(&self) -> bool {
+        let Ok(mut state) = self.taskbar.lock() else {
+            return false;
+        };
+        if state.active || self.stopping.load(Ordering::Acquire) {
+            return false;
+        }
+        state.active = true;
+        true
+    }
+
+    fn set_interaction_active(&self, active: bool) {
+        if let Ok(mut state) = self.taskbar.lock() {
+            state.active = active;
+        }
+    }
+
+    fn restore_taskbar(&self) {
+        // The main thread restores Explorer after joining this worker.
+    }
+
+    fn process_image_path(&self, pid: u32) -> Option<String> {
+        process_image_path(pid)
+    }
+
+    fn friendly_process_name(&self, path: &str) -> String {
+        friendly_name(path)
+    }
+
+    fn cancel_menu_wait(&self) -> bool {
+        self.stopping.load(Ordering::Acquire)
+    }
+
+    fn allow_shell_style_changes(&self) -> bool {
+        false
+    }
+}
+
+pub(in crate::dock) fn native_taskbar_rect() -> Option<RECT> {
+    let hwnd = unsafe { FindWindowW(w!("Shell_TrayWnd"), PCWSTR::null()) }.ok()?;
+    let mut rect = RECT::default();
+    unsafe { GetWindowRect(hwnd, &mut rect) }.ok()?;
+    Some(rect)
+}
+
+pub(super) struct Entry {
+    pub id: String,
+    pub name: String,
+    pub icon: Option<RgbaImageData>,
+}
+
+enum Request {
+    Refresh(u64),
+    Activate {
+        id: String,
+        context: bool,
+        generation: u64,
+    },
+    Notifications,
+}
+
+pub(super) enum ResultEvent {
+    Entries(u64, Vec<Entry>),
+    Activation {
+        generation: u64,
+        context: bool,
+        result: Result<(), String>,
+    },
+    Notifications(Result<(), String>),
+}
+
+pub(super) struct TrayWorker {
+    commands: Option<Sender<Request>>,
+    results: Receiver<ResultEvent>,
+    handle: Option<JoinHandle<()>>,
+    host: Arc<DockTrayHost>,
+    generation: Arc<AtomicU64>,
+}
+
+impl TrayWorker {
+    pub fn start(host: Arc<DockTrayHost>) -> io::Result<Self> {
+        let (commands, requests) = mpsc::channel();
+        let (events, results) = mpsc::channel();
+        let generation = Arc::new(AtomicU64::new(0));
+        let worker_host = Arc::clone(&host);
+        let latest = Arc::clone(&generation);
+        let handle = thread::Builder::new()
+            .name("dock-native-tray".into())
+            .spawn(move || {
+                while let Ok(request) = requests.recv() {
+                    if worker_host.stopping.load(Ordering::Acquire) {
+                        break;
+                    }
+                    let event = match request {
+                        Request::Refresh(generation) => {
+                            if generation != latest.load(Ordering::Acquire) {
+                                continue;
+                            }
+                            let apps = read_entries(|| {
+                                generation == latest.load(Ordering::Acquire)
+                                    && !worker_host.stopping.load(Ordering::Acquire)
+                            });
+                            if generation != latest.load(Ordering::Acquire) {
+                                continue;
+                            }
+                            ResultEvent::Entries(generation, apps)
+                        }
+                        Request::Activate {
+                            id,
+                            context,
+                            generation,
+                        } => ResultEvent::Activation {
+                            generation,
+                            context,
+                            result: interact(&id, context, worker_host.as_ref()),
+                        },
+                        Request::Notifications => ResultEvent::Notifications(open_action_center()),
+                    };
+                    if events.send(event).is_err() {
+                        break;
+                    }
+                }
+            })?;
+        Ok(Self {
+            commands: Some(commands),
+            results,
+            handle: Some(handle),
+            host,
+            generation,
+        })
+    }
+
+    pub fn invalidate(&self) -> u64 {
+        self.generation.fetch_add(1, Ordering::AcqRel) + 1
+    }
+
+    pub fn refresh(&self) -> Result<u64, String> {
+        let generation = self.invalidate();
+        self.send(Request::Refresh(generation))?;
+        Ok(generation)
+    }
+
+    pub fn activate(&self, id: String, context: bool, generation: u64) -> Result<(), String> {
+        self.send(Request::Activate {
+            id,
+            context,
+            generation,
+        })
+    }
+
+    pub fn open_notifications(&self) -> Result<(), String> {
+        self.send(Request::Notifications)
+    }
+
+    fn send(&self, request: Request) -> Result<(), String> {
+        self.commands
+            .as_ref()
+            .ok_or("Windows tray is stopping")?
+            .send(request)
+            .map_err(|_| "Windows tray is unavailable".into())
+    }
+
+    pub fn drain(&self) -> impl Iterator<Item = ResultEvent> + '_ {
+        self.results.try_iter()
+    }
+
+    pub fn stop(&mut self) {
+        self.host.stopping.store(true, Ordering::Release);
+        drop(self.commands.take());
+        if let Some(handle) = self.handle.take() {
+            if handle.join().is_err() {
+                eprintln!("Dock native tray worker panicked");
+            }
+        }
+    }
+}
+
+impl Drop for TrayWorker {
+    fn drop(&mut self) {
+        self.stop();
+    }
+}
+
+fn friendly_name(path: &str) -> String {
+    Path::new(path)
+        .file_stem()
+        .and_then(|name| name.to_str())
+        .unwrap_or(path)
+        .to_string()
+}
+
+fn read_entries(active: impl Fn() -> bool) -> Vec<Entry> {
+    enumerate_with_name_resolver(friendly_name)
+        .into_iter()
+        .take_while(|_| active())
+        .filter_map(|app| {
+            let id = app.tray_ids.into_iter().next()?;
+            let hwnd = app.window_handles.first().copied().unwrap_or_default();
+            Some(Entry {
+                id,
+                name: app.name,
+                icon: get_window_icon_rgba(hwnd, &app.path),
+            })
+        })
+        .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn shutdown_cancels_menu_wait_but_retains_lease_until_exposure_drops() {
+        let host = DockTrayHost::default();
+        let bounds = RECT {
+            left: 0,
+            top: 950,
+            right: 1920,
+            bottom: 1000,
+        };
+        host.prepare_takeover().unwrap().record_lease(Some(bounds));
+        assert!(host.try_begin_interaction());
+        assert!(host.prepare_takeover().is_none());
+        host.stopping.store(true, Ordering::Release);
+        assert!(host.cancel_menu_wait());
+        assert!(!host.is_shutting_down());
+        assert!(host.taskbar_is_hidden());
+        assert_eq!(host.original_tray_rect(), Some(bounds));
+        host.set_interaction_active(false);
+        assert!(host.is_shutting_down());
+        assert!(!host.try_begin_interaction());
+    }
+}

@@ -1,9 +1,10 @@
+mod tray;
+
 use super::preview::{contains, window_rect};
 use crate::notch::{current_local_date, month_grid, month_label, CalendarDate};
-use crate::{DockQuickPanelWindow, DockSystemRow, DockWindow};
+use crate::{rgba_to_slint_image, DockQuickPanelWindow, DockSystemRow, DockTrayEntry, DockWindow};
 use ethra_core::types::ScreenRect;
 use ethra_win32::dock_quick_system::{DockQuickSystem, QuickCommand, QuickSnapshot, QuickTab};
-use ethra_win32::notifications::open_action_center;
 use ethra_win32::window::{apply_overlay_styles, get_target_monitor_rect, hwnd_from_handle};
 use slint::winit_030::{winit::platform::windows::WindowExtWindows, WinitWindowAccessor};
 use slint::{
@@ -14,6 +15,7 @@ use std::cell::RefCell;
 use std::collections::HashSet;
 use std::error::Error;
 use std::rc::Rc;
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 use windows::core::{w, PCWSTR};
 use windows::Win32::Foundation::{POINT, RECT};
@@ -21,6 +23,9 @@ use windows::Win32::System::SystemInformation::GetLocalTime;
 use windows::Win32::UI::Input::KeyboardAndMouse::{GetAsyncKeyState, VK_LBUTTON, VK_RBUTTON};
 use windows::Win32::UI::Shell::ShellExecuteW;
 use windows::Win32::UI::WindowsAndMessaging::{GetCursorPos, SW_SHOWNORMAL};
+
+pub(super) use tray::{native_taskbar_rect, DockTrayHost};
+use tray::{ResultEvent, TrayWorker};
 
 const WIDTH: f32 = 338.0;
 const EAR: f32 = 16.0;
@@ -30,10 +35,18 @@ const MORPH_TIME: Duration = Duration::from_millis(260);
 const HEIGHT_TIME: Duration = Duration::from_millis(180);
 const PANEL_POLL: Duration = Duration::from_millis(35);
 const RAIL_POLL: Duration = Duration::from_millis(250);
+const TRAY_TAB: i32 = 5;
+const NOTIFICATION_REPEAT: Duration = Duration::from_millis(450);
 
 pub(super) struct QuickPanel {
     window: DockQuickPanelWindow,
     system: DockQuickSystem,
+    tray: TrayWorker,
+    tray_generation: u64,
+    tray_interaction: bool,
+    notification_requested: bool,
+    notification_in_flight: bool,
+    last_notification: Option<Instant>,
     timer: Timer,
     calendar: CalendarDate,
     today: CalendarDate,
@@ -117,6 +130,7 @@ impl BoundsMotion {
 pub(super) fn install(
     dock: &DockWindow,
     dismiss_preview: impl Fn() + 'static,
+    tray_host: Arc<DockTrayHost>,
 ) -> Result<Rc<RefCell<QuickPanel>>, Box<dyn Error>> {
     let popup = DockQuickPanelWindow::new()?;
     popup.set_progress(0.0);
@@ -130,6 +144,12 @@ pub(super) fn install(
     let panel = Rc::new(RefCell::new(QuickPanel {
         window: popup.clone_strong(),
         system: DockQuickSystem::start()?,
+        tray: TrayWorker::start(tray_host)?,
+        tray_generation: 0,
+        tray_interaction: false,
+        notification_requested: false,
+        notification_in_flight: false,
+        last_notification: None,
         timer: Timer::default(),
         calendar: today,
         today,
@@ -169,14 +189,10 @@ pub(super) fn install(
         }
     });
 
-    let rail = dock.as_weak();
     let weak = Rc::downgrade(&panel);
     dock.on_open_notifications(move || {
-        if let (Some(panel), Some(dock)) = (weak.upgrade(), rail.upgrade()) {
-            panel.borrow_mut().close(&dock);
-        }
-        if let Err(error) = open_action_center() {
-            eprintln!("Dock couldn't open Windows notifications: {error}");
+        if let Some(panel) = weak.upgrade() {
+            panel.borrow_mut().request_notifications();
         }
     });
 
@@ -220,6 +236,16 @@ pub(super) fn install(
         }
     });
 
+    let rail = dock.as_weak();
+    let weak = Rc::downgrade(&panel);
+    popup.on_tray_activate(move |id, context| {
+        if let (Some(panel), Some(dock)) = (weak.upgrade(), rail.upgrade()) {
+            panel
+                .borrow_mut()
+                .activate_tray(&dock, id.as_str(), context);
+        }
+    });
+
     let weak = Rc::downgrade(&panel);
     popup.on_change_volume(move |level| {
         if let Some(panel) = weak.upgrade() {
@@ -246,17 +272,32 @@ pub(super) fn install(
 }
 
 impl QuickPanel {
+    pub(super) fn stop_native_tray(&mut self) {
+        self.tray.stop();
+    }
+
     fn open(&mut self, dock: &DockWindow, tab: i32) {
-        let Some(kind) = tab_kind(tab) else { return };
+        let kind = tab_kind(tab);
+        if kind.is_none() && tab != TRAY_TAB {
+            return;
+        }
+        if self.notification_requested || self.notification_in_flight {
+            return;
+        }
         let Some(rail) = window_rect(dock.window()) else {
             return;
         };
         let now = Instant::now();
         self.message = None;
         self.window.set_status_message("".into());
+        if dock.get_active_system_tab() == TRAY_TAB && tab != TRAY_TAB {
+            self.tray_generation = self.tray.invalidate();
+        }
         self.window.set_tab(tab);
-        self.reset_rows(kind);
-        if kind == QuickTab::Calendar {
+        if let Some(kind) = kind {
+            self.reset_rows(kind);
+        }
+        if kind == Some(QuickTab::Calendar) {
             self.today = local_calendar_date();
             self.calendar = self.today;
             self.render_calendar();
@@ -276,12 +317,19 @@ impl QuickPanel {
         }
         self.button_was_down = pointer_pressed();
         self.timer.set_interval(MORPH_POLL);
-        self.send(QuickCommand::SetTab(Some(kind)));
+        self.send(QuickCommand::SetTab(kind));
+        if tab == TRAY_TAB {
+            self.window.set_tray_apps(Default::default());
+            self.refresh_tray();
+        }
     }
 
     fn close(&mut self, dock: &DockWindow) {
         if self.morph.open {
             self.morph.set_open(false, Instant::now());
+            if dock.get_active_system_tab() == TRAY_TAB {
+                self.tray_generation = self.tray.invalidate();
+            }
             let _ = self.system.send(QuickCommand::SetTab(None));
             self.timer.set_interval(MORPH_POLL);
             if self.morph.linear <= 0.0 {
@@ -301,19 +349,28 @@ impl QuickPanel {
     }
 
     fn tick(&mut self, dock: &DockWindow) {
+        let tray_events: Vec<_> = self.tray.drain().collect();
+        for event in tray_events {
+            self.apply_tray_event(dock, event);
+        }
         if let Some(snapshot) = self.system.take_snapshot() {
             self.apply_snapshot(dock, snapshot);
         }
         if let Some(error) = self.system.take_error() {
             self.report_error(error);
         }
+        if self.notification_requested && self.morph.open {
+            self.close(dock);
+        }
         if dock.get_active_system_tab() < 0 {
+            self.dispatch_notifications();
             return;
         }
         let now = Instant::now();
         let progress = self.morph.advance(now);
         if !self.morph.open && self.morph.linear <= 0.0 {
             self.finish_close(dock);
+            self.dispatch_notifications();
             return;
         }
         if self.window.get_progress() != progress {
@@ -341,7 +398,7 @@ impl QuickPanel {
             self.refresh_calendar_time();
         }
         let down = pointer_pressed();
-        if down && !self.button_was_down {
+        if down && !self.button_was_down && !self.tray_interaction {
             let mut pointer = POINT::default();
             if unsafe { GetCursorPos(&mut pointer) }.is_ok()
                 && !contains(rail, pointer)
@@ -458,6 +515,118 @@ impl QuickPanel {
                     .set_brightness(snapshot.brightness.unwrap_or(-1));
             }
             _ => (),
+        }
+    }
+
+    fn request_notifications(&mut self) {
+        if self.notification_requested
+            || self.notification_in_flight
+            || self
+                .last_notification
+                .is_some_and(|last| last.elapsed() < NOTIFICATION_REPEAT)
+        {
+            return;
+        }
+        self.notification_requested = true;
+        // Even when already closed, let the next timer tick hand off the input
+        // injection after Slint returns from the click callback.
+        self.timer.set_interval(MORPH_POLL);
+    }
+
+    fn dispatch_notifications(&mut self) {
+        if !std::mem::take(&mut self.notification_requested) {
+            return;
+        }
+        self.timer.set_interval(RAIL_POLL);
+        self.last_notification = Some(Instant::now());
+        match self.tray.open_notifications() {
+            Ok(()) => self.notification_in_flight = true,
+            Err(error) => eprintln!("Dock couldn't open Windows notifications: {error}"),
+        }
+    }
+
+    fn refresh_tray(&mut self) {
+        self.window.set_tray_message("Scanning tray apps…".into());
+        match self.tray.refresh() {
+            Ok(generation) => self.tray_generation = generation,
+            Err(error) => self.window.set_tray_message(error.into()),
+        }
+    }
+
+    fn activate_tray(&mut self, dock: &DockWindow, id: &str, context: bool) {
+        if dock.get_active_system_tab() != TRAY_TAB
+            || !self.morph.open
+            || self.tray_interaction
+            || !self
+                .window
+                .get_tray_apps()
+                .iter()
+                .any(|entry| entry.id == id)
+        {
+            return;
+        }
+        match self.tray.activate(id.into(), context, self.tray_generation) {
+            Ok(()) => self.tray_interaction = true,
+            Err(error) => self.report_error(error),
+        }
+    }
+
+    fn apply_tray_event(&mut self, dock: &DockWindow, event: ResultEvent) {
+        let visible = dock.get_active_system_tab() == TRAY_TAB && self.morph.open;
+        match event {
+            ResultEvent::Entries(generation, entries)
+                if visible && generation == self.tray_generation =>
+            {
+                let message = if entries.is_empty() {
+                    "No background tray apps running"
+                } else {
+                    ""
+                };
+                let rows = entries
+                    .into_iter()
+                    .map(|entry| {
+                        let glyph = entry
+                            .name
+                            .chars()
+                            .find(|ch| ch.is_alphanumeric())
+                            .unwrap_or('?');
+                        DockTrayEntry {
+                            id: entry.id.into(),
+                            name: entry.name.into(),
+                            glyph: glyph.to_uppercase().collect::<String>().into(),
+                            icon: entry
+                                .icon
+                                .as_ref()
+                                .map(rgba_to_slint_image)
+                                .unwrap_or_default(),
+                        }
+                    })
+                    .collect::<Vec<_>>();
+                self.window
+                    .set_tray_apps(Rc::new(VecModel::from(rows)).into());
+                self.window.set_tray_message(message.into());
+            }
+            ResultEvent::Entries(..) => (),
+            ResultEvent::Activation {
+                generation,
+                context,
+                result,
+            } => {
+                self.tray_interaction = false;
+                if visible && generation == self.tray_generation {
+                    match result {
+                        Ok(()) if !context => self.close(dock),
+                        Err(error) => self.report_error(error),
+                        Ok(()) => (),
+                    }
+                }
+            }
+            ResultEvent::Notifications(result) => {
+                self.notification_in_flight = false;
+                if let Err(error) = result {
+                    eprintln!("Dock couldn't open Windows notifications: {error}");
+                }
+            }
         }
     }
 
@@ -638,6 +807,12 @@ impl QuickPanel {
             "wifi-toggle" => QuickCommand::WifiToggle,
             "wifi-scan" => QuickCommand::WifiScan,
             "bluetooth-toggle" => QuickCommand::BluetoothToggle,
+            "tray-refresh" => {
+                if dock.get_active_system_tab() == TRAY_TAB && self.morph.open {
+                    self.refresh_tray();
+                }
+                return;
+            }
             "today" => {
                 self.today = local_calendar_date();
                 self.calendar = self.today;
@@ -651,6 +826,7 @@ impl QuickPanel {
                     "power-settings" => w!("ms-settings:powersleep"),
                     "focus" => w!("ms-settings:quiethours"),
                     "settings" => w!("ms-settings:"),
+                    "tray-settings" => w!("ms-settings:taskbar"),
                     "task-manager" => w!("Taskmgr.exe"),
                     "control-panel" => w!("control.exe"),
                     _ => return,

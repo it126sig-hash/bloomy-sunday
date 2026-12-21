@@ -375,7 +375,8 @@ pub fn run() -> Result<(), Box<dyn Error>> {
         live.refresh(&settings);
     }
     let (preview_groups, dismiss_preview) = preview::install(&window, live.clone())?;
-    let quick_panel = quick_panel::install(&window, dismiss_preview)?;
+    let tray_host = Arc::new(quick_panel::DockTrayHost::default());
+    let quick_panel = quick_panel::install(&window, dismiss_preview, Arc::clone(&tray_host))?;
     update_clock(&window);
     let clock_timer = Timer::default();
     let weak_clock_window = window.as_weak();
@@ -494,6 +495,12 @@ pub fn run() -> Result<(), Box<dyn Error>> {
                 fail_if_owned("Dock HWND unavailable after takeover".into());
                 return;
             };
+            let mut tray_takeover = if takeover_pending {
+                let Some(guard) = tray_host.prepare_takeover() else { return };
+                Some(guard)
+            } else {
+                None
+            };
             let logical = geometry.logical_width.load(Ordering::Relaxed);
             let requested = (logical as f32 * window.window().scale_factor()).round() as i32;
             // After a successful rollback, keep verifying the previous size
@@ -548,6 +555,7 @@ pub fn run() -> Result<(), Box<dyn Error>> {
                     std::env::current_exe(),
                 ) {
                     takeover_pending = false;
+                    let original_tray = quick_panel::native_taskbar_rect();
                     // Query the shell only after the protected takeover. A failed
                     // registration drops the lease before checking for rollback.
                     let takeover = TaskbarLease::acquire(marker, &executable)
@@ -557,7 +565,12 @@ pub fn run() -> Result<(), Box<dyn Error>> {
                             Ok(NativeDockOwners { appbar: Some(appbar), taskbar: Some(lease) })
                         });
                     match takeover {
-                        Ok(owners) => *startup_owners.borrow_mut() = owners,
+                        Ok(owners) => {
+                            if let Some(tray) = &mut tray_takeover {
+                                tray.record_lease(original_tray);
+                            }
+                            *startup_owners.borrow_mut() = owners;
+                        }
                         Err(error) if marker.exists() => {
                             let message = format!(
                                 "taskbar rollback is incomplete; exiting so the watchdog can restore it: {error}"
@@ -651,6 +664,7 @@ pub fn run() -> Result<(), Box<dyn Error>> {
         })?;
 
     let run_result = window.run();
+    quick_panel.borrow_mut().stop_native_tray();
     let _ = stop_sender.send(());
     let worker_result = worker
         .join()
