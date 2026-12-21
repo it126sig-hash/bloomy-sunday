@@ -13,6 +13,8 @@ Notch berjalan sebagai window Slint `main` pada `ethra-app`. Modul ini mengelola
 
 ## File inventory
 
+- [Inventaris #042](../../code-inventory.md) memetakan modul pratinjau, daya, pemantau perangkat dan slider. Semuanya berjalan dalam host Slint tanpa perubahan IPC Tauri atau pengaturan.
+
 | File | Peran |
 |---|---|
 | `crates/ethra-app/src/notch.rs` | Startup positioning, geometri/morph native, tab, notifikasi, Media, Calendar, Shelf. |
@@ -22,6 +24,10 @@ Notch berjalan sebagai window Slint `main` pada `ethra-app`. Modul ini mengelola
 | `ui/panels/alttab.slint` | Referensi visual/easing untuk morph dan hover. |
 
 ## Fungsi penting dan gotchas
+
+- `sync_preview` mengganti pesan selama tiga detik, melewati riwayat awal dan membatalkan pratinjau saat panel digunakan. Status sistem tidak masuk ke daftar notifikasi Windows.
+- `PowerWatcher` mendeteksi transisi AC, baterai ≤10% saat dicabut dan 100%. `DeviceMonitors` menunggu enumerasi awal dan berhenti saat loop berakhir.
+- `LevelTrack` memanggil `set-volume` dan `set-brightness`. Worker menyaring hasil lama berdasarkan revisi masing-masing slider. Gunakan struktur bertipe untuk parameter WMI karena serializer menolak peta.
 
 - #040: listener memakai permission paket `Ethra.Desktop`. Notch meminta izin saat tombol Allow ditekan dan memakai polling snapshot bila callback gagal didaftarkan. Style tool window tetap diperiksa saat Notch aktif.
 
@@ -43,6 +49,8 @@ Notch berjalan sebagai window Slint `main` pada `ethra-app`. Modul ini mengelola
 - Jalur shutdown/AppBar dan pemulihan taskbar tidak diubah.
 
 ## Change log
+
+- [2026-12-21] [BUGFIX + FEATURE + UI_POLISH] [#042](../../2026-12-21-042-notch.md) — kartu terpisah, pemulihan topmost, pratinjau pesan dan perangkat, sinkronisasi slider. QA PASS hingga `077083f`.
 
 - `[2026-12-17] [UI_POLISH]` Redesain idle dan panel hover sesuai referensi, plus posisi startup top-center dan morph native. Checkpoint `d173651`, `be6ee0d`; QA software PASS. Smoke visual manual pending.
 - `[2026-12-17] [BUGFIX + UI_POLISH]` Idle shell 280×56/radius 14; hover leave grace 140 ms memeriksa union rect current+target dan mempertahankan pin `+`/`×`. QA software PASS; sweep pointer manual pending. Checkpoint `c70ef6e`, `351b2fa`.

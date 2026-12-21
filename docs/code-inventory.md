@@ -7,6 +7,14 @@
 
 ---
 
+## Notch Slint — [#042](./2026-12-21-042-notch.md), 2026-12-21
+
+| Lokasi | Tanggung jawab |
+|---|---|
+| `crates/ethra-app/src/` | `notch.rs` mengelola jendela dan animasi. `notch_preview.rs` memilih pesan terbaru, `notch_power.rs` memantau daya dan `notch_levels.rs` menyinkronkan slider. |
+| `crates/ethra-win32/src/` | `lib.rs` mengekspor `notch_devices.rs` untuk USB dan Bluetooth. `audio.rs` dan `brightness.rs` menyediakan fungsi baca/tulis dengan hasil aktual. |
+| `ui/` | `windows/notch.slint` menampilkan pratinjau. `panels/notification_panel.slint` membatasi isi kartu dan `panels/control_panel.slint` menangani input slider. |
+
 ## 1. Ringkasan Metrik Codebase
 
 | Kategori | Jumlah | Keterangan |
