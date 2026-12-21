@@ -459,6 +459,7 @@ pub fn run() -> Result<(), Box<dyn Error>> {
     let geometry = live.clone();
     let mut takeover_pending = takeover_requested;
     let mut applied_width = 0;
+    let mut rejected_width = None;
     let mut attempts = 0;
     let mut stable_ticks = 0;
     let weak_window = window.as_weak();
@@ -469,15 +470,37 @@ pub fn run() -> Result<(), Box<dyn Error>> {
         TimerMode::Repeated,
         Duration::from_millis(120),
         move || {
-            let Some(window) = weak_window.upgrade() else { return };
+            let fail_if_owned = |message: String| {
+                if startup_owners.borrow().taskbar.is_some() {
+                    *startup_error.borrow_mut() = Some(message);
+                    let _ = slint::quit_event_loop();
+                }
+            };
+            let Some(window) = weak_window.upgrade() else {
+                fail_if_owned("Dock window disappeared after takeover".into());
+                return;
+            };
+            let Some(hwnd) = hwnd_from_handle(&window.window().window_handle())
+                .filter(|hwnd| unsafe {
+                    windows::Win32::UI::WindowsAndMessaging::IsWindow(Some(*hwnd)).as_bool()
+                })
+            else {
+                fail_if_owned("Dock HWND unavailable after takeover".into());
+                return;
+            };
             let logical = geometry.logical_width.load(Ordering::Relaxed);
-            let width = (logical as f32 * window.window().scale_factor()).round() as i32;
+            let requested = (logical as f32 * window.window().scale_factor()).round() as i32;
+            // After a successful rollback, keep verifying the previous size
+            // without resubmitting a rejected request on every timer tick.
+            let width = if rejected_width == Some(requested) {
+                applied_width
+            } else {
+                rejected_width = None;
+                requested
+            };
             if applied_width == width && (stable_ticks >= 3 || attempts >= 16) {
                 return;
             }
-            let Some(hwnd) = hwnd_from_handle(&window.window().window_handle()) else {
-                return;
-            };
             if applied_width != width {
                 attempts = 0;
                 stable_ticks = 0;
@@ -494,6 +517,8 @@ pub fn run() -> Result<(), Box<dyn Error>> {
                         if let Err(error) = appbar.set_left_width(monitor_rect, applied_width) {
                             *startup_error.borrow_mut() = Some(format!("Dock rollback failed: {error}"));
                             let _ = slint::quit_event_loop();
+                        } else {
+                            rejected_width = Some(width);
                         }
                         return;
                     }
@@ -535,9 +560,11 @@ pub fn run() -> Result<(), Box<dyn Error>> {
                 stable_ticks += 1;
             } else {
                 stable_ticks = 0;
-                if attempts == 16 {
-                    eprintln!("Dock position did not stabilize at width {width}");
-                }
+            }
+            if attempts == 16 && stable_ticks < 3 {
+                let message = format!("Dock position did not stabilize at width {width}");
+                eprintln!("{message}");
+                fail_if_owned(message);
             }
         },
     );

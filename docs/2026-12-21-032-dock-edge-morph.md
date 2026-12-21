@@ -14,9 +14,13 @@ Rapatkan Dock ke tepi layar, ubah lebar lewat pengaturan 40–64 px (default 48 
 1. A — Posisi dan reservasi (bloom-rust) DONE
 2. B — Lebar dinamis (bloom-rust, bloom-frontend) DONE
 3. C — Panel menyatu (bloom-frontend, bloom-rust) DONE
-4. D — QA dan dokumentasi TODO
+4. D — QA PASS, dokumentasi IN_PROGRESS
 
 ## 3. Log
+
+### QA dan 3B setelah C `c43f772`
+- QA menemukan 16 percobaan gagal dapat membiarkan lease aktif. dock.rs kini menutup normal saat posisi gagal stabil atau HWND hilang setelah takeover dan menahan lebar lama bila resize ditolak.
+- QA ulang PASS, build, check, Clippy dan diff-check terarah PASS. Build akhir berjalan pada x=0 lebar 48, area kerja mulai x=48. Tidak ada injeksi kegagalan.
 
 ### C — Morph setelah B `8aa754b`
 - Panel menyatu di x=0 relatif ke tepi kanan Dock. Tinggi dan posisi mengikuti ikon. Frame 245/550/705 ms pada fixture dua kartu menunjukkan lengkungan dan konten terpotong sesuai batas setelah perbaikan. Build, check dan diff-check terarah PASS.
