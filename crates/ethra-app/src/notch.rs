@@ -1231,6 +1231,9 @@ fn notch_window_size_for_window(
     selected_tab: i32,
 ) -> NotchWindowSize {
     if !expanded {
+        if window.get_preview_active() {
+            return (338, 78);
+        }
         if window.get_notch_hidden() {
             return (160, 14);
         }
@@ -1463,7 +1466,7 @@ fn begin_notch_morph(
     let current = (size.width, size.height);
     let idle = notch_window_size_for_window(window, false, selected_tab);
     let target_is_open = target != idle;
-    let visibility_target = if target_is_open || !window.get_notch_hidden() {
+    let visibility_target = if target_is_open || window.get_preview_active() || !window.get_notch_hidden() {
         1.0
     } else {
         0.0
@@ -1488,7 +1491,7 @@ fn begin_notch_morph(
     } else {
         current_opacity
     };
-    window.set_panel_content_visible(true);
+    window.set_panel_content_visible(target_is_open || (!window.get_preview_active() && current_opacity > 0.0));
     window.set_panel_content_opacity(opacity_start);
     *transition.borrow_mut() = Some(NotchMorphTransition {
         start: current,
@@ -2620,10 +2623,18 @@ pub fn run() -> Result<(), Box<dyn Error>> {
         let weak = window.as_weak();
         let morph_shelf_state = Arc::clone(&shelf_state);
         let morph_self_drag_active = Arc::clone(&self_drag_active);
+        let previews = Arc::clone(&notification_state);
+        let mut displayed_until = None;
         let mut left_button_was_down = false;
         morph_timer.start(TimerMode::Repeated, Duration::from_millis(16), move || {
             let left_button_is_down = unsafe { GetAsyncKeyState(VK_LBUTTON.0.into()) } < 0;
             let drag_active = is_shelf_drag_active(&morph_self_drag_active, &morph_shelf_state);
+            if let Some(window) = weak.upgrade() {
+                if notch_preview::sync_preview(&window, &previews, &mut displayed_until, drag_active) {
+                    *vis_transition.borrow_mut() = None;
+                    begin_notch_morph(&window, &transition, false, window.get_selected_tab());
+                }
+            }
             let outside_click = left_button_is_down
                 && !left_button_was_down
                 && weak.upgrade().is_some_and(|window| {
@@ -2748,8 +2759,7 @@ pub fn run() -> Result<(), Box<dyn Error>> {
             window.set_visibility_progress(vis_progress.clamp(0.0, 1.0));
             set_notch_window_bounds(&window, bounds, width, height, bottom);
             if progress >= 1.0 {
-                let is_open = active.target
-                    != notch_window_size_for_window(&window, false, window.get_selected_tab());
+                let is_open = active.shell_progress_target > 0.0;
                 window.set_panel_content_opacity(if is_open { 1.0 } else { 0.0 });
                 window.set_shell_open_progress(active.shell_progress_target);
                 window.set_visibility_progress(active.visibility_progress_target);
@@ -2792,6 +2802,7 @@ pub fn run() -> Result<(), Box<dyn Error>> {
             }
 
             let is_open = window.get_expanded()
+                || window.get_preview_active()
                 || window.get_hover_active()
                 || window.get_pinned()
                 || is_shelf_drag_active(&vis_self_drag_active, &vis_shelf_state);
@@ -3169,7 +3180,7 @@ pub fn run() -> Result<(), Box<dyn Error>> {
                 .lock()
                 .unwrap_or_else(|poisoned| poisoned.into_inner());
             state.notifications.clear();
-            state.preview = None;
+            state.reconcile_preview(Instant::now());
             state.unread_ids.clear();
             if let Some(window) = weak.upgrade() {
                 render_notifications(&window, &state);
