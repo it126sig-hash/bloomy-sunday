@@ -27,13 +27,32 @@ pub enum QuickTab {
     Calendar,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum DeviceAction {
+    Connect,
+    Disconnect,
+    Forget,
+}
+
+impl DeviceAction {
+    fn applicable(self, connected: bool) -> bool {
+        match self {
+            Self::Connect => !connected,
+            Self::Disconnect => connected,
+            Self::Forget => true,
+        }
+    }
+}
+
 pub enum QuickCommand {
     SetTab(Option<QuickTab>),
     WifiToggle,
     WifiScan,
     WifiSelect(String),
+    WifiAction(String, DeviceAction),
     BluetoothToggle,
     BluetoothSelect(String),
+    BluetoothAction(String, DeviceAction),
     SetPowerPlan(String),
     SetVolume(i32),
     SetBrightness(i32),
@@ -240,9 +259,11 @@ impl WindowsControls {
             QuickCommand::SetTab(_) => (),
             QuickCommand::WifiToggle => toggle_radio(RadioKind::WiFi)?,
             QuickCommand::WifiScan => wifi::scan()?,
-            QuickCommand::WifiSelect(ssid) => self.select_wifi(&ssid)?,
+            QuickCommand::WifiSelect(ssid) => self.select_wifi(&ssid, None)?,
+            QuickCommand::WifiAction(ssid, action) => self.select_wifi(&ssid, Some(action))?,
             QuickCommand::BluetoothToggle => toggle_radio(RadioKind::Bluetooth)?,
-            QuickCommand::BluetoothSelect(id) => self.select_bluetooth(&id)?,
+            QuickCommand::BluetoothSelect(id) => self.select_bluetooth(&id, None)?,
+            QuickCommand::BluetoothAction(id, action) => self.select_bluetooth(&id, Some(action))?,
             QuickCommand::SetPowerPlan(id) => set_active_power_plan(&id)?,
             QuickCommand::SetVolume(level) => set_master_volume(level.clamp(0, 100) as f32 / 100.0),
             QuickCommand::SetBrightness(level) => set_brightness(level.clamp(0, 100) as u32),
@@ -250,7 +271,7 @@ impl WindowsControls {
         Ok(())
     }
 
-    fn select_wifi(&mut self, ssid: &str) -> Result<(), String> {
+    fn select_wifi(&mut self, ssid: &str, action: Option<DeviceAction>) -> Result<(), String> {
         let networks = wifi::list_networks()?;
         let network = networks
             .networks
@@ -259,6 +280,12 @@ impl WindowsControls {
         let Some(network) = network else {
             return Err("Wi-Fi network is no longer available".into());
         };
+        if action.is_some_and(|a| !a.applicable(network.connected)) {
+            return Ok(());
+        }
+        if action == Some(DeviceAction::Forget) {
+            return wifi::forget(ssid);
+        }
         if network.connected {
             return wifi::disconnect();
         }
@@ -274,14 +301,33 @@ impl WindowsControls {
         Ok(())
     }
 
-    fn select_bluetooth(&self, id: &str) -> Result<(), String> {
+    fn select_bluetooth(&self, id: &str, action: Option<DeviceAction>) -> Result<(), String> {
         let devices = balance_nested_com(|| self.bluetooth.list_devices())?;
         let device = devices
             .iter()
-            .find(|device| device.id == id && device.can_connect)
-            .ok_or("This Bluetooth device cannot be connected from the Dock")?;
+            .find(|device| device.id == id)
+            .ok_or("Bluetooth device is no longer available")?;
+        if action.is_some_and(|a| !a.applicable(device.connected)) {
+            return Ok(());
+        }
+        if action == Some(DeviceAction::Forget) {
+            return balance_nested_com(|| self.bluetooth.unpair(id));
+        }
+        if !device.can_connect {
+            return Err("This Bluetooth device cannot be connected from the Dock".into());
+        }
         balance_nested_com(|| self.bluetooth.set_connected(id, !device.connected))
     }
+}
+
+#[test]
+fn stale_actions_never_reverse_the_requested_state() {
+    assert!(!DeviceAction::Connect.applicable(true));
+    assert!(DeviceAction::Connect.applicable(false));
+    assert!(!DeviceAction::Disconnect.applicable(false));
+    assert!(DeviceAction::Disconnect.applicable(true));
+    assert!(DeviceAction::Forget.applicable(true));
+    assert!(DeviceAction::Forget.applicable(false));
 }
 
 fn radio_enabled(kind: RadioKind) -> Result<bool, String> {
