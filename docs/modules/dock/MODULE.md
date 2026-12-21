@@ -18,6 +18,8 @@ Taskbar takeover memiliki satu mode aman awal. Sebelum konfigurasi didukung, jal
 
 ## Change Log
 
+- 2026-12-21 — #034 mengganti teks badge pin dengan garis plus untuk pin dan minus untuk unpin di `dock.slint`. Simbol berada di tengah dan aksi klik tetap terhubung. Cargo check dan QA independen lulus.
+
 - 2026-12-17 — Audit kesiapan Dock dan catat blocker: keputusan no-hybrid belum tercermin konsisten pada strategi/urutan roadmap; Dock Slint belum memiliki bridge/window; gerbang smoke migrasi sebelumnya masih pending.
 - 2026-12-19 — #028 membangun `DockWindow`/`--dock`, identitas dan grouping window di core, enumerator HWND/AUMID di Win32, refresh live-data/ikon, fokus/launch dasar, serta simpan pin atomik. Check/Clippy/test workspace PASS; taskbar takeover tetap belum dilakukan.
 - 2026-12-19 — #028 Fase F mengubah strip awal horizontal menjadi rail vertikal penuh monitor di tepi kiri; smoke Windows menampilkan orientasi dan posisi sesuai acuan. Taskbar tetap terlihat.

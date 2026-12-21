@@ -10,6 +10,7 @@
 
 | Urutan | Tanggal | Modul / Area | Mode / Tier | Judul Pekerjaan | Status | Work Doc / Referensi | Commit |
 |---|---|---|---|---|---|---|---|
+| `#034` | `2026-12-21` | Dock Slint | BUGFIX / LITE | Perbaiki tanda pada badge pin | COMPLETED · QA PASS | [Modul Dock](./modules/dock/MODULE.md) | Checkpoint LITE |
 | `#033` | `2026-12-21` | `dock` / `ethra-app` / `Slint` | `BUGFIX` / `FULL` | Area kerja Dock 40 px dan render kartu thumbnail | `COMPLETED` — QA statis PASS, resize jendela yang sudah maximized memiliki batasan | [plan #033](../bugfix_plan-033-dock-workarea-preview.md), [work doc #033](./2026-12-21-033-dock-workarea-preview.md) | A `9adda72`, B `88551b1`, B2 `1a19417` |
 | `#032` | `2026-12-21` | `dock` / `ethra-app` / `Slint` | `BUGFIX + FEATURE + UI_POLISH` / `FULL` | Posisi, lebar dan morph Dock | `COMPLETED` — QA PASS | [plan #032](../bugfix_plan-032-dock-edge-morph.md), [work doc #032](./2026-12-21-032-dock-edge-morph.md) | A `266b5bd`, B `8aa754b`, C `c43f772`, 3B `7c2f843` |
 | `#031` | `2026-12-20` | `dock` / `ethra-app` / `Slint` | `FEATURE` / `FULL` | Thumbnail jendela saat hover di Dock | `COMPLETED` 2026-12-21 — QA PASS, uji langsung Windows tertunda | [plan #031](../dock_hover_thumbnails_plan.md), [work doc #031](./2026-12-20-031-dock-hover-thumbnails.md), [modul Dock](./modules/dock/MODULE.md) | A `f13b658`, B `e57f6e9`, B2 `f8eefd0`, C `a7853cb` |

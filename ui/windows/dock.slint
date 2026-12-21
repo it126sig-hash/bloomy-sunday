@@ -203,12 +203,19 @@ export component DockWindow inherits Window {
 
                                             animate opacity { duration: 120ms; }
 
-                                            Text {
-                                                text: app.pinned ? "â€¢" : "+";
-                                                color: #ffffff;
-                                                font-size: 9px;
-                                                horizontal-alignment: center;
-                                                vertical-alignment: center;
+                                            Rectangle {
+                                                width: 7px;
+                                                height: 1px;
+                                                x: (parent.width - self.width) / 2;
+                                                y: (parent.height - self.height) / 2;
+                                                background: #fff;
+                                            }
+                                            if !app.pinned: Rectangle {
+                                                width: 1px;
+                                                height: 7px;
+                                                x: (parent.width - self.width) / 2;
+                                                y: (parent.height - self.height) / 2;
+                                                background: #fff;
                                             }
                                             pin-touch := TouchArea {
                                                 clicked => { root.toggle-pin(app.key); }
