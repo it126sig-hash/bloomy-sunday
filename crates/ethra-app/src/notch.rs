@@ -890,7 +890,7 @@ fn monday_first_offset(year: i32, month: u32) -> u32 {
     (days_since_epoch + 3).rem_euclid(7) as u32
 }
 
-fn month_grid(year: i32, month: u32) -> Vec<i32> {
+pub(crate) fn month_grid(year: i32, month: u32) -> Vec<i32> {
     let mut days = vec![0; 42];
     let offset = monday_first_offset(year, month) as usize;
     for day in 1..=days_in_month(year, month) {
@@ -907,7 +907,7 @@ fn holiday(year: i32, month: u32, day: i32) -> &'static str {
         .unwrap_or("")
 }
 
-fn month_label(year: i32, month: u32) -> String {
+pub(crate) fn month_label(year: i32, month: u32) -> String {
     format!("{} {year}", MONTHS[(month - 1) as usize])
 }
 
@@ -970,14 +970,14 @@ fn delete_todo(items: &mut Vec<TodoItem>, id: &str) -> bool {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-struct CalendarDate {
-    year: i32,
-    month: u32,
-    day: i32,
+pub(crate) struct CalendarDate {
+    pub(crate) year: i32,
+    pub(crate) month: u32,
+    pub(crate) day: i32,
 }
 
 impl CalendarDate {
-    fn shift_month(&mut self, delta: i32) {
+    pub(crate) fn shift_month(&mut self, delta: i32) {
         let absolute_month = self.year * 12 + self.month as i32 - 1 + delta;
         self.year = absolute_month.div_euclid(12);
         self.month = absolute_month.rem_euclid(12) as u32 + 1;
@@ -3725,7 +3725,7 @@ pub fn run() -> Result<(), Box<dyn Error>> {
     Ok(())
 }
 
-fn current_local_date() -> (i32, u32, i32) {
+pub(crate) fn current_local_date() -> (i32, u32, i32) {
     let local_time = unsafe { GetLocalTime() };
     (
         i32::from(local_time.wYear),

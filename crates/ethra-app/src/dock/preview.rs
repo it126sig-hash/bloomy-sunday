@@ -58,7 +58,7 @@ struct Preview {
 pub(super) fn install(
     dock: &DockWindow,
     live: Arc<LiveSettings>,
-) -> Result<Groups, slint::PlatformError> {
+) -> Result<(Groups, impl Fn()), slint::PlatformError> {
     let groups = Groups::default();
     let (worker, results) = DockPreviewWorker::new();
     let popup = DockPreviewWindow::new()?;
@@ -107,12 +107,24 @@ pub(super) fn install(
             }
         });
     preview.borrow().timer.stop();
+    let dismiss = Rc::downgrade(&preview);
+    let rail = dock.as_weak();
     dock.on_preview_hover(move |key, center_y, entered| {
-        if entered {
+        if entered
+            && rail
+                .upgrade()
+                .is_some_and(|dock| dock.get_active_system_tab() < 0)
+        {
             preview.borrow_mut().enter(key.as_str(), center_y);
         }
     });
-    Ok(groups)
+    Ok((groups, move || {
+        if let Some(preview) = dismiss.upgrade() {
+            let mut preview = preview.borrow_mut();
+            preview.close();
+            preview.finish_close();
+        }
+    }))
 }
 
 impl Preview {
@@ -164,16 +176,20 @@ impl Preview {
         }
     }
 
+    fn finish_close(&mut self) {
+        let _ = self.popup.hide();
+        self.rows.set_vec(Vec::new());
+        self.placement = None;
+        self.hide_at = None;
+        self.openness = 0.0;
+        self.popup.set_progress(0.0);
+    }
+
     fn tick(&mut self, dock: &DockWindow) {
         let now = Instant::now();
         self.advance_morph(now);
         if self.hide_at.is_some_and(|deadline| now >= deadline) {
-            let _ = self.popup.hide();
-            self.rows.set_vec(Vec::new());
-            self.placement = None;
-            self.hide_at = None;
-            self.openness = 0.0;
-            self.popup.set_progress(0.0);
+            self.finish_close();
         }
         if self.target.is_some() && !self.live.preview_enabled.load(Ordering::Relaxed) {
             self.close();
@@ -284,14 +300,14 @@ impl Preview {
     }
 }
 
-fn window_rect(window: &slint::Window) -> Option<RECT> {
+pub(super) fn window_rect(window: &slint::Window) -> Option<RECT> {
     let hwnd = hwnd_from_handle(&window.window_handle())?;
     let mut rect = RECT::default();
     unsafe { GetWindowRect(hwnd, &mut rect) }.ok()?;
     Some(rect)
 }
 
-fn contains(rect: RECT, point: POINT) -> bool {
+pub(super) fn contains(rect: RECT, point: POINT) -> bool {
     (rect.left..rect.right).contains(&point.x) && (rect.top..rect.bottom).contains(&point.y)
 }
 

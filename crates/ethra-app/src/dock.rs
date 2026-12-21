@@ -1,4 +1,5 @@
 mod preview;
+mod quick_panel;
 
 use crate::dock_model::{combine_apps, item_signature, DockItem};
 use crate::{DockEntry, DockWindow};
@@ -313,6 +314,7 @@ fn update_clock(window: &DockWindow) {
     let now = unsafe { GetLocalTime() };
     window.set_clock_hour(SharedString::from(format!("{:02}", now.wHour)));
     window.set_clock_minute(SharedString::from(format!("{:02}", now.wMinute)));
+    window.set_clock_date(SharedString::from(format!("{:02}/{:02}", now.wDay, now.wMonth)));
 }
 
 fn to_entry(render: RenderItem, show_divider: bool) -> DockEntry {
@@ -372,7 +374,8 @@ pub fn run() -> Result<(), Box<dyn Error>> {
     if let Ok(settings) = load_default_raw_settings() {
         live.refresh(&settings);
     }
-    let preview_groups = preview::install(&window, live.clone())?;
+    let (preview_groups, dismiss_preview) = preview::install(&window, live.clone())?;
+    let quick_panel = quick_panel::install(&window, dismiss_preview)?;
     update_clock(&window);
     let clock_timer = Timer::default();
     let weak_clock_window = window.as_weak();
@@ -659,6 +662,7 @@ pub fn run() -> Result<(), Box<dyn Error>> {
         .as_mut()
         .map_or(Ok(()), TaskbarLease::restore);
     drop(owners);
+    drop(quick_panel);
     run_result?;
     worker_result?;
     restore_result?;
