@@ -60,8 +60,12 @@ use windows::Win32::UI::WindowsAndMessaging::{
     WS_EX_TOPMOST,
 };
 
-#[derive(Default)]
+#[path = "notch_preview.rs"]
+mod notch_preview;
+
+#[derive(Clone, Default)]
 struct NotificationUiState {
+    preview: Option<notch_preview::Preview>,
     notifications: Vec<WindowsNotificationPayload>,
     unread_ids: HashSet<String>,
     seen_ids: HashSet<String>,
@@ -135,6 +139,7 @@ fn remove_notification_from_state(state: &mut NotificationUiState, windows_id: u
     state
         .notifications
         .retain(|item| item.windows_id != windows_id);
+    state.reconcile_preview(Instant::now());
     for id in removed {
         state.unread_ids.remove(&id);
     }
@@ -145,21 +150,10 @@ fn upsert_notification(
     notification: WindowsNotificationPayload,
     unread: bool,
 ) {
-    state
-        .notifications
-        .retain(|item| item.id != notification.id);
-    state.seen_ids.insert(notification.id.clone());
-    if unread {
-        state.unread_ids.insert(notification.id.clone());
-    }
-    state.notifications.insert(0, notification);
-    state.notifications.truncate(100);
-    state
-        .seen_ids
-        .retain(|id| state.notifications.iter().any(|item| item.id == *id));
-    state
-        .unread_ids
-        .retain(|id| state.notifications.iter().any(|item| item.id == *id));
+    let mut items = std::mem::take(&mut state.notifications);
+    items.retain(|item| item.id != notification.id);
+    items.insert(0, notification);
+    state.accept_notifications(items, unread, Instant::now());
 }
 
 enum NotificationCommand {
@@ -196,24 +190,7 @@ fn publish_notification_snapshot(
             .as_ref()
             .is_some_and(|window| window.get_expanded() && window.get_selected_tab() == 0);
         if let Some(notifications) = snapshot.notifications {
-            state.notifications = notifications;
-            let ids: HashSet<String> = state
-                .notifications
-                .iter()
-                .map(|item| item.id.clone())
-                .collect();
-            if state.initialized {
-                for id in &ids {
-                    if state.seen_ids.insert(id.clone()) && !is_visible {
-                        state.unread_ids.insert(id.clone());
-                    }
-                }
-            } else {
-                state.seen_ids.extend(ids.iter().cloned());
-                state.initialized = true;
-            }
-            state.seen_ids.retain(|id| ids.contains(id));
-            state.unread_ids.retain(|id| ids.contains(id));
+            state.accept_notifications(notifications, !is_visible, Instant::now());
         }
         if let Some(window) = window_opt {
             render_notifications(&window, &state);
@@ -2353,13 +2330,7 @@ pub fn run() -> Result<(), Box<dyn Error>> {
             }
             _ => return,
         }
-        let snapshot = NotificationUiState {
-            notifications: state.notifications.clone(),
-            unread_ids: state.unread_ids.clone(),
-            seen_ids: state.seen_ids.clone(),
-            initialized: state.initialized,
-            access_status: state.access_status.clone(),
-        };
+        let snapshot = state.clone();
         drop(state);
         if let Some(window) = notification_weak.upgrade() {
             render_notifications(&window, &snapshot);
@@ -3198,6 +3169,7 @@ pub fn run() -> Result<(), Box<dyn Error>> {
                 .lock()
                 .unwrap_or_else(|poisoned| poisoned.into_inner());
             state.notifications.clear();
+            state.preview = None;
             state.unread_ids.clear();
             if let Some(window) = weak.upgrade() {
                 render_notifications(&window, &state);
