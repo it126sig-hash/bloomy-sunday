@@ -82,6 +82,63 @@ pub fn exclude_from_shell_switchers(hwnd: HWND) {
     }
 }
 
+/// Keep persistent shell surfaces above Explorer after Show Desktop. Leave
+/// intentionally hidden surfaces alone and never take foreground activation.
+#[derive(Default)]
+pub struct ShellVisibilityGuard {
+    desktop_active: bool,
+}
+
+impl ShellVisibilityGuard {
+    pub fn tick(&mut self, hwnd: HWND) {
+        use windows::Win32::UI::WindowsAndMessaging::{
+            GWL_STYLE, GetClassNameW, GetForegroundWindow, IsIconic, IsWindowVisible,
+            SW_SHOWNOACTIVATE, ShowWindow, WS_MINIMIZEBOX,
+        };
+        unsafe {
+            if !IsWindowVisible(hwnd).as_bool() {
+                self.desktop_active = false;
+                return;
+            }
+            exclude_from_shell_switchers(hwnd);
+            let style = GetWindowLongPtrW(hwnd, GWL_STYLE);
+            if style & WS_MINIMIZEBOX.0 as isize != 0 {
+                SetWindowLongPtrW(hwnd, GWL_STYLE, style & !(WS_MINIMIZEBOX.0 as isize));
+            }
+            let foreground = GetForegroundWindow();
+            let mut class = [0u16; 32];
+            let len = GetClassNameW(foreground, &mut class).max(0) as usize;
+            let desktop = class[..len].iter().copied().eq("Progman".encode_utf16())
+                || class[..len].iter().copied().eq("WorkerW".encode_utf16());
+            let minimized = IsIconic(hwnd).as_bool();
+            if minimized {
+                let _ = ShowWindow(hwnd, SW_SHOWNOACTIVATE);
+            }
+            let topmost = GetWindowLongPtrW(hwnd, GWL_EXSTYLE) & WS_EX_TOPMOST.0 as isize != 0;
+            if self.needs_raise(desktop, minimized, topmost) {
+                re_assert_topmost(hwnd);
+            }
+        }
+    }
+
+    fn needs_raise(&mut self, desktop: bool, minimized: bool, topmost: bool) -> bool {
+        let entered = desktop && !self.desktop_active;
+        self.desktop_active = desktop;
+        entered || minimized || !topmost
+    }
+}
+
+#[test]
+fn shell_raises_once_per_desktop_entry_and_repairs_lost_state() {
+    let mut guard = ShellVisibilityGuard::default();
+    assert!(!guard.needs_raise(false, false, true));
+    assert!(guard.needs_raise(true, false, true));
+    assert!(!guard.needs_raise(true, false, true));
+    assert!(guard.needs_raise(true, true, true));
+    assert!(guard.needs_raise(false, false, false));
+    assert!(guard.needs_raise(true, false, true));
+}
+
 /// Re-assert `HWND_TOPMOST` without activating or moving the window.
 pub fn re_assert_topmost(hwnd: HWND) {
     if hwnd.0.is_null() {

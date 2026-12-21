@@ -487,6 +487,7 @@ pub fn run(managed: bool) -> Result<(), Box<dyn Error>> {
     let startup_owners = Rc::clone(&native_owners);
     let startup_error = Rc::clone(&fatal_startup_error);
     let marker_for_startup = marker.clone();
+    let mut visibility = ethra_win32::window::ShellVisibilityGuard::default();
     geometry_timer.start(
         TimerMode::Repeated,
         Duration::from_millis(120),
@@ -509,6 +510,7 @@ pub fn run(managed: bool) -> Result<(), Box<dyn Error>> {
                 fail_if_owned("Dock HWND unavailable after takeover".into());
                 return;
             };
+            visibility.tick(hwnd);
             let mut tray_takeover = if takeover_pending {
                 let Some(guard) = tray_host.prepare_takeover() else { return };
                 Some(guard)

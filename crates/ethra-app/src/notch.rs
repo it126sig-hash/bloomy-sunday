@@ -56,7 +56,6 @@ use windows::Win32::UI::WindowsAndMessaging::{
     EnumWindows, GWL_EXSTYLE, GetClassNameW, GetCursorPos, GetWindowLongPtrW, GetWindowRect,
     GetWindowThreadProcessId, IsIconic, IsWindowVisible, IsZoomed, SWP_NOACTIVATE, SWP_NOZORDER,
     SetForegroundWindow, SetWindowLongPtrW, SetWindowPos, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW,
-    WS_EX_TOPMOST,
 };
 
 #[path = "notch_levels.rs"]
@@ -2758,16 +2757,13 @@ pub fn run() -> Result<(), Box<dyn Error>> {
         let _ = power.poll();
         let mut settings_refresh_ticks = 0u8;
         let mut overlap_streak = 0u8;
+        let mut shell_visibility = ethra_win32::window::ShellVisibilityGuard::default();
         visibility_timer.start(TimerMode::Repeated, Duration::from_millis(250), move || {
             let Some(window) = weak.upgrade() else {
                 return;
             };
             if let Some(hwnd) = hwnd_from_handle(&window.window().window_handle()) {
-                exclude_from_shell_switchers(hwnd);
-                // Repair a lost topmost flag without competing with other topmost windows.
-                if unsafe { GetWindowLongPtrW(hwnd, GWL_EXSTYLE) } & WS_EX_TOPMOST.0 as isize == 0 {
-                    re_assert_topmost(hwnd);
-                }
+                shell_visibility.tick(hwnd);
             }
             settings_refresh_ticks = settings_refresh_ticks.wrapping_add(1);
             if settings_refresh_ticks.is_multiple_of(4) {
