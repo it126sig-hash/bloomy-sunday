@@ -14,3 +14,9 @@
 ## Fase A — UI Slint
 
 Rail memiliki tombol sistem, jam dengan tempat tanggal, dan lonceng. Quick panel mendefinisikan tab, status perangkat, kontrol, dan grid kalender. Koneksi callback dan data Windows menyusul di fase berikutnya.
+
+Checkpoint `abbf8d1`. `cargo check --locked -p ethra-app` dan diff-check fase lulus.
+
+## Fase B — Layanan Windows
+
+Worker latar menyampel status dan menjalankan aksi dari panel. Tab terakhir tetap tersampaikan ketika antrean aksi penuh. Power plans menggunakan API Windows untuk mengambil nama lokal dan skema aktif. Cargo check, Clippy dan 82 tes `ethra-win32` lulus. Clippy memuat satu peringatan lama di `audio.rs`.

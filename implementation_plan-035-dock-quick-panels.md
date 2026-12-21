@@ -19,6 +19,6 @@ Aktifkan tombol Wi-Fi, Bluetooth, baterai dan Control Center di rail. Tampilkan 
 ## Fase implementasi
 
 1. **Fase A** — Panel, tab, rail dan kalender visual di `ui/windows/{app,dock,dock-quick-panel}.slint`. Verifikasi kompilasi Slint.
-2. **Fase B** — Worker snapshot dan operasi Windows di `crates/ethra-app/src/dock/quick_system.rs`, power plans di `crates/ethra-win32/src/power_plans.rs`. Verifikasi Rust check, Clippy, dan unit tests terkait.
+2. **Fase B** — Worker snapshot dan operasi Windows di `crates/ethra-win32/src/dock_quick_system.rs`, power plans di `crates/ethra-win32/src/power_plans.rs`. Verifikasi Rust check, Clippy, dan unit tests terkait.
 3. **Fase C** — Controller popup, tanggal, navigasi kalender, integrasi lonceng dan koordinasi preview di `crates/ethra-app/src/{dock.rs,dock/quick_panel.rs,dock/preview.rs,notch.rs}`. Verifikasi check, Clippy, tests dan diff-check.
 4. **Fase D** — QA independen, smoke Windows, checkpoint dan sinkronisasi log, modul, serta inventaris.
