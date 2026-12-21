@@ -7,3 +7,5 @@
 3. C — QA, verifikasi tampilan dan dokumentasi.
 
 Fase A menambahkan lengkungan 16 px, ruang bayangan, ikon vektor, pusat tombol rail dan binding jam. Cargo check ethra-app dan diff-check berkas UI lulus.
+
+Fase A2 setelah `c141d3f` memperbaiki pemusatan otomatis Slint yang menghasilkan celah 9 px. Pada fixture WGPU, tepi kini di x=0 saat progres 60% dan 100%, dengan lebar badan akhir 320 px. Lima tab dan ikon dirender dengan data contoh.

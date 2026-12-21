@@ -284,18 +284,22 @@ export component DockQuickPanelWindow inherits Window {
 
     // Match the app preview contour where the window joins the rail.
     Rectangle {
+        x: 0;
         y: root.anchor-y * (1 - root.progress);
         width: root.width * root.progress;
         height: root.height * root.progress;
         clip: true;
 
         Path {
+            x: 0;
+            y: 0;
             width: 16px;
             height: 17px;
             commands: "M 0 0 Q 0 16 16 16 L 0 16 Z";
             fill: #000;
         }
         Path {
+            x: 0;
             y: parent.height - 17px;
             width: 16px;
             height: 17px;
@@ -303,6 +307,7 @@ export component DockQuickPanelWindow inherits Window {
             fill: #000;
         }
         Rectangle {
+            x: 0;
             y: 16px;
             width: max(0px, parent.width - 18px);
             height: max(0px, parent.height - 32px);
@@ -316,6 +321,7 @@ export component DockQuickPanelWindow inherits Window {
     }
 
     Rectangle {
+        x: 0;
         y: 16px;
         width: max(0px, root.width - 18px);
         height: max(0px, root.height - 32px);
