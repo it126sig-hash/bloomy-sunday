@@ -10,6 +10,7 @@
 
 | Urutan | Tanggal | Modul / Area | Mode / Tier | Judul Pekerjaan | Status | Work Doc / Referensi | Commit |
 |---|---|---|---|---|---|---|---|
+| `#036` | `2026-12-21` | Dock Slint | `BUGFIX + UI_POLISH` / `FULL` | Kontur sambungan, animasi panel sistem, dan jam kalender | `COMPLETED` — QA PASS dan fixture WGPU lulus | [Rencana #036](../bugfix_plan-036-dock-panel-morph.md), [work doc #036](./2026-12-21-036-dock-panel-morph.md) | A `c141d3f`, A2 `b470a96`, B `a846901` |
 | `#035` | `2026-12-21` | Dock Slint | `FEATURE` / `FULL` | Panel sistem, kalender dan notifikasi Windows | `COMPLETED` — QA PASS, klik langsung di Windows belum diuji | [Rencana #035](../implementation_plan-035-dock-quick-panels.md), [work doc #035](./2026-12-21-035-dock-quick-panels.md) | A `abbf8d1`, B `1970f78`, C `298b2be` |
 | `#034` | `2026-12-21` | Dock Slint | BUGFIX / LITE | Perbaiki tanda pada badge pin | COMPLETED · QA PASS | [Modul Dock](./modules/dock/MODULE.md) | Checkpoint LITE |
 | `#033` | `2026-12-21` | `dock` / `ethra-app` / `Slint` | `BUGFIX` / `FULL` | Area kerja Dock 40 px dan render kartu thumbnail | `COMPLETED` — QA statis PASS, resize jendela yang sudah maximized memiliki batasan | [plan #033](../bugfix_plan-033-dock-workarea-preview.md), [work doc #033](./2026-12-21-033-dock-workarea-preview.md) | A `9adda72`, B `88551b1`, B2 `1a19417` |
@@ -53,6 +54,12 @@
 ---
 
 ## Rincian Pekerjaan yang Sudah Dikerjakan
+
+### `#036` — `[2026-12-21]` Kontur sambungan, animasi panel sistem, dan jam kalender
+
+- Panel sistem menyatu dengan sisi Dock lewat dua lengkungan 16 px. Animasi mengikuti posisi tombol rail dan tinggi tab, termasuk saat arah berubah. Jam kalender menampilkan waktu lokal dan daftar perangkat memakai ikon vektor.
+- Fixture WGPU merender lima tab dengan data contoh. Tepi panel berada di x=0 pada progres 60% dan 100% setelah celah otomatis Slint 9 px diperbaiki. Lebar badan akhir 320 px.
+- Build, check, Clippy, 58 tes `ethra-app`, dan pemeriksaan diff lulus. Cakupan tes mencakup pembalikan arah, perubahan ukuran, dan geometri penutupan di margin transparan. Perangkat nyata dan klik langsung belum diuji.
 
 ### `#035` — `[2026-12-21]` Panel sistem, kalender dan notifikasi Windows
 

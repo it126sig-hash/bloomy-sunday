@@ -19,11 +19,14 @@ Taskbar takeover memiliki satu mode aman awal. Sebelum konfigurasi didukung, jal
 ## Panel sistem Dock Slint
 
 - Jam pada rail menampilkan tanggal lokal `DD/MM` dan membuka kalender. Kalender menyorot hari ini serta mendukung navigasi bulan. Lonceng memanggil Notification Center Windows melalui `Win+N`.
-- `ui/windows/dock-quick-panel.slint` menampilkan tab Wi-Fi, Bluetooth, baterai, Control Center, dan kalender. `crates/ethra-app/src/dock/quick_panel.rs` menempelkan panel ke sisi Dock, menyesuaikan DPI serta batas monitor, dan menutup preview jendela saat panel sistem dibuka.
+- `ui/windows/dock-quick-panel.slint` menampilkan tab Wi-Fi, Bluetooth, baterai, Control Center, dan kalender dengan jam lokal. `ui/windows/dock-quick-icons.slint` menyediakan ikon vektor, termasuk ikon menurut jenis perangkat. `crates/ethra-app/src/dock/quick_panel.rs` menempelkan panel ke sisi Dock, menyesuaikan DPI serta batas monitor, dan menutup preview jendela saat panel sistem dibuka.
+- Badan panel selebar 320 px menyatu dengan sisi Dock melalui dua lengkungan 16 px. Animasi buka dan tutup mengikuti pusat tombol rail dan perubahan tinggi tab. Area bayangan di luar bentuk panel bisa memicu penutupan.
 - `crates/ethra-win32/src/dock_quick_system.rs` membaca status radio, baterai, volume, serta brightness di worker latar. `power_plans.rs` memakai API Windows untuk power plan. Penyiapan Wi-Fi baru dan pairing Bluetooth memakai Windows Settings.
 - Saat keluar, Dock memulihkan AppBar dan taskbar sebelum menunggu worker berhenti. Callback Slint memakai kontrak internal tanpa IPC, event Tauri, atau pengaturan Bloom baru.
 
 ## Change Log
+
+- 2026-12-21 — [#036](../../2026-12-21-036-dock-panel-morph.md) menambahkan kontur, animasi panel, ikon vektor, dan jam kalender (`c141d3f`, `b470a96`, `a846901`). Fixture WGPU merender lima tab dengan data contoh dan memverifikasi sambungan hingga x=0 pada progres 60% dan 100%. QA independen lulus. Klik langsung dan perangkat nyata belum diuji.
 
 - 2026-12-21 — #034 mengganti teks badge pin dengan garis plus untuk pin dan minus untuk unpin di `dock.slint`. Simbol berada di tengah dan aksi klik tetap terhubung. Cargo check dan QA independen lulus.
 
