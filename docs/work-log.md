@@ -10,6 +10,7 @@
 
 | Urutan | Tanggal | Modul / Area | Mode / Tier | Judul Pekerjaan | Status | Work Doc / Referensi | Commit |
 |---|---|---|---|---|---|---|---|
+| `#032` | `2026-12-21` | `dock` / `ethra-app` / `Slint` | `BUGFIX + FEATURE + UI_POLISH` / `FULL` | Posisi, lebar dan morph Dock | `COMPLETED` — QA PASS | [plan #032](../bugfix_plan-032-dock-edge-morph.md), [work doc #032](./2026-12-21-032-dock-edge-morph.md) | A `266b5bd`, B `8aa754b`, C `c43f772`, 3B `7c2f843` |
 | `#031` | `2026-12-20` | `dock` / `ethra-app` / `Slint` | `FEATURE` / `FULL` | Thumbnail jendela saat hover di Dock | `COMPLETED` 2026-12-21 — QA PASS, uji langsung Windows tertunda | [plan #031](../dock_hover_thumbnails_plan.md), [work doc #031](./2026-12-20-031-dock-hover-thumbnails.md), [modul Dock](./modules/dock/MODULE.md) | A `f13b658`, B `e57f6e9`, B2 `f8eefd0`, C `a7853cb` |
 | `#030` | `2026-12-19` | `dock` / `ethra-app` / `Slint` | `BUGFIX + UI_POLISH` / `FULL` | Fix posisi tepi kiri & tampilan kapsul vertikal Dock Ethra | `COMPLETED` — QA PASS (205/205 workspace tests); smoke visual & edge Windows pending | [plan #030](../bugfix_plan.md), [work doc #030](./2026-12-19-030-dock-visual-edge-fix.md), [modul Dock](./modules/dock/MODULE.md) | A `ea0a008`, B `e088ac8` |
 | `#029` | `2026-12-19` | `dock` / `ethra-win32` / `ethra-app` | `FEATURE` / `FULL` | AppBar kiri dan takeover taskbar Dock dengan watchdog | `COMPLETED` — QA PASS; normal close, force-kill, mutex conflict memulihkan taskbar visible dan bounds; mode/monitor unsupported fallback | [plan #029](../implementation_plan-029-dock-taskbar-takeover.md), [work doc #029](./2026-12-19-029-dock-taskbar-takeover.md), [modul Dock](./modules/dock/MODULE.md) | A `e87fa41`, B1 `95fb3cf`, B2 `c46ce85`, B3 `635f522`, C `946a0f6` |
@@ -49,6 +50,12 @@
 ---
 
 ## Rincian Pekerjaan yang Sudah Dikerjakan
+
+### `#032` — `[2026-12-21]` Posisi, lebar dan morph Dock
+
+- Dock menempel ke tepi monitor dan meminta sisa ruang AppBar setelah takeover. Jalur gagal posisi memulihkan taskbar melalui penutupan normal.
+- Slider `bloom-dock-width` mengatur lebar 40–64 px logis tanpa restart. Panel thumbnail menyatu dengan Dock dan mengikuti ikon.
+- QA PASS. Desktop menunjukkan x=0 pada lebar 48 px. Render Slint dua kartu diuji terpisah. Batas area kerja Explorer dan pengujian tertunda tercatat di [log #032](./2026-12-21-032-dock-edge-morph.md).
 
 ### `#031` — `[2026-12-20]` Thumbnail jendela saat hover di Dock
 
