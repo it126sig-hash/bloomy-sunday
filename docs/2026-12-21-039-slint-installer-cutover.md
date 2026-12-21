@@ -15,8 +15,8 @@
 | Fase | Lingkup | Agen | Status | Checkpoint Commit | Catatan |
 |---|---|---|---|---|---|
 | **Fase A** | Audit packaging dan cutover gate | Orchestrator | `DONE` | - | Jalur release Tauri teridentifikasi; bukti N-1 Slint belum tersedia. |
-| **Fase B** | Installer Slint dan pipeline release | Orchestrator | `DONE` | - | Installer dikompilasi, install/uninstall smoke lulus; workflow CI disiapkan. |
-| **Fase C** | QA installer dan gate N-1 | QA | `TODO` | - | Belum bisa lulus sebelum release N-1 Slint tersedia. |
+| **Fase B** | Installer Slint dan pipeline release | Orchestrator | `DONE` | `e36b380` | Installer dikompilasi, install/uninstall smoke lulus; workflow CI disiapkan. |
+| **Fase C** | QA installer dan gate N-1 | QA | `BLOCKED` | - | Perlu workflow artifact dan rilis N-1 Slint nyata; belum dipublikasikan. |
 | **Fase D** | Hapus React/Tauri | Rust + docs | `TODO` | - | Bergantung Fase C PASS. |
 | **Fase E** | QA akhir dan sinkronisasi docs | QA + docs | `TODO` | - | Bergantung Fase D. |
 
@@ -27,7 +27,7 @@
 - **QA software:** `cargo check --workspace --locked`, `cargo clippy --workspace --all-targets --locked`, `cargo test --workspace --locked`, dan `cargo build --release --locked -p ethra-app` lulus. Clippy menampilkan dua warning lama tentang range pattern di `crates/ethra-win32/src/audio.rs:143` dan `crates/ethra-app/src/weather.rs:169`.
 - **Packaging:** `artifacts/Bloom-Slint_0.1.0_x64-setup.exe` dibuat bersama SHA-256. Isolated silent install/uninstall smoke PASS: exit 0 untuk keduanya; shortcut Start Menu dan HKCU uninstall key terhapus. Smoke pertama menemukan ikon tertinggal karena nama file mismatch; installer diperbaiki menggunakan output name `icon.ico`, lalu smoke ulang memastikan direktori kosong/terhapus.
 - **Batas cutover:** workflow manual belum dijalankan di GitHub; stable Tauri release belum diganti dan belum ada rilis N-1 Slint. Installer belum ditandatangani. Fase C (rilis nyata dan upgrade N-1) masih menjadi gate sebelum penghapusan React/Tauri.
-- **Batas:** workflow belum dipicu dan NSIS belum dikompilasi di mesin ini. Workflow Tauri/stable release sengaja belum dialihkan; Slint belum memiliki updater in-app atau bukti N-1. Belum ada klaim installer terverifikasi.
+- **Checkpoint:** `e36b380`.
 
 ### 2026-12-21 — Fase A: Audit kesiapan
 - **File:** `.github/workflows/ci.yml`, `.github/workflows/release.yml`, `scripts/bump-version.mjs`, `scripts/release.mjs`, `scripts/verify-updater.mjs`, `Cargo.toml`, `crates/ethra-app/Cargo.toml`, `RELEASE_CHECKLIST.md`.
@@ -36,5 +36,6 @@
 - **Verifikasi:** audit source/workflow, `git status`, dan CodeGraph selesai; tidak menjalankan build pada fase audit. **Commit:** belum ada.
 
 ## 4. Ringkasan File Final
-- Diisi setelah seluruh fase yang layak diselesaikan.
+- Fase B mencakup workflow installer manual, skrip build/checksum, konfigurasi NSIS dan ikon, release checklist, serta catatan rencana/work log.
+- Artefak lokal berada di `artifacts/Bloom-Slint_0.1.0_x64-setup.exe` dan diabaikan Git; belum dipublikasikan.
 

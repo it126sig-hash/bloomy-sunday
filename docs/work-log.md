@@ -10,7 +10,7 @@
 
 | Urutan | Tanggal | Modul / Area | Mode / Tier | Judul Pekerjaan | Status | Work Doc / Referensi | Commit |
 |---|---|---|---|---|---|---|---|
-| `#039` | `2026-12-21` | `slint-migration` / packaging | `REFACTOR` / `FULL` | Installer Windows Full Slint dan penghapusan React | `IN PROGRESS` — installer compile/install/uninstall PASS; gate rilis N-1 belum ada | [plan #039](./2026-12-21-039-slint-installer-cutover-plan.md), [work doc #039](./2026-12-21-039-slint-installer-cutover.md) | - |
+| `#039` | `2026-12-21` | `slint-migration` / packaging | `IN PROGRESS` / `FULL` | Installer Windows Full Slint dan penghapusan React | `Fase B PASS`; workflow/release N-1 Slint belum dijalankan/dipublikasikan sehingga cutover menunggu Fase C | [plan #039](./2026-12-21-039-slint-installer-cutover-plan.md), [work doc #039](./2026-12-21-039-slint-installer-cutover.md) | `e36b380` |
 | `#038` | `2026-12-21` | Dock Slint | `FEATURE` / `LITE` | Tombol Windows membuka Start | `COMPLETED` — QA statis PASS; runtime Windows pending | [modul Dock](./modules/dock/MODULE.md) | TBD |
 | `#037` | `2026-12-21` | Dock Slint | `FEATURE + BUGFIX` / `FULL` | System Tray dan lonceng Dock | `COMPLETED` — QA statis dan fixture lulus | [Rencana #037](../bugfix_plan-037-dock-system-tray.md), [work doc #037](./2026-12-21-037-dock-system-tray.md) | A `68da0bf`, B di work doc |
 | `#036` | `2026-12-21` | Dock Slint | `BUGFIX + UI_POLISH` / `FULL` | Kontur sambungan, animasi panel sistem, dan jam kalender | `COMPLETED` — QA PASS dan fixture WGPU lulus | [Rencana #036](../bugfix_plan-036-dock-panel-morph.md), [work doc #036](./2026-12-21-036-dock-panel-morph.md) | A `c141d3f`, A2 `b470a96`, B `a846901` |
