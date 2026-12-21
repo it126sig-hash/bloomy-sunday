@@ -14,6 +14,71 @@ export struct ControlBtEntry {
     address: string,
 }
 
+component LevelTrack inherits Rectangle {
+    in property <bool> available;
+    in property <int> percent;
+    in property <color> accent;
+    callback set-level(int);
+    horizontal-stretch: 1;
+    height: 40px;
+
+    Rectangle {
+        y: 17px;
+        width: parent.width;
+        height: 6px;
+        border-radius: 3px;
+        background: #ffffff1f;
+        Rectangle {
+            x: 0px;
+            width: parent.width * (root.available ? root.percent / 100.0 : 0.0);
+            height: parent.height;
+            border-radius: 3px;
+            background: root.accent;
+        }
+    }
+
+    if root.available && (track-touch.has-hover || track-touch.pressed): Rectangle {
+        width: track-touch.pressed ? 12px : 10px;
+        height: self.width;
+        border-radius: self.width / 2;
+        x: parent.width * root.percent / 100.0 - self.width / 2;
+        y: (parent.height - self.height) / 2;
+        background: EthraTheme.text-primary;
+    }
+
+    track-touch := TouchArea {
+        mouse-cursor: root.available ? MouseCursor.pointer : MouseCursor.default;
+        property <bool> dragging;
+        function submit-position() {
+            if (root.available) {
+                root.set-level(Math.round(clamp(self.mouse-x / max(1px, self.width), 0.0, 1.0) * 100));
+            }
+        }
+        pointer-event(ev) => {
+            if (ev.kind == PointerEventKind.cancel) {
+                self.dragging = false;
+            } else if (ev.button == PointerEventButton.left) {
+                if (ev.kind == PointerEventKind.down) {
+                    self.dragging = root.available;
+                    self.submit-position();
+                } else if (ev.kind == PointerEventKind.up && self.dragging) {
+                    self.submit-position();
+                    self.dragging = false;
+                }
+            }
+        }
+        moved => {
+            if (self.dragging) { self.submit-position(); }
+        }
+        scroll-event(ev) => {
+            if (root.available && ev.delta-y != 0px) {
+                root.set-level(clamp(root.percent + (ev.delta-y > 0px ? 4 : -4), 0, 100));
+            }
+            accept
+        }
+    }
+}
+
 export component ControlPanel inherits Rectangle {
     in property <bool> wifi-enabled: false;
     in property <string> wifi-status-label: "Off";
@@ -21,6 +86,8 @@ export component ControlPanel inherits Rectangle {
     in property <bool> bt-enabled: false;
     in property <string> bt-status-label: "Off";
     in property <[ControlBtEntry]> bt-devices;
+    in property <bool> volume-available;
+    in property <bool> brightness-available;
     in-out property <float> volume-fraction: 0.5;
     in property <bool> volume-muted: false;
     in-out property <int> brightness-percent: 50;
@@ -261,6 +328,7 @@ export component ControlPanel inherits Rectangle {
 
                 vol-card-touch := TouchArea {
                     scroll-event(ev) => {
+                        if (!root.volume-available) { return accept; }
                         if (ev.delta-y > 0px) {
                             root.volume-fraction = Math.round(clamp(root.volume-fraction + 0.04, 0.0, 1.0) * 100.0) / 100.0;
                             root.set-volume(root.volume-fraction);
@@ -288,54 +356,25 @@ export component ControlPanel inherits Rectangle {
                             source: (root.volume-muted || root.volume-fraction <= 0.005)
                                 ? @image-url("../assets/icons/volume-x.svg")
                                 : @image-url("../assets/icons/volume-2.svg");
-                            colorize: (root.volume-muted || root.volume-fraction <= 0.005)
+                            colorize: (!root.volume-available || root.volume-muted || root.volume-fraction <= 0.005)
                                 ? EthraTheme.text-muted
                                 : EthraTheme.accent;
                         }
                     }
 
-                    Rectangle {
-                        horizontal-stretch: 1;
-                        height: 40px;
-                        background: transparent;
-
-                        Rectangle {
-                            y: 17px;
-                            width: parent.width;
-                            height: 6px;
-                            border-radius: 3px;
-                            background: #ffffff1f;
-                            clip: true;
-
-                            Rectangle {
-                                x: 0px;
-                                y: 0px;
-                                width: parent.width * (root.volume-muted ? 0.0 : clamp(root.volume-fraction, 0.0, 1.0));
-                                height: parent.height;
-                                border-radius: 3px;
-                                background: EthraTheme.accent;
-                                animate width { duration: 70ms; }
-                            }
-                        }
-
-                        TouchArea {
-                            mouse-cursor: pointer;
-                            clicked => {
-                                root.volume-fraction = Math.round(clamp(self.mouse-x / max(1px, self.width), 0.0, 1.0) * 100.0) / 100.0;
-                                root.set-volume(root.volume-fraction);
-                            }
-                            moved => {
-                                if (self.pressed) {
-                                    root.volume-fraction = Math.round(clamp(self.mouse-x / max(1px, self.width), 0.0, 1.0) * 100.0) / 100.0;
-                                    root.set-volume(root.volume-fraction);
-                                }
-                            }
+                    LevelTrack {
+                        available: root.volume-available;
+                        percent: root.volume-muted ? 0 : Math.round(clamp(root.volume-fraction, 0.0, 1.0) * 100);
+                        accent: EthraTheme.accent;
+                        set-level(value) => {
+                            root.volume-fraction = value / 100.0;
+                            root.set-volume(root.volume-fraction);
                         }
                     }
 
                     Text {
                         width: 30px;
-                        text: (root.volume-muted ? 0 : Math.round(clamp(root.volume-fraction, 0.0, 1.0) * 100)) + "%";
+                        text: !root.volume-available ? "—" : (root.volume-muted ? 0 : Math.round(clamp(root.volume-fraction, 0.0, 1.0) * 100)) + "%";
                         color: EthraTheme.text-secondary;
                         font-size: 10.5px;
                         font-weight: 600;
@@ -356,6 +395,7 @@ export component ControlPanel inherits Rectangle {
 
                 bri-card-touch := TouchArea {
                     scroll-event(ev) => {
+                        if (!root.brightness-available) { return accept; }
                         if (ev.delta-y > 0px) {
                             root.brightness-percent = clamp(root.brightness-percent + 4, 0, 100);
                             root.set-brightness(root.brightness-percent);
@@ -381,52 +421,23 @@ export component ControlPanel inherits Rectangle {
                             width: 14px;
                             height: 14px;
                             source: @image-url("../assets/icons/sun.svg");
-                            colorize: #fbbf24;
+                            colorize: root.brightness-available ? #fbbf24 : EthraTheme.text-muted;
                         }
                     }
 
-                    Rectangle {
-                        horizontal-stretch: 1;
-                        height: 40px;
-                        background: transparent;
-
-                        Rectangle {
-                            y: 17px;
-                            width: parent.width;
-                            height: 6px;
-                            border-radius: 3px;
-                            background: #ffffff1f;
-                            clip: true;
-
-                            Rectangle {
-                                x: 0px;
-                                y: 0px;
-                                width: parent.width * (clamp(root.brightness-percent, 0, 100) / 100.0);
-                                height: parent.height;
-                                border-radius: 3px;
-                                background: #fbbf24;
-                                animate width { duration: 70ms; }
-                            }
-                        }
-
-                        TouchArea {
-                            mouse-cursor: pointer;
-                            clicked => {
-                                root.brightness-percent = Math.round(clamp(self.mouse-x / max(1px, self.width), 0.0, 1.0) * 100);
-                                root.set-brightness(root.brightness-percent);
-                            }
-                            moved => {
-                                if (self.pressed) {
-                                    root.brightness-percent = Math.round(clamp(self.mouse-x / max(1px, self.width), 0.0, 1.0) * 100);
-                                    root.set-brightness(root.brightness-percent);
-                                }
-                            }
+                    LevelTrack {
+                        available: root.brightness-available;
+                        percent: clamp(root.brightness-percent, 0, 100);
+                        accent: #fbbf24;
+                        set-level(value) => {
+                            root.brightness-percent = value;
+                            root.set-brightness(root.brightness-percent);
                         }
                     }
 
                     Text {
                         width: 30px;
-                        text: clamp(root.brightness-percent, 0, 100) + "%";
+                        text: !root.brightness-available ? "—" : clamp(root.brightness-percent, 0, 100) + "%";
                         color: EthraTheme.text-secondary;
                         font-size: 10.5px;
                         font-weight: 600;

@@ -78,6 +78,8 @@ export component NotchWindow inherits Window {
     in property <bool> bt-enabled: false;
     in property <string> bt-status-label: "Off";
     in property <[ControlBtEntry]> bt-devices;
+    in property <bool> volume-available;
+    in property <bool> brightness-available;
     in-out property <float> volume-fraction: 0.5;
     in property <bool> volume-muted: false;
     in-out property <int> brightness-percent: 50;
@@ -743,6 +745,8 @@ export component NotchWindow inherits Window {
                     bt-enabled: root.bt-enabled;
                     bt-status-label: root.bt-status-label;
                     bt-devices: root.bt-devices;
+                    volume-available: root.volume-available;
+                    brightness-available: root.brightness-available;
                     volume-fraction <=> root.volume-fraction;
                     volume-muted: root.volume-muted;
                     brightness-percent <=> root.brightness-percent;

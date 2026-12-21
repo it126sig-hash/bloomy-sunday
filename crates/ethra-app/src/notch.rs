@@ -8,9 +8,8 @@ use ethra_core::settings::{RawSettings, load_default_raw_settings, update_defaul
 use ethra_core::types::{MediaSessionItem, RgbaImageData, ScreenRect};
 use ethra_core::wifi::WifiNetwork;
 use ethra_win32::appbar::NotchAppBar;
-use ethra_win32::audio::{LoopbackAudioCapture, get_master_volume, set_master_volume};
+use ethra_win32::audio::LoopbackAudioCapture;
 use ethra_win32::bluetooth::{BluetoothService, BtDevice};
-use ethra_win32::brightness::{get_brightness, set_brightness};
 use ethra_win32::media::{MediaSessionClient, MediaSnapshot};
 use ethra_win32::notifications::{
     NotificationAccessStatus, WindowsNotificationService, open_action_center,
@@ -60,6 +59,8 @@ use windows::Win32::UI::WindowsAndMessaging::{
     WS_EX_TOPMOST,
 };
 
+#[path = "notch_levels.rs"]
+mod notch_levels;
 #[path = "notch_preview.rs"]
 mod notch_preview;
 #[path = "notch_power.rs"]
@@ -1999,8 +2000,6 @@ enum ControlCommand {
     ToggleBluetooth,
     RefreshBluetooth,
     ToggleBtDevice(String),
-    SetVolume(f32),
-    SetBrightness(u32),
     Stop,
 }
 
@@ -2016,9 +2015,6 @@ struct ControlSnapshot {
     bt_enabled: Option<bool>,
     bt_status_label: Option<String>,
     bt_devices: Option<Vec<ControlBtEntry>>,
-    volume: Option<(f32, bool)>,
-    volume_muted: Option<bool>,
-    brightness: Option<u32>,
     cpu_percent: Option<u8>,
     ram_percent: Option<u8>,
     battery_percent: Option<u8>,
@@ -2042,15 +2038,6 @@ fn apply_control_snapshot(window: &NotchWindow, snapshot: ControlSnapshot) {
     }
     if let Some(devices) = snapshot.bt_devices {
         window.set_bt_devices(ModelRc::from(Rc::new(VecModel::from(devices))));
-    }
-    if let Some((fraction, muted)) = snapshot.volume {
-        window.set_volume_fraction(fraction.clamp(0.0, 1.0));
-        window.set_volume_muted(muted);
-    } else if let Some(muted) = snapshot.volume_muted {
-        window.set_volume_muted(muted);
-    }
-    if let Some(brightness) = snapshot.brightness {
-        window.set_brightness_percent(brightness.min(100) as i32);
     }
     if let Some(cpu) = snapshot.cpu_percent {
         window.set_cpu_percent(i32::from(cpu.min(100)));
@@ -2152,9 +2139,6 @@ fn collect_full_control_snapshot(
         bt_enabled: bt.bt_enabled,
         bt_status_label: bt.bt_status_label,
         bt_devices: bt.bt_devices,
-        volume: Some(get_master_volume()),
-        volume_muted: None,
-        brightness: get_brightness(),
         cpu_percent: Some(cpu_sampler.sample_percent()),
         ram_percent: Some(read_ram_usage_percent()),
         battery_percent: Some(battery_percent),
@@ -2281,20 +2265,6 @@ fn spawn_control_worker(
                         if !publish_control_snapshot(&weak_window, snapshot) {
                             break;
                         }
-                    }
-                    ControlCommand::SetVolume(fraction) => {
-                        set_master_volume(fraction);
-                        let (_, muted) = get_master_volume();
-                        let snapshot = ControlSnapshot {
-                            volume_muted: Some(muted),
-                            ..Default::default()
-                        };
-                        if !publish_control_snapshot(&weak_window, snapshot) {
-                            break;
-                        }
-                    }
-                    ControlCommand::SetBrightness(percent) => {
-                        set_brightness(percent);
                     }
                     ControlCommand::Stop => break,
                 }
@@ -2603,6 +2573,7 @@ pub fn run() -> Result<(), Box<dyn Error>> {
     let (media_command_tx, media_command_rx) = sync_channel::<MediaCommand>(16);
     let media_worker = spawn_media_worker(media_command_rx, window.as_weak());
     let (control_commands_tx, control_commands_rx) = sync_channel::<ControlCommand>(32);
+    let levels = notch_levels::start(&window);
     let control_worker = spawn_control_worker(control_commands_rx, window.as_weak());
     send_control_command(
         &control_commands_tx,
@@ -3549,19 +3520,6 @@ pub fn run() -> Result<(), Box<dyn Error>> {
             send_control_command(&commands, ControlCommand::ToggleBtDevice(address.to_string()))
         }
     });
-    window.on_set_volume({
-        let commands = control_commands_tx.clone();
-        move |fraction| send_control_command(&commands, ControlCommand::SetVolume(fraction))
-    });
-    window.on_set_brightness({
-        let commands = control_commands_tx.clone();
-        move |percent| {
-            send_control_command(
-                &commands,
-                ControlCommand::SetBrightness(percent.clamp(0, 100) as u32),
-            )
-        }
-    });
     window.on_refresh_weather({
         let refresh = weather_refresh_tx.clone();
         let weak = window.as_weak();
@@ -3695,6 +3653,7 @@ pub fn run() -> Result<(), Box<dyn Error>> {
     });
     let result = slint::run_event_loop();
     drop(devices);
+    levels.stop();
     if let Some(mut owner) = drop_target_owner.borrow_mut().take() {
         if let Err(error) = owner.stop() {
             eprintln!("Could not revoke Notch Shelf drop target: {error}");
