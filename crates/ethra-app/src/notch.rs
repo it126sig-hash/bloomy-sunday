@@ -62,6 +62,8 @@ use windows::Win32::UI::WindowsAndMessaging::{
 
 #[path = "notch_preview.rs"]
 mod notch_preview;
+#[path = "notch_power.rs"]
+mod notch_power;
 
 #[derive(Clone, Default)]
 struct NotificationUiState {
@@ -2779,6 +2781,9 @@ pub fn run() -> Result<(), Box<dyn Error>> {
         let vis_shelf_state = Arc::clone(&shelf_state);
         let vis_self_drag_active = Arc::clone(&self_drag_active);
         let mut cached_mode = initial_visibility_mode;
+        let power_previews = Arc::clone(&notification_state);
+        let mut power = notch_power::PowerWatcher::default();
+        let _ = power.poll();
         let mut settings_refresh_ticks = 0u8;
         let mut overlap_streak = 0u8;
         visibility_timer.start(TimerMode::Repeated, Duration::from_millis(250), move || {
@@ -2793,6 +2798,11 @@ pub fn run() -> Result<(), Box<dyn Error>> {
                 }
             }
             settings_refresh_ticks = settings_refresh_ticks.wrapping_add(1);
+            if settings_refresh_ticks.is_multiple_of(4) {
+                if let Some(preview) = power.poll() {
+                    power_previews.lock().unwrap_or_else(|err| err.into_inner()).preview = Some(preview);
+                }
+            }
             if settings_refresh_ticks.is_multiple_of(8) {
                 if let Ok(fresh_settings) = load_default_raw_settings() {
                     cached_mode = NotchVisibilityMode::from_setting(
