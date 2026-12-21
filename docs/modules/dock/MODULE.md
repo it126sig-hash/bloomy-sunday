@@ -2,7 +2,7 @@
 
 ## Status
 
-Dock Slint mandiri tersedia melalui `ethra-app --dock` sebagai rail vertikal di tepi kiri. Untuk satu monitor dan setelan `bloom-dock-enabled=true`, `bloom-dock-mode=fixed`, `bloom-dock-position=left`, `bloom-dock-display=primary`, Dock mengambil alih taskbar native dan menghitung sisa ruang untuk AppBar setelah takeover. Taskbar memiliki marker kompatibel Tauri, restore saat close normal, dan child watchdog untuk force-kill; smoke Windows mengonfirmasi taskbar serta bounds awal kembali. Mode smart/peek, edge lain, dan multi-monitor mempertahankan taskbar native. Shell menampilkan pin dari `%APPDATA%/com.sehaz.bloom/pinned_apps.json` dan window aktif native; klik dapat fokus atau meluncurkan aplikasi, serta pin/unpin tersimpan dengan format Tauri. Hover pada aplikasi berjalan membuka panel thumbnail di kanan rail. Klik kartu memilih satu HWND dari grup aplikasi. Parity klik kedua untuk minimize/siklus multi-window, profile-aware launch, reorder, extras/tray, dan quick panels masih tersisa.
+Dock Slint mandiri tersedia melalui `ethra-app --dock` sebagai rail vertikal di tepi kiri. Untuk satu monitor dan setelan `bloom-dock-enabled=true`, `bloom-dock-mode=fixed`, `bloom-dock-position=left`, `bloom-dock-display=primary`, Dock mengambil alih taskbar native dan menghitung sisa ruang untuk AppBar setelah takeover. Taskbar memiliki marker kompatibel Tauri, restore saat close normal, dan child watchdog untuk force-kill; smoke Windows mengonfirmasi taskbar serta bounds awal kembali. Mode smart/peek, edge lain, dan multi-monitor mempertahankan taskbar native. Shell menampilkan pin dari `%APPDATA%/com.sehaz.bloom/pinned_apps.json` dan window aktif native; klik dapat fokus atau meluncurkan aplikasi, serta pin/unpin tersimpan dengan format Tauri. Hover pada aplikasi berjalan membuka panel thumbnail di kanan rail. Klik kartu memilih satu HWND dari grup aplikasi. Parity klik kedua untuk minimize/siklus multi-window, profile-aware launch, reorder, dan extras serta System Tray overflow masih tersisa.
 
 Slider `bloom-dock-width` mengubah lebar Dock 40–64 px logis (awal 48) tanpa restart. Ikon, area klik, dan area kerja Windows mengikuti lebar aktual. Pada desktop uji, bingkai jendela yang baru dimaksimalkan menempel ke Dock di x=40. Saat Dock menyusut dari 64 ke 40 px, jendela uji yang sudah maximized bertahan di x=48 sampai dimaksimalkan ulang.
 
@@ -15,6 +15,13 @@ Taskbar takeover memiliki satu mode aman awal. Sebelum konfigurasi didukung, jal
 - `crates/ethra-app/src/dock/preview.rs` mengatur jeda buka 100 ms, toleransi keluar 180 ms, animasi tutup 220 ms dan target klik. Panel memakai window tersendiri yang menempel di sisi kanan Dock. Dua lengkungan cekung menyatukan panel dengan Dock saat panel mengembang dari ikon dan menyusut kembali. Untuk menjaga fokus, `main.rs` memakai `with_active(false)` khusus `--dock` dan controller menerapkan ulang style setelah panel muncul.
 - Callback internal Slint tidak mengubah IPC, event Tauri, key `bloom-*`, lease atau watchdog.
 - Timer Rust mengirim progres morph dan meminta redraw. Judul dan kartu memakai ukuran panel akhir di luar clip dan muncul saat progres mencapai 1.
+
+## Panel sistem Dock Slint
+
+- Jam pada rail menampilkan tanggal lokal `DD/MM` dan membuka kalender. Kalender menyorot hari ini serta mendukung navigasi bulan. Lonceng memanggil Notification Center Windows melalui `Win+N`.
+- `ui/windows/dock-quick-panel.slint` menampilkan tab Wi-Fi, Bluetooth, baterai, Control Center, dan kalender. `crates/ethra-app/src/dock/quick_panel.rs` menempelkan panel ke sisi Dock, menyesuaikan DPI serta batas monitor, dan menutup preview jendela saat panel sistem dibuka.
+- `crates/ethra-win32/src/dock_quick_system.rs` membaca status radio, baterai, volume, serta brightness di worker latar. `power_plans.rs` memakai API Windows untuk power plan. Penyiapan Wi-Fi baru dan pairing Bluetooth memakai Windows Settings.
+- Saat keluar, Dock memulihkan AppBar dan taskbar sebelum menunggu worker berhenti. Callback Slint memakai kontrak internal tanpa IPC, event Tauri, atau pengaturan Bloom baru.
 
 ## Change Log
 

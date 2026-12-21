@@ -10,6 +10,7 @@
 
 | Urutan | Tanggal | Modul / Area | Mode / Tier | Judul Pekerjaan | Status | Work Doc / Referensi | Commit |
 |---|---|---|---|---|---|---|---|
+| `#035` | `2026-12-21` | Dock Slint | `FEATURE` / `FULL` | Panel sistem, kalender dan notifikasi Windows | `COMPLETED` — QA PASS, klik langsung di Windows belum diuji | [Rencana #035](../implementation_plan-035-dock-quick-panels.md), [work doc #035](./2026-12-21-035-dock-quick-panels.md) | A `abbf8d1`, B `1970f78`, C `298b2be` |
 | `#034` | `2026-12-21` | Dock Slint | BUGFIX / LITE | Perbaiki tanda pada badge pin | COMPLETED · QA PASS | [Modul Dock](./modules/dock/MODULE.md) | Checkpoint LITE |
 | `#033` | `2026-12-21` | `dock` / `ethra-app` / `Slint` | `BUGFIX` / `FULL` | Area kerja Dock 40 px dan render kartu thumbnail | `COMPLETED` — QA statis PASS, resize jendela yang sudah maximized memiliki batasan | [plan #033](../bugfix_plan-033-dock-workarea-preview.md), [work doc #033](./2026-12-21-033-dock-workarea-preview.md) | A `9adda72`, B `88551b1`, B2 `1a19417` |
 | `#032` | `2026-12-21` | `dock` / `ethra-app` / `Slint` | `BUGFIX + FEATURE + UI_POLISH` / `FULL` | Posisi, lebar dan morph Dock | `COMPLETED` — QA PASS | [plan #032](../bugfix_plan-032-dock-edge-morph.md), [work doc #032](./2026-12-21-032-dock-edge-morph.md) | A `266b5bd`, B `8aa754b`, C `c43f772`, 3B `7c2f843` |
@@ -52,6 +53,12 @@
 ---
 
 ## Rincian Pekerjaan yang Sudah Dikerjakan
+
+### `#035` — `[2026-12-21]` Panel sistem, kalender dan notifikasi Windows
+
+- Rail membuka panel Wi-Fi, Bluetooth, baterai, Control Center, dan kalender. Jam menampilkan tanggal lokal `DD/MM`. Kalender menyorot hari ini dan menyediakan navigasi bulan. Lonceng memanggil Notification Center Windows (`Win+N`).
+- Worker membaca status radio, baterai, power plan, volume, dan brightness. Penyiapan Wi-Fi baru dan pairing Bluetooth memakai Windows Settings. Panel sistem menutup preview jendela saat dibuka. Dock memulihkan AppBar dan taskbar sebelum menunggu worker berhenti.
+- QA independen lulus dengan 137 tes. Fixture Windows memverifikasi HWND Dock responsif pada mode `peek` dan pembacaan data perangkat. Klik langsung dan aksi yang mengubah pengaturan Windows belum diuji.
 
 ### `#033` — `[2026-12-21]` Area kerja Dock 40 px dan render kartu thumbnail
 
