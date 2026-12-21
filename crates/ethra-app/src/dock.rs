@@ -89,6 +89,16 @@ fn position_dock_window(window: &DockWindow, width: i32) -> bool {
     let Some(hwnd) = hwnd_from_handle(&handle) else {
         return false;
     };
+    let matches = |actual: RECT| {
+        actual.left == x
+            && actual.top == y
+            && actual.right - actual.left == width
+            && (actual.bottom - actual.top) >= height - 2
+    };
+    let mut actual = RECT::default();
+    if unsafe { GetWindowRect(hwnd, &mut actual) }.is_ok() && matches(actual) {
+        return true;
+    }
     apply_overlay_styles(hwnd);
     window.window().set_position(PhysicalPosition::new(x, y));
     unsafe {
@@ -101,15 +111,8 @@ fn position_dock_window(window: &DockWindow, width: i32) -> bool {
             height,
             SWP_NOACTIVATE | SWP_FRAMECHANGED,
         );
-        let mut actual = RECT::default();
-        if GetWindowRect(hwnd, &mut actual).is_ok() {
-            return actual.left == x
-                && actual.top == y
-                && actual.right - actual.left == width
-                && (actual.bottom - actual.top) >= height - 2;
-        }
+        GetWindowRect(hwnd, &mut actual).is_ok() && matches(actual)
     }
-    false
 }
 
 fn taskbar_marker_path() -> Option<std::path::PathBuf> {
@@ -498,7 +501,18 @@ pub fn run() -> Result<(), Box<dyn Error>> {
                 rejected_width = None;
                 requested
             };
-            if applied_width == width && (stable_ticks >= 3 || attempts >= 16) {
+            let work_left = get_target_monitor_rect(Some("primary")).x + width;
+            let work_area_matches = || startup_owners.borrow().taskbar.as_ref()
+                .is_none_or(|lease| lease.work_area_left().ok() == Some(work_left));
+            if applied_width == width && stable_ticks >= 3 {
+                if work_area_matches() {
+                    return;
+                }
+                // Explorer can recalculate the work area after an AppBar update.
+                attempts = 0;
+                stable_ticks = 0;
+            }
+            if applied_width == width && attempts >= 16 {
                 return;
             }
             if applied_width != width {
@@ -511,7 +525,8 @@ pub fn run() -> Result<(), Box<dyn Error>> {
                     right: monitor.x + monitor.width,
                     bottom: monitor.y + monitor.height,
                 };
-                if let Some(appbar) = startup_owners.borrow_mut().appbar.as_mut() {
+                let mut owners = startup_owners.borrow_mut();
+                if let Some(appbar) = owners.appbar.as_mut() {
                     if let Err(error) = appbar.set_left_width(monitor_rect, width) {
                         eprintln!("Dock resize failed: {error}");
                         if let Err(error) = appbar.set_left_width(monitor_rect, applied_width) {
@@ -523,6 +538,7 @@ pub fn run() -> Result<(), Box<dyn Error>> {
                         return;
                     }
                 }
+                drop(owners);
                 applied_width = width;
                 if let (true, Some(marker), Ok(executable)) = (takeover_pending,
                     marker_for_startup.as_deref(),
@@ -556,13 +572,21 @@ pub fn run() -> Result<(), Box<dyn Error>> {
             }
 
             attempts += 1;
-            if position_dock_window(&window, width) {
+            let positioned = position_dock_window(&window, width);
+            if !work_area_matches() {
+                if let Some(lease) = startup_owners.borrow().taskbar.as_ref() {
+                    if let Err(error) = lease.set_work_area_left(work_left) {
+                        eprintln!("Dock work area update failed: {error}");
+                    }
+                }
+                stable_ticks = 0;
+            } else if positioned {
                 stable_ticks += 1;
             } else {
                 stable_ticks = 0;
             }
             if attempts == 16 && stable_ticks < 3 {
-                let message = format!("Dock position did not stabilize at width {width}");
+                let message = format!("Dock position or work area did not stabilize at width {width}");
                 eprintln!("{message}");
                 fail_if_owned(message);
             }

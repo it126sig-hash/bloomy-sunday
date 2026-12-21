@@ -4,15 +4,15 @@ use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::time::Duration;
+use windows::core::BOOL;
 use windows::Win32::Foundation::{HWND, LPARAM, RECT};
 use windows::Win32::UI::Shell::{
-    ABM_GETSTATE, ABM_GETTASKBARPOS, ABM_SETSTATE, APPBARDATA, SHAppBarMessage,
+    SHAppBarMessage, ABM_GETSTATE, ABM_GETTASKBARPOS, ABM_SETSTATE, APPBARDATA,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
-    EnumWindows, FindWindowA, GetWindowRect, IsWindowVisible, SW_HIDE, SW_SHOW, SWP_NOACTIVATE,
-    SWP_NOSIZE, SWP_NOZORDER, SetWindowPos, ShowWindow,
+    EnumWindows, FindWindowA, GetWindowRect, IsWindowVisible, SetWindowPos, ShowWindow,
+    SWP_NOACTIVATE, SWP_NOSIZE, SWP_NOZORDER, SW_HIDE, SW_SHOW,
 };
-use windows::core::BOOL;
 
 const PRIMARY_TASKBAR_CLASS: &[u8] = b"Shell_TrayWnd\0";
 const SECONDARY_TASKBAR_CLASS: &[u8] = b"Shell_SecondaryTrayWnd";
@@ -23,6 +23,7 @@ struct TaskbarMarker {
     original_state: Option<u32>,
     owner_pid: Option<u32>,
     primary: Option<RECT>,
+    work_area: Option<RECT>,
     secondary: HashMap<isize, RECT>,
 }
 
@@ -30,6 +31,7 @@ struct TaskbarMarker {
 struct TaskbarSnapshot {
     original_state: u32,
     primary: RECT,
+    work_area: Option<RECT>,
     secondary: HashMap<isize, RECT>,
 }
 
@@ -81,6 +83,26 @@ impl TaskbarLease {
             owner_pid,
             restored: false,
         })
+    }
+
+    pub fn work_area_left(&self) -> io::Result<i32> {
+        Ok(primary_work_area()?.left)
+    }
+
+    /// Adjusts the primary work area only while this process owns recovery.
+    pub fn set_work_area_left(&self, left: i32) -> io::Result<()> {
+        parse_marker(&fs::read_to_string(&self.marker)?)
+            .filter(|saved| saved.owner_pid == Some(self.owner_pid) && saved.work_area.is_some())
+            .ok_or_else(|| io::Error::other("Dock does not own work area recovery"))?;
+        let mut area = primary_work_area()?;
+        if left >= area.right {
+            return Err(io::Error::other("Dock leaves no available work area"));
+        }
+        if area.left != left {
+            area.left = left;
+            apply_primary_work_area(area, false)?;
+        }
+        Ok(())
     }
 
     /// Restores taskbars and removes the marker only after Windows verifies placement.
@@ -170,9 +192,46 @@ fn capture_snapshot() -> io::Result<TaskbarSnapshot> {
 
     Ok(TaskbarSnapshot {
         original_state,
+        work_area: Some(primary_work_area()?),
         primary,
         secondary,
     })
+}
+
+fn primary_work_area() -> io::Result<RECT> {
+    use windows::Win32::UI::WindowsAndMessaging::{
+        SystemParametersInfoW, SPI_GETWORKAREA, SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS,
+    };
+    let mut rect = RECT::default();
+    unsafe {
+        SystemParametersInfoW(
+            SPI_GETWORKAREA,
+            0,
+            Some((&mut rect as *mut RECT).cast()),
+            SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS(0),
+        )
+    }?;
+    Ok(rect)
+}
+
+fn apply_primary_work_area(mut rect: RECT, notify: bool) -> io::Result<()> {
+    use windows::Win32::UI::WindowsAndMessaging::{
+        SystemParametersInfoW, SPIF_SENDCHANGE, SPI_SETWORKAREA,
+        SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS,
+    };
+    unsafe {
+        SystemParametersInfoW(
+            SPI_SETWORKAREA,
+            0,
+            Some((&mut rect as *mut RECT).cast()),
+            if notify {
+                SPIF_SENDCHANGE
+            } else {
+                SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS(0)
+            },
+        )
+    }?;
+    Ok(())
 }
 
 fn hide_taskbars(snapshot: &TaskbarSnapshot) -> io::Result<()> {
@@ -259,6 +318,16 @@ fn restore_from_marker(marker: &Path, expected_owner: Option<u32>) -> io::Result
 
     if !taskbars_are_visible_and_placed() {
         return Err(io::Error::other("taskbar restore could not be verified"));
+    }
+    if let Some(work_area) = saved.work_area {
+        if primary_work_area()? != work_area {
+            apply_primary_work_area(work_area, true)?;
+            if primary_work_area()? != work_area {
+                return Err(io::Error::other(
+                    "Windows did not restore the original work area",
+                ));
+            }
+        }
     }
     fs::remove_file(marker)
 }
@@ -368,6 +437,12 @@ fn serialize_marker(snapshot: &TaskbarSnapshot, owner_pid: u32) -> String {
         snapshot.primary.right,
         snapshot.primary.bottom,
     );
+    if let Some(rect) = snapshot.work_area {
+        result.push_str(&format!(
+            "workarea={},{},{},{}\n",
+            rect.left, rect.top, rect.right, rect.bottom
+        ));
+    }
     let mut secondary: Vec<_> = snapshot.secondary.iter().collect();
     secondary.sort_by_key(|(hwnd, _)| **hwnd);
     for (hwnd, rect) in secondary {
@@ -387,6 +462,7 @@ fn parse_marker(contents: &str) -> Option<TaskbarMarker> {
         original_state: None,
         owner_pid: None,
         primary: None,
+        work_area: None,
         secondary: HashMap::new(),
     };
     for line in contents.lines() {
@@ -396,6 +472,8 @@ fn parse_marker(contents: &str) -> Option<TaskbarMarker> {
             marker.owner_pid = value.parse().ok();
         } else if let Some(value) = line.strip_prefix("primary=") {
             marker.primary = parse_rect(value.split(','));
+        } else if let Some(value) = line.strip_prefix("workarea=") {
+            marker.work_area = parse_rect(value.split(','));
         } else if let Some(value) = line.strip_prefix("secondary=") {
             let mut parts = value.split(',');
             if let (Some(hwnd), Some(rect)) = (
@@ -443,7 +521,7 @@ fn write_marker_atomic(path: &Path, contents: &str) -> io::Result<()> {
 fn process_is_running(pid: u32) -> io::Result<bool> {
     use windows::Win32::Foundation::{CloseHandle, WAIT_OBJECT_0, WAIT_TIMEOUT};
     use windows::Win32::System::Threading::{
-        OpenProcess, PROCESS_SYNCHRONIZE, WaitForSingleObject,
+        OpenProcess, WaitForSingleObject, PROCESS_SYNCHRONIZE,
     };
 
     unsafe {
@@ -470,7 +548,7 @@ fn process_is_running(pid: u32) -> io::Result<bool> {
 fn wait_for_process_exit(pid: u32) -> io::Result<()> {
     use windows::Win32::Foundation::{CloseHandle, WAIT_OBJECT_0};
     use windows::Win32::System::Threading::{
-        INFINITE, OpenProcess, PROCESS_SYNCHRONIZE, WaitForSingleObject,
+        OpenProcess, WaitForSingleObject, INFINITE, PROCESS_SYNCHRONIZE,
     };
 
     unsafe {
@@ -511,6 +589,7 @@ mod tests {
         let snapshot = TaskbarSnapshot {
             original_state: 1,
             primary: rect(0, 1040, 1920, 1080),
+            work_area: None,
             secondary: HashMap::from([
                 (0x2020, rect(-1920, 1040, 0, 1080)),
                 (0x1010, rect(1920, 1040, 3840, 1080)),

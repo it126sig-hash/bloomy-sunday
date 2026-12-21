@@ -1,7 +1,7 @@
 use windows::Win32::Foundation::{HWND, RECT};
 use windows::Win32::UI::Shell::{
-    ABE_BOTTOM, ABE_LEFT, ABE_TOP, ABM_NEW, ABM_QUERYPOS, ABM_REMOVE, ABM_SETPOS, APPBARDATA,
-    SHAppBarMessage,
+    SHAppBarMessage, ABE_BOTTOM, ABE_LEFT, ABE_TOP, ABM_NEW, ABM_QUERYPOS, ABM_REMOVE, ABM_SETPOS,
+    APPBARDATA,
 };
 
 /// Owns the left-edge AppBar registration used by the standalone Dock.
@@ -52,13 +52,6 @@ impl DockAppBar {
         data.rc.bottom = monitor.bottom;
         if unsafe { SHAppBarMessage(ABM_SETPOS, &mut data) } == 0 {
             return Err("Windows could not reserve Dock AppBar bounds".into());
-        }
-        let work = crate::window::get_work_area_rect(Some("primary"));
-        if work.x != right {
-            return Err(format!(
-                "Dock work area starts at {}, expected {right}",
-                work.x
-            ));
         }
         Ok(())
     }
