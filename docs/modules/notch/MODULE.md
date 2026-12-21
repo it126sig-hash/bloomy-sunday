@@ -50,6 +50,8 @@ Notch berjalan sebagai window Slint `main` pada `ethra-app`. Modul ini mengelola
 
 ## Change log
 
+- [2026-12-21] #044 — Pratinjau Slint memakai ikon daya, Bluetooth atau lonceng, cincin persentase, dan garis merah untuk peringatan ≤10% tanpa AC. PreviewLine menggeser baris yang terlalu lebar mengikuti waktu aktual dari notch_preview.rs. Durasi 3–12 detik. QA dan render sintetis lulus.
+
 - [2026-12-21] [BUGFIX + FEATURE + UI_POLISH] [#042](../../2026-12-21-042-notch.md) — kartu terpisah, pemulihan topmost, pratinjau pesan dan perangkat, sinkronisasi slider. QA PASS hingga `077083f`.
 
 - `[2026-12-17] [UI_POLISH]` Redesain idle dan panel hover sesuai referensi, plus posisi startup top-center dan morph native. Checkpoint `d173651`, `be6ee0d`; QA software PASS. Smoke visual manual pending.

@@ -10,6 +10,7 @@
 
 | Urutan | Tanggal | Modul / Area | Mode / Tier | Judul Pekerjaan | Status | Work Doc / Referensi | Commit |
 |---|---|---|---|---|---|---|---|
+| `#044` | `2026-12-21` | Notch Slint | UI_POLISH / LITE | Ikon, teks berjalan dan batas merah baterai | COMPLETED — QA PASS | [modul](./modules/notch/MODULE.md) | LITE |
 | `#042` | `2026-12-21` | Notch Slint | `BUGFIX + FEATURE + UI_POLISH` / `FULL` | Pratinjau notifikasi dan kontrol Windows | `COMPLETED` — QA PASS, 149 tes | [plan #042](../implementation_plan-042-notch.md), [work doc #042](./2026-12-21-042-notch.md) | `077083f` |
 | `#040` | `2026-12-21` | Installer / Dock / Notch | `BUGFIX` / `FULL` | Nama Ethra, Task View, dan notifikasi Notch | Upgrade, style HWND, toast sintetis dan 212 tes PASS. Kartu Win+Tab belum teramati. | [plan #040](../implementation_plan-040-ethra-task-view-notifications.md), [work doc #040](./2026-12-21-040-ethra-task-view-notifications.md) | `29195ab` |
 | `#041` | `2026-12-21` | Dock Slint | `UI_POLISH` / `LITE` | Hapus tombol close dari Dock | `COMPLETED` — tombol visual dihapus, callback window tetap ada; check PASS | [modul Dock](./modules/dock/MODULE.md) | TBD |
@@ -60,6 +61,12 @@
 ---
 
 ## Rincian Pekerjaan yang Sudah Dikerjakan
+
+### #044 — 2026-12-21 · Pratinjau notch
+
+1. Tambahkan ikon, persentase melingkar dan kontur merah saat peringatan baterai ≤10% tanpa AC.
+2. Geser hanya baris yang melampaui lebar, mengikuti waktu aktual pratinjau 3–12 detik.
+3. Render sintetis 95%, 8% dan teks panjang lulus. Cargo check, Clippy, 66 tes ethra-app, bun run build dan diff-check lulus.
 
 ### `#042` — [2026-12-21] Notifikasi, posisi notch dan kontrol Windows
 

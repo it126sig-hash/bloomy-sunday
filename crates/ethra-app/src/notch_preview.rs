@@ -9,6 +9,9 @@ pub(super) struct Preview {
     pub source: String,
     pub title: String,
     pub body: String,
+    pub battery: Option<u8>,
+    pub low: bool,
+    duration: Duration,
 }
 
 impl Preview {
@@ -21,9 +24,19 @@ impl Preview {
         now: Instant,
     ) -> Self {
         let line = |s: &str| s.split_whitespace().collect::<Vec<_>>().join(" ");
+        let longest = [source, title, body]
+            .iter()
+            .map(|s| s.chars().count())
+            .max()
+            .unwrap_or(0);
+        let duration =
+            Duration::from_millis(3000 + longest.saturating_sub(32).min(90) as u64 * 100);
         Self {
             id,
-            until: now + Duration::from_secs(3),
+            until: now + duration,
+            duration,
+            battery: None,
+            low: false,
             source: line(source),
             title: line(title),
             body: line(body),
@@ -51,6 +64,12 @@ pub(super) fn sync_preview(
         state.preview = None;
     }
     let until = state.preview.as_ref().map(|preview| preview.until);
+    if let Some(preview) = &state.preview {
+        let remaining = preview.until.saturating_duration_since(Instant::now());
+        let elapsed = preview.duration.saturating_sub(remaining).as_secs_f32();
+        let progress = (elapsed - 0.55) / (preview.duration.as_secs_f32() - 1.0);
+        window.set_preview_progress(progress.clamp(0.0, 1.0));
+    }
     if until == *displayed_until {
         return false;
     }
@@ -60,6 +79,8 @@ pub(super) fn sync_preview(
     let changed = window.get_preview_active() != preview.is_some();
     window.set_preview_active(preview.is_some());
     if let Some(preview) = preview {
+        window.set_preview_percent(preview.battery.map(i32::from).unwrap_or(-1));
+        window.set_preview_low(preview.low);
         window.set_preview_source(preview.source.into());
         window.set_preview_title(preview.title.into());
         window.set_preview_body(preview.body.into());

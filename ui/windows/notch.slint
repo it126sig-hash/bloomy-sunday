@@ -6,6 +6,25 @@ import { NotificationPanel, NotificationEntry } from "../panels/notification_pan
 import { ShelfPanel, ShelfEntry } from "../panels/shelf_panel.slint";
 import { EthraTheme } from "../theme/tokens.slint";
 
+component PreviewLine inherits Rectangle {
+    in property <string> label;
+    in property <length> size;
+    in property <int> weight: 400;
+    in property <color> ink;
+    in property <float> progress;
+    clip: true;
+    min-width: 0px;
+    Text {
+        text: root.label;
+        color: root.ink;
+        font-size: root.size;
+        font-weight: root.weight;
+        width: self.preferred-width;
+        x: -max(0px, self.width - parent.width) * root.progress;
+        vertical-alignment: center;
+    }
+}
+
 export component NotchWindow inherits Window {
     title: "Ethra Notch";
     no-frame: true;
@@ -18,6 +37,10 @@ export component NotchWindow inherits Window {
     in property <string> preview-source;
     in property <string> preview-title;
     in property <string> preview-body;
+    in property <int> preview-percent: -1;
+    in property <bool> preview-low;
+    in property <float> preview-progress;
+    property <color> preview-accent: root.preview-low ? #ff5363 : #dda1ff;
     property <bool> showing-preview: root.preview-active && !root.expanded && !root.hover-active && !root.panel-content-visible;
     in-out property <bool> expanded: false;
     in-out property <bool> hover-active: false;
@@ -220,8 +243,8 @@ export component NotchWindow inherits Window {
             viewbox-width: shell-root.w;
             viewbox-height: shell-root.h;
             fill: EthraTheme.notch-bg;
-            stroke: EthraTheme.notch-border;
-            stroke-width: 1px;
+            stroke: root.showing-preview && root.preview-low ? #ff394c : EthraTheme.notch-border;
+            stroke-width: root.showing-preview && root.preview-low ? 2px : 1px;
 
             MoveTo { x: -1; y: -1; }
             LineTo { x: shell-root.w + 1; y: -1; }
@@ -459,36 +482,69 @@ export component NotchWindow inherits Window {
             clip: true;
             opacity: clamp((shell-root.h - 35.0) / 29.0, 0.0, 1.0);
 
-            // Keep line breaks and elision stable as the native window grows.
+            Rectangle {
+                x: 0px;
+                width: 36px;
+                height: 36px;
+                border-radius: 11px;
+                border-width: 1px;
+                border-color: root.preview-accent.transparentize(0.55);
+                background: @linear-gradient(140deg, root.preview-accent.transparentize(0.65), root.preview-accent.transparentize(0.92));
+                if root.preview-source == "Power": Path {
+                    width: 18px; height: 21px;
+                    viewbox-width: 18; viewbox-height: 21;
+                    fill: root.preview-accent;
+                    commands: "M11 0 L2 12 H8 L6 21 L16 8 H10 Z";
+                }
+                if root.preview-source != "Power": Image {
+                    width: 19px; height: 19px;
+                    source: root.preview-source == "Bluetooth" ? @image-url("../assets/icons/bluetooth.svg") : @image-url("../assets/icons/bell.svg");
+                    colorize: root.preview-accent;
+                }
+            }
+            if root.preview-percent >= 0: Rectangle {
+                x: parent.width - self.width;
+                width: 38px; height: 38px;
+                border-radius: 19px;
+                border-width: 3px;
+                border-color: #303039;
+                if root.preview-percent > 0: Path {
+                    width: 38px; height: 38px;
+                    viewbox-width: 38; viewbox-height: 38;
+                    stroke-width: 3px;
+                    stroke: root.preview-low ? root.preview-accent : #79ffbc;
+                    property <angle> angle: min(99.99, root.preview-percent) * 3.6deg;
+                    MoveTo { x: 19; y: 1.5; }
+                    ArcTo {
+                        radius-x: 17.5; radius-y: 17.5;
+                        x: 19 + 17.5 * Math.sin(parent.angle);
+                        y: 19 - 17.5 * Math.cos(parent.angle);
+                        large-arc: root.preview-percent > 50;
+                        sweep: true;
+                    }
+                }
+                Text { text: root.preview-percent; color: EthraTheme.text-primary; font-size: 12px; font-weight: 700; }
+            }
             VerticalLayout {
-                x: (parent.width - self.width) / 2;
-                y: (parent.height - self.height) / 2;
-                width: 282px;
+                x: 47px;
+                width: max(0px, parent.width - 47px - (root.preview-percent >= 0 ? 48px : 0px));
                 height: 54px;
                 alignment: center;
                 spacing: 1px;
-                if root.preview-source != "": Text {
-                    text: root.preview-source;
-                    height: 14px;
-                    color: EthraTheme.accent;
-                    font-size: 10px;
-                    font-weight: 600;
-                    overflow: elide;
+                if root.preview-source != "": PreviewLine {
+                    label: root.preview-source == "Power" ? "POWER" : root.preview-source;
+                    height: 14px; size: 10px; weight: 600;
+                    ink: root.preview-accent; progress: root.preview-progress;
                 }
-                if root.preview-title != "": Text {
-                    text: root.preview-title;
-                    height: 18px;
-                    color: EthraTheme.text-primary;
-                    font-size: 12px;
-                    font-weight: 700;
-                    overflow: elide;
+                if root.preview-title != "": PreviewLine {
+                    label: root.preview-title;
+                    height: 19px; size: 13px; weight: 700;
+                    ink: EthraTheme.text-primary; progress: root.preview-progress;
                 }
-                if root.preview-body != "": Text {
-                    text: root.preview-body;
-                    height: 16px;
-                    color: EthraTheme.text-secondary;
-                    font-size: 11px;
-                    overflow: elide;
+                if root.preview-body != "": PreviewLine {
+                    label: root.preview-body;
+                    height: 16px; size: 11px;
+                    ink: EthraTheme.text-secondary; progress: root.preview-progress;
                 }
             }
         }

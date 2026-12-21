@@ -48,12 +48,16 @@ impl PowerWatcher {
             return None;
         };
         let body = match level {
-            Some(0..=10) if !plugged => format!("Battery low · {percent}%"),
-            Some(100) => "Fully charged · 100%".into(),
-            Some(value) => format!("Battery · {value}%"),
-            None => String::new(),
+            Some(0..=10) if !plugged => "Connect your charger",
+            Some(100) => "Fully charged",
+            _ if flag & 8 != 0 => "Charging",
+            _ if plugged => "Plugged in",
+            _ => "On battery",
         };
-        Some(Preview::new(None, "Power", title, &body, Instant::now()))
+        let mut preview = Preview::new(None, "Power", title, body, Instant::now());
+        preview.battery = level;
+        preview.low = !plugged && level.is_some_and(|p| p <= 10);
+        Some(preview)
     }
 }
 
@@ -80,7 +84,10 @@ mod tests {
     fn thresholds_only_alert_on_entry() {
         let mut watcher = PowerWatcher::default();
         assert!(watcher.update(0, 1, 11).is_none());
-        assert_eq!(watcher.update(0, 2, 10).unwrap().title, "Battery low");
+        let alert = watcher.update(0, 2, 10).unwrap();
+        assert_eq!(alert.title, "Battery low");
+        assert!(alert.low);
+        assert_eq!(alert.battery, Some(10));
         assert!(watcher.update(0, 2, 9).is_none());
         assert_eq!(watcher.update(1, 8, 9).unwrap().title, "Power connected");
         assert!(watcher.update(1, 8, 99).is_none());
