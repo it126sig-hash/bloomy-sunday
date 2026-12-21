@@ -18,7 +18,7 @@
 | Fase | Lingkup | Agen | Status | Checkpoint Commit | Catatan |
 |---|---|---|---|---|---|
 | **Fase A** | Capture multi-HWND dan koordinasi worker | `bloom-rust` | `DONE` | `f13b658` | RGBA langsung, API PNG lama tetap tersedia |
-| **Fase B** | UI preview hover dan easing | `bloom-frontend` | `DONE` | `-` | Kartu dan animasi Slint |
+| **Fase B** | UI preview hover dan easing | `bloom-frontend` | `DONE` | `e57f6e9` | Kartu dan animasi Slint |
 | **Fase C** | Posisi surface dan aktivasi HWND | `bloom-rust` + Orchestrator | `TODO` | `-` | AppBar tetap 64 px |
 | **Fase D1/D2** | QA independen dan sinkronisasi docs | `bloom-qa` + Orchestrator | `TODO` | `-` | Checklist visual Windows dicatat |
 
@@ -33,6 +33,11 @@
 
 - `ui/windows/dock.slint` mengirim key dan titik tengah ikon, termasuk area pin. `app.slint` mengekspor panel dari `dock-preview.slint`.
 - Panel bergeser dan memudar selama 220 ms, memakai ikon saat gambar belum tersedia dan menyediakan scroll untuk daftar panjang. `cargo check --locked -p ethra-app` dan diff-check PASS.
+
+### 2026-12-21 Fase B2 — Perbaikan header
+
+- Render Slint terisolasi memperlihatkan judul dan badge menimpa kartu pertama. Header kini punya posisi y eksplisit dan ikon serta badge berada di tengah baris.
+- Render ulang 264×380 dengan dua kartu contoh memperlihatkan header terpisah, gambar, ikon cadangan dan judul terpotong dengan elipsis. Opasitas berubah saat buka dan tutup, lalu mencapai nol. Cargo check dan diff-check PASS.
 
 ## 4. Ringkasan File Final
 

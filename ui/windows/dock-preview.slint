@@ -58,10 +58,14 @@ export component DockPreviewWindow inherits Window {
 
         HorizontalLayout {
             x: 14px;
+            y: 0px;
             width: parent.width - 28px;
             height: 42px;
             spacing: 8px;
-            AppMark { width: 18px; height: 18px; app: root.app; }
+            Rectangle {
+                width: 18px;
+                AppMark { width: 18px; height: 18px; app: root.app; }
+            }
             Text {
                 text: root.app.name;
                 color: EthraTheme.text-primary;
@@ -73,16 +77,18 @@ export component DockPreviewWindow inherits Window {
             }
             Rectangle {
                 width: 26px;
-                height: 18px;
-                border-radius: 9px;
-                background: EthraTheme.accent-soft;
-                Text {
-                    text: root.rows.length;
-                    font-size: 11px;
-                    font-weight: 600;
-                    color: EthraTheme.accent;
-                    horizontal-alignment: center;
-                    vertical-alignment: center;
+                Rectangle {
+                    height: 18px;
+                    border-radius: 9px;
+                    background: EthraTheme.accent-soft;
+                    Text {
+                        text: root.rows.length;
+                        font-size: 11px;
+                        font-weight: 600;
+                        color: EthraTheme.accent;
+                        horizontal-alignment: center;
+                        vertical-alignment: center;
+                    }
                 }
             }
         }
