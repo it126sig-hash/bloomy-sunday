@@ -10,6 +10,7 @@
 
 | Urutan | Tanggal | Modul / Area | Mode / Tier | Judul Pekerjaan | Status | Work Doc / Referensi | Commit |
 |---|---|---|---|---|---|---|---|
+| `#040` | `2026-12-21` | Installer / Dock / Notch | `BUGFIX` / `FULL` | Nama Ethra, Task View, dan notifikasi Notch | Upgrade, style HWND, toast sintetis dan 212 tes PASS. Kartu Win+Tab belum teramati. | [plan #040](../implementation_plan-040-ethra-task-view-notifications.md), [work doc #040](./2026-12-21-040-ethra-task-view-notifications.md) | `29195ab` |
 | `#041` | `2026-12-21` | Dock Slint | `UI_POLISH` / `LITE` | Hapus tombol close dari Dock | `COMPLETED` — tombol visual dihapus, callback window tetap ada; check PASS | [modul Dock](./modules/dock/MODULE.md) | TBD |
 | `#039` | `2026-12-21` | `slint-migration` / packaging | `IN PROGRESS` / `FULL` | Installer Windows Full Slint dan penghapusan React | `Fase B2 PASS` — satu launcher tanpa CMD, Overlay dipaketkan, startup dan uninstall lulus | [plan #039](./2026-12-21-039-slint-installer-cutover-plan.md), [work doc #039](./2026-12-21-039-slint-installer-cutover.md) | `e36b380`, `cd647f9` |
 | `#038` | `2026-12-21` | Dock Slint | `FEATURE` / `LITE` | Tombol Windows membuka Start | `COMPLETED` — QA statis PASS; runtime Windows pending | [modul Dock](./modules/dock/MODULE.md) | TBD |

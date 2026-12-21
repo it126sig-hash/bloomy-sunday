@@ -23,6 +23,8 @@ Notch berjalan sebagai window Slint `main` pada `ethra-app`. Modul ini mengelola
 
 ## Fungsi penting dan gotchas
 
+- #040: listener memakai permission paket `Ethra.Desktop`. Notch meminta izin saat tombol Allow ditekan dan memakai polling snapshot bila callback gagal didaftarkan. Style tool window tetap diperiksa saat Notch aktif.
+
 - OLE initialization (`OleInitialize(None)`) wajib dipanggil di awal fungsi `main()` agar fungsionalitas OLE drag-and-drop shelf dapat berjalan normal.
 - Pendaftaran ulang `replace_notch_drop_target` dilakukan dalam `startup_position_timer` (100ms) untuk mengamankan child HWND post-event-loop.
 - Fitur auto-hide notch dikendalikan oleh mode visibilitas `NotchVisibilityMode` (`smart`/`peek`/`always`), fungsi `is_notch_overlapped_by_other_window`, serta `visibility_timer` berkala 250ms dan indikator trigger mouse hover `160×14 px`.

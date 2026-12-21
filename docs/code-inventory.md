@@ -22,6 +22,8 @@
 
 ### 1.1 Workspace Slint yang Sudah Ada (snapshot 2026-12-14; pembaruan Overlay 2026-12-15)
 
+**Ethra #040:** installer Slint memakai nama Ethra. `crates/ethra-app/ethra.manifest`, `installer/ethra-identity.xml` dan skrip registrasi menghubungkan launcher dan Notch ke paket identitas eksternal dengan capability listener notifikasi. `scripts/build-ethra-identity.ps1` membuat dan menandatangani paket itu untuk NSIS.
+
 Roadmap migrasi memakai crate target `ethra-*` yang sudah dibuat di Cargo workspace. Status migrasi saat inventaris ini diperbarui masih parsial; data berikut melengkapi peta kode Tauri legacy di bawah.
 
 **Installer Slint #039:** `installer/bloom-slint.nsi` memasang `ethra-app.exe` dan `ethra-overlay.exe`. Shortcut Bloom memanggil launcher di `crates/ethra-app/src/launcher.rs`, yang mengelola worker Dock, Notch, Overlay dan Settings. Worker menerima shutdown melalui EOF dari launcher menggunakan `ethra_core::managed_process`. Build release kedua executable memakai Windows GUI subsystem.

@@ -1,5 +1,7 @@
 # Modul Dock
 
+Pada installer Ethra (#040), Dock memakai style tool window tanpa flag app window. Pemeriksaan posisi mendeteksi dan memperbaiki perubahan style tanpa mengambil fokus.
+
 ## Status
 
 Dock Slint mandiri tersedia melalui `ethra-app --dock` sebagai rail vertikal di tepi kiri. Untuk satu monitor dan setelan `bloom-dock-enabled=true`, `bloom-dock-mode=fixed`, `bloom-dock-position=left`, `bloom-dock-display=primary`, Dock mengambil alih taskbar native dan menghitung sisa ruang untuk AppBar setelah takeover. Taskbar memiliki marker kompatibel Tauri, restore saat close normal, dan child watchdog untuk force-kill; smoke Windows mengonfirmasi taskbar serta bounds awal kembali. Mode smart/peek, edge lain, dan multi-monitor mempertahankan taskbar native. Shell menampilkan pin dari `%APPDATA%/com.sehaz.bloom/pinned_apps.json` dan window aktif native; klik dapat fokus atau meluncurkan aplikasi, serta pin/unpin tersimpan dengan format Tauri. Hover pada aplikasi berjalan membuka panel thumbnail di kanan rail. Klik kartu memilih satu HWND dari grup aplikasi. Parity klik kedua untuk minimize/siklus multi-window, profile-aware launch, reorder, dan extras masih tersisa.
