@@ -151,6 +151,8 @@ fn dock_takeover_supported() -> bool {
 struct RenderItem {
     item: DockItem,
     icon: Option<RgbaImageData>,
+    avatar: Option<RgbaImageData>,
+    badge: String,
 }
 
 #[derive(Clone, Debug)]
@@ -305,9 +307,36 @@ fn render_items(items: Vec<DockItem>) -> Vec<RenderItem> {
     items
         .into_iter()
         .map(|item| {
-            let hwnd = item.app.hwnd.unwrap_or_default();
-            let icon = get_window_icon_rgba(hwnd, &item.app.path);
-            RenderItem { item, icon }
+            use ethra_win32::icon::chrome_dock_image;
+            let app = &item.app;
+            let hwnd = app.hwnd.unwrap_or_default();
+            let profile = app.profile_id.as_deref().filter(|id| !id.is_empty());
+            let browser = app.path.to_ascii_lowercase().ends_with("chrome.exe");
+            let icon = if ethra_core::dock::chrome_web_app_id(&app.path).is_some() {
+                chrome_dock_image(profile.unwrap_or("Default"), Some(&app.path))
+                    .or_else(|| app.hwnd.and_then(|hwnd| get_window_icon_rgba(hwnd, "")))
+            } else {
+                get_window_icon_rgba(hwnd, &app.path)
+            };
+            let avatar = profile
+                .filter(|_| browser)
+                .and_then(|id| chrome_dock_image(id, None));
+            let badge = profile
+                .filter(|_| browser)
+                .map(|id| {
+                    id.strip_prefix("Profile ")
+                        .unwrap_or(id)
+                        .chars()
+                        .take(2)
+                        .collect()
+                })
+                .unwrap_or_default();
+            RenderItem {
+                item,
+                icon,
+                avatar,
+                badge,
+            }
         })
         .collect()
 }
@@ -316,7 +345,10 @@ fn update_clock(window: &DockWindow) {
     let now = unsafe { GetLocalTime() };
     window.set_clock_hour(SharedString::from(format!("{:02}", now.wHour)));
     window.set_clock_minute(SharedString::from(format!("{:02}", now.wMinute)));
-    window.set_clock_date(SharedString::from(format!("{:02}/{:02}", now.wDay, now.wMonth)));
+    window.set_clock_date(SharedString::from(format!(
+        "{:02}/{:02}",
+        now.wDay, now.wMonth
+    )));
 }
 
 fn to_entry(render: RenderItem, show_divider: bool) -> DockEntry {
@@ -327,17 +359,21 @@ fn to_entry(render: RenderItem, show_divider: bool) -> DockEntry {
         .unwrap_or('?')
         .to_uppercase()
         .collect::<String>();
-    let icon = render.icon.as_ref().map(|data| {
+    let to_image = |data: &RgbaImageData| {
         let buffer =
             SharedPixelBuffer::<Rgba8Pixel>::clone_from_slice(&data.rgba, data.width, data.height);
         Image::from_rgba8(buffer)
-    });
+    };
+    let icon = render.icon.as_ref().map(to_image);
     DockEntry {
         key: SharedString::from(item_key(&render.item.app)),
         name: SharedString::from(name.as_str()),
         glyph: SharedString::from(glyph),
         icon: icon.clone().unwrap_or_default(),
         has_icon: icon.is_some(),
+        avatar: render.avatar.as_ref().map(to_image).unwrap_or_default(),
+        has_avatar: render.avatar.is_some(),
+        badge: render.badge.into(),
         pinned: render.item.pinned,
         running: render.item.app.is_running,
         focused: render.item.focused,

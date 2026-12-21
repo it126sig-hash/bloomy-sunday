@@ -21,6 +21,58 @@ fn icon_cache() -> &'static Mutex<HashMap<String, Option<RgbaImageData>>> {
     ICON_CACHE.get_or_init(|| Mutex::new(HashMap::new()))
 }
 
+/// Read Chrome assets only on the dock's rendering worker. A dormant pin must
+/// never cache an empty HWND lookup in place of the running web app's icon.
+pub fn chrome_dock_image(profile: &str, web_app: Option<&str>) -> Option<RgbaImageData> {
+    if profile.is_empty() || profile.contains(['/', '\\', ':']) || matches!(profile, "." | "..") {
+        return None;
+    }
+    let key = format!("chrome-image:{profile}:{web_app:?}");
+    if let Some(hit) = icon_cache().lock().ok()?.get(&key) {
+        return hit.clone();
+    }
+    let root = std::path::PathBuf::from(std::env::var_os("LOCALAPPDATA")?)
+        .join(r"Google\Chrome\User Data")
+        .join(profile);
+    let data = if let Some(aumid) = web_app {
+        let id = ethra_core::dock::chrome_web_app_id(aumid)?;
+        let icons = root
+            .join("Web Applications/Manifest Resources")
+            .join(id)
+            .join("Icons");
+        [64, 48, 128, 96, 32, 192, 256, 512]
+            .into_iter()
+            .find_map(|size| read_chrome_image(&icons.join(format!("{size}.png"))))
+    } else {
+        [
+            "Google Profile Picture.png",
+            "Google Profile Picture",
+            "Google Profile Picture.jpg",
+        ]
+        .iter()
+        .find_map(|name| read_chrome_image(&root.join(name)))
+    };
+    if data.is_some() {
+        icon_cache().lock().ok()?.insert(key, data.clone());
+    }
+    data
+}
+
+fn read_chrome_image(path: &std::path::Path) -> Option<RgbaImageData> {
+    if std::fs::metadata(path).ok()?.len() > 4 * 1024 * 1024 {
+        return None;
+    }
+    let image = image::load_from_memory(&std::fs::read(path).ok()?)
+        .ok()?
+        .thumbnail(64, 64)
+        .to_rgba8();
+    Some(RgbaImageData {
+        width: image.width(),
+        height: image.height(),
+        rgba: image.into_raw(),
+    })
+}
+
 /// Convert an `HICON` directly to an in-memory `RgbaImageData` buffer via GDI `GetDIBits`.
 pub fn hicon_to_rgba(hicon: HICON) -> Option<RgbaImageData> {
     if hicon.0.is_null() {

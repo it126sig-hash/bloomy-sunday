@@ -7,6 +7,9 @@ export struct DockEntry {
     glyph: string,
     icon: image,
     has-icon: bool,
+    avatar: image,
+    has-avatar: bool,
+    badge: string,
     pinned: bool,
     running: bool,
     focused: bool,
@@ -236,6 +239,30 @@ export component DockWindow inherits Window {
                                                 text: app.glyph;
                                                 color: #ffffff;
                                                 font-size: 12px;
+                                                font-weight: 700;
+                                                horizontal-alignment: center;
+                                                vertical-alignment: center;
+                                            }
+                                        }
+
+                                        if app.badge != "": Rectangle {
+                                            x: tile.width - self.width - 2px;
+                                            y: tile.height - self.height - 1px;
+                                            width: 14px;
+                                            height: 14px;
+                                            border-radius: 7px;
+                                            clip: true;
+                                            background: #354975;
+                                            border-color: #151515;
+                                            border-width: 1px;
+                                            if app.has-avatar: Image {
+                                                source: app.avatar;
+                                                image-fit: cover;
+                                            }
+                                            if !app.has-avatar: Text {
+                                                text: app.badge;
+                                                color: white;
+                                                font-size: 8px;
                                                 font-weight: 700;
                                                 horizontal-alignment: center;
                                                 vertical-alignment: center;
