@@ -1,0 +1,51 @@
+name: Slint installer
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: windows-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: dtolnay/rust-toolchain@6bed0761d98439e5a578e2877258200ad565ba87 # stable
+        with:
+          toolchain: stable
+          components: clippy
+
+      - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2.9.2
+        with:
+          workspaces: . -> target
+
+      - name: Check Slint workspace
+        run: cargo check --workspace --locked
+
+      - name: Lint Slint workspace
+        run: cargo clippy --workspace --all-targets --locked
+
+      - name: Test Slint workspace
+        run: cargo test --workspace --locked
+
+      - name: Build Slint application
+        run: cargo build --release --locked -p ethra-app
+
+      - name: Install NSIS
+        run: choco install nsis --no-progress -y
+
+      - name: Build per-user installer
+        shell: pwsh
+        run: ./scripts/build-slint-installer.ps1
+
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: bloom-slint-windows-x64
+          path: |
+            artifacts/Bloom-Slint_*_x64-setup.exe
+            artifacts/Bloom-Slint_*_x64-setup.exe.sha256
+          if-no-files-found: error
+          retention-days: 30

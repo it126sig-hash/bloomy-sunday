@@ -51,3 +51,16 @@ silently. Run this checklist for every release, every time.
 - [ ] Reach users on 3.9.1+ via `website/public/announcements.json`; reaching
       older builds requires a pinned issue / website notice, because a broken
       updater is exactly what they cannot use.
+
+## Slint migration installer pilot
+
+The manual **Slint installer** workflow creates a temporary Actions artifact;
+it does not publish a stable release or replace the Tauri release workflow.
+
+- [ ] Run `.github/workflows/slint-installer.yml`; check workspace, Clippy,
+      tests, release build and NSIS packaging all pass.
+- [ ] Download the installer and SHA-256 artifact. Verify checksum, install,
+      launch each included shortcut, uninstall, and confirm shortcuts/registry
+      entries are removed.
+- [ ] Keep the Tauri release path until a Slint installer has shipped and the
+      N-1 install/upgrade gate above passes. Only then remove React/Tauri files.

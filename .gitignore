@@ -46,3 +46,4 @@ devcert.pfx
 
 # Rust / Cargo workspace
 /target/
+/artifacts/
