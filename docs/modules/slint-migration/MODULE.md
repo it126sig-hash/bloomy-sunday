@@ -8,9 +8,8 @@ Migrasikan Bloom dari Tauri + React ke host Slint secara bertahap, sambil menjag
 
 - `ethra-core`: DTO, event typed, settings store, dan logika platform-agnostik.
 - `ethra-win32`: operasi Windows dan adapter `WindowController` berbasis HWND.
-- `ethra-overlay`: sidecar Overlay Slint selama transisi.
-- `ethra-app`: host Slint mandiri; `--settings` menjalankan Settings Slint enam tab untuk migrasi side-by-side. Belum menggantikan host produksi.
-- `ethra-overlay`: sidecar Overlay Slint yang diluncurkan host Tauri selama transisi.
+- `ethra-app`: launcher pilot Slint. Startup tanpa argumen membuka Dock, Notch, dan Overlay. Tray Bloom membuka Settings dan menangani Quit.
+- `ethra-overlay`: worker Overlay Slint yang dipaketkan bersama launcher dan dapat dijalankan oleh host Tauri selama transisi.
 - `src-tauri`: tetap menjadi aplikasi produksi aktif; wrapper kompatibilitas dipertahankan selama port domain.
 
 ## Invarian
@@ -23,6 +22,8 @@ Migrasikan Bloom dari Tauri + React ke host Slint secara bertahap, sambil menjag
 - Settings Slint memakai catalog `SETTINGS.md` dan `%APPDATA%/bloom/settings.json`; key `bloom-*` dan nilai string tetap kompatibel. Tauri/React tetap aktif sampai cutover Fase 7.
 
 ## Change Log
+
+- #039 B2: installer menambahkan Overlay dan memakai satu shortcut Bloom. Launcher mengelola umur Dock, Notch, Overlay dan Settings. Build release memakai GUI subsystem.
 
 - 2026-12-15: #009 membuktikan proses `ethra-overlay --perf-smoke` membuat HWND Windows yang terlihat dan responsif setelah setup; CUA tidak memasukkannya ke inventaris window. Koreksi ini mengubah diagnosis “tidak ada HWND” menjadi masalah observabilitas, tetapi bukan visual smoke PASS. Prasyarat #003 tetap `PENDING_MANUAL`; Notch belum boleh dimulai.
 - 2026-12-14: #008 mengubah `SettingsToggleRow` agar track toggle dipusatkan vertikal terhadap tinggi baris, baik dengan maupun tanpa deskripsi. `cargo check --locked -p ethra-app` lulus; visual smoke belum dilakukan.

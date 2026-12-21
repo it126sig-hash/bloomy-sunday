@@ -16,11 +16,21 @@
 |---|---|---|---|---|---|
 | **Fase A** | Audit packaging dan cutover gate | Orchestrator | `DONE` | - | Jalur release Tauri teridentifikasi; bukti N-1 Slint belum tersedia. |
 | **Fase B** | Installer Slint dan pipeline release | Orchestrator | `DONE` | `e36b380` | Installer dikompilasi, install/uninstall smoke lulus; workflow CI disiapkan. |
+| **Fase B2** | Satu launcher Bloom untuk Dock, Notch, dan Overlay | Orchestrator, QA | `DONE` | `cd647f9` | Build release, NSIS, dan smoke Windows lulus. |
 | **Fase C** | QA installer dan gate N-1 | QA | `BLOCKED` | - | Perlu workflow artifact dan rilis N-1 Slint nyata; belum dipublikasikan. |
 | **Fase D** | Hapus React/Tauri | Rust + docs | `TODO` | - | Bergantung Fase C PASS. |
 | **Fase E** | QA akhir dan sinkronisasi docs | QA + docs | `TODO` | - | Bergantung Fase D. |
 
 ## 3. Log Progres & Debugging
+### 2026-12-21 — Fase B2: Jalankan seluruh shell dari satu shortcut
+1. Jalankan Dock, Notch, dan Overlay dari launcher Bloom serta pindahkan akses Settings dan Quit ke tray Bloom.
+2. Sertakan kedua executable release GUI di installer dan pertahankan satu shortcut Bloom.
+3. Uji startup dari paket terpasang, pencegahan launcher ganda, terminasi worker dan uninstall pada Windows.
+
+- **Hasil smoke:** satu shortcut Bloom, dua executable dengan Windows GUI subsystem, dan tiga worker terpasang berjalan dari launcher. Permintaan Settings memakai launcher yang sama. Instans launcher kedua keluar dengan kode 0. Semua worker berhenti saat launcher dihentikan paksa. Silent uninstall menghapus folder, shortcut dan registry.
+- **QA:** workspace check, Clippy, 212 unit test, release build, NSIS dan audit independen launcher lulus. Dua warning Clippy lama tetap tercatat.
+- **Cakupan:** uji menjalankan worker dengan APPDATA terisolasi. Interaksi visual Overlay, Quit melalui menu tray, dan upgrade rilis N-1 belum diuji. Installer lokal dibangun dari checkout yang juga berisi perubahan Overlay milik pengguna.
+
 ### 2026-12-21 — Fase B: Pilot installer Slint
 - **File:** `installer/bloom-slint.nsi`, `installer/assets/bloom.ico`, `scripts/build-slint-installer.ps1`, `.github/workflows/slint-installer.yml`.
 - **Hasil:** menambahkan installer per-user NSIS dengan shortcut Notch/Dock/Settings dan uninstall registry entry; nama/version installer dibaca dari `[workspace.package]` supaya sama dengan versi executable Rust; skrip menambahkan checksum SHA-256; workflow manual menjalankan workspace check/Clippy/test, build release dan mengunggah installer sebagai artifact 30 hari.
