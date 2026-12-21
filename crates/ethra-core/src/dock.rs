@@ -84,6 +84,17 @@ pub fn is_browser_host(path: &str) -> bool {
     HOST_PROCESSES.iter().any(|host| path.contains(host))
 }
 
+/// Chrome uses both Chrome._crx_<id> and Chrome.<id> with optional profile suffixes.
+pub fn chrome_web_app_id(aumid: &str) -> Option<&str> {
+    let suffix = aumid
+        .strip_prefix("Chrome.")
+        .or_else(|| aumid.strip_prefix("Google.Chrome."))?;
+    suffix.split('.').find_map(|segment| {
+        let id = segment.strip_prefix("_crx_").unwrap_or(segment);
+        (id.len() == 32 && id.bytes().all(|c| (b'a'..=b'p').contains(&c))).then_some(id)
+    })
+}
+
 /// A stable identity for a Dock item, including the window name and profile for
 /// browser-hosted apps whose windows share one executable.
 pub fn app_identity(
@@ -98,6 +109,13 @@ pub fn app_identity(
     let normalized = path.to_lowercase().replace('\\', "/");
     if !normalized.contains('/') {
         return normalized;
+    }
+    if normalized.ends_with("/chrome.exe") {
+        // The tab title changes frequently. Installed web apps use their own AUMID above.
+        return match profile_id.filter(|profile| !profile.is_empty()) {
+            Some(profile) => format!("{normalized}:{}", profile.to_lowercase()),
+            None => normalized,
+        };
     }
     if let Some(name) = name.filter(|value| !value.is_empty() && is_browser_host(&normalized)) {
         let identity = format!("{normalized}:{}", name.to_lowercase());
@@ -336,6 +354,35 @@ mod tests {
             executable: executable.map(str::to_owned),
             ..AppInfo::default()
         }
+    }
+
+    #[test]
+    fn chrome_groups_tabs_by_profile_and_keeps_installed_apps_independent() {
+        let window = |hwnd, name, path, profile: &str| AppInfo {
+            hwnd: Some(hwnd),
+            profile_id: Some(profile.into()),
+            ..app(name, path, None)
+        };
+        let chrome = r"C:\Apps\chrome.exe";
+        let mail = "Chrome._crx_abcdefghijklmnopabcdefghijklmnop.UserDataProfile1";
+        let chat = "Chrome.ponmlkjihgfedcbaponmlkjihgfedcba";
+        assert_ne!(
+            chrome_web_app_id(mail).unwrap(),
+            chrome_web_app_id(chat).unwrap()
+        );
+        assert_eq!(chrome_web_app_id("Chrome.UserDataDefault"), None);
+        let groups = group_windows(
+            vec![
+                window(1, "Work", chrome, "Profile 1"),
+                window(2, "News", chrome, "Profile 1"),
+                window(3, "Work", chrome, "Profile 2"),
+                window(4, "Mail", mail, "Profile 1"),
+                window(5, "Chat", chat, "Profile 1"),
+            ],
+            true,
+        );
+        assert_eq!(groups.len(), 4);
+        assert_eq!(groups[0].all_hwnds.as_ref().unwrap().len(), 2);
     }
 
     #[test]

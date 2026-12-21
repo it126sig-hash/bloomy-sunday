@@ -83,7 +83,10 @@ unsafe fn dock_app_for_hwnd(hwnd: HWND) -> Option<AppInfo> {
     let ex_style = unsafe { GetWindowLongW(hwnd, GWL_EXSTYLE) } as u32;
     if (ex_style & WS_EX_TOOLWINDOW.0) != 0
         || ((ex_style & WS_EX_APPWINDOW.0) == 0 && unsafe { has_visible_owner(hwnd) })
-        || matches!(title.as_str(), "Program Manager" | "Bloom" | "Bloom Dock" | "Ethra Dock" | "Ethra Notch")
+        || matches!(
+            title.as_str(),
+            "Program Manager" | "Bloom" | "Bloom Dock" | "Ethra Dock" | "Ethra Notch"
+        )
     {
         return None;
     }
@@ -136,7 +139,7 @@ unsafe fn dock_app_for_hwnd(hwnd: HWND) -> Option<AppInfo> {
         None
     };
     let pwa = browser && aumid.as_deref().is_some_and(is_browser_pwa_aumid);
-    let profile_id = if browser && !pwa {
+    let profile_id = if browser {
         unsafe { window_property(hwnd, 2) }
             .as_deref()
             .and_then(profile_from_relaunch_command)
@@ -148,7 +151,7 @@ unsafe fn dock_app_for_hwnd(hwnd: HWND) -> Option<AppInfo> {
     } else {
         None
     };
-    let name = if pwa || uwp_frame || stem == "SystemSettings" || (browser && aumid.is_none()) {
+    let name = if pwa || uwp_frame || stem == "SystemSettings" {
         clean_title_name(&title)
     } else {
         display_name(stem)
@@ -241,7 +244,7 @@ fn is_browser_process(path: &str) -> bool {
 fn is_browser_pwa_aumid(id: &str) -> bool {
     id.contains('!')
         || id.contains("_crx_")
-        || id.rsplit('.').next().is_some_and(|segment| {
+        || id.split('.').any(|segment| {
             segment.len() == 32 && segment.bytes().all(|byte| (b'a'..=b'p').contains(&byte))
         })
 }
@@ -304,13 +307,17 @@ unsafe fn window_property(hwnd: HWND, pid: u32) -> Option<String> {
 }
 
 fn profile_from_relaunch_command(command: &str) -> Option<String> {
-    let value = command.split_once("--profile-directory=")?.1.trim_start();
-    let value = if let Some(quoted) = value.strip_prefix('"') {
+    let (prefix, value) = command.split_once("--profile-directory=")?;
+    let value = value.trim_start();
+    let value = if prefix.ends_with('"') {
+        value.split_once('"')?.0
+    } else if let Some(quoted) = value.strip_prefix('"') {
         quoted.split_once('"')?.0
     } else {
         value.split_whitespace().next()?
     };
-    (!value.is_empty()).then(|| value.to_owned())
+    (!value.is_empty() && !value.contains(['/', '\\', ':']) && !matches!(value, "." | ".."))
+        .then(|| value.to_owned())
 }
 
 fn profile_from_aumid(aumid: &str, process_path: &str) -> Option<String> {
@@ -333,6 +340,7 @@ fn profile_from_aumid(aumid: &str, process_path: &str) -> Option<String> {
             .then(|| aumid.strip_prefix("Google.Chrome."))
             .flatten()
     })?;
+    let suffix = suffix.rsplit('.').next()?;
     let data = PathBuf::from(std::env::var_os("LOCALAPPDATA")?).join(relative);
     let entries = std::fs::read_dir(data).ok()?;
     for entry in entries.flatten() {
@@ -357,6 +365,9 @@ mod tests {
 
     #[test]
     fn detects_browser_pwa_ids_without_marking_browser_ids() {
+        assert!(is_browser_pwa_aumid(
+            "Chrome.abcdefghijklmnopabcdefghijklmnop.UserDataProfile2"
+        ));
         assert!(is_browser_pwa_aumid("Chrome._crx_shortid"));
         assert!(is_browser_pwa_aumid("Package_abc!App"));
         assert!(is_browser_pwa_aumid(
@@ -368,6 +379,16 @@ mod tests {
 
     #[test]
     fn parses_relaunch_profile_and_aumid_default() {
+        assert_eq!(
+            profile_from_relaunch_command(
+                r#"chrome.exe "--profile-directory=Profile 12" --new-window"#
+            ),
+            Some("Profile 12".into())
+        );
+        assert_eq!(
+            profile_from_relaunch_command("chrome.exe --profile-directory=.."),
+            None
+        );
         assert_eq!(
             profile_from_relaunch_command(r#"chrome.exe --profile-directory="Profile 2""#),
             Some("Profile 2".into())
