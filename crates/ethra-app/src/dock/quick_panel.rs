@@ -7,8 +7,8 @@ use ethra_win32::notifications::open_action_center;
 use ethra_win32::window::{apply_overlay_styles, get_target_monitor_rect, hwnd_from_handle};
 use slint::winit_030::{winit::platform::windows::WindowExtWindows, WinitWindowAccessor};
 use slint::{
-    CloseRequestResponse, ComponentHandle, Model, PhysicalPosition, PhysicalSize, Timer, TimerMode,
-    VecModel,
+    CloseRequestResponse, ComponentHandle, Model, PhysicalPosition, PhysicalSize, SharedString,
+    Timer, TimerMode, VecModel,
 };
 use std::cell::RefCell;
 use std::collections::HashSet;
@@ -17,12 +17,17 @@ use std::rc::Rc;
 use std::time::{Duration, Instant};
 use windows::core::{w, PCWSTR};
 use windows::Win32::Foundation::{POINT, RECT};
+use windows::Win32::System::SystemInformation::GetLocalTime;
 use windows::Win32::UI::Input::KeyboardAndMouse::{GetAsyncKeyState, VK_LBUTTON, VK_RBUTTON};
 use windows::Win32::UI::Shell::ShellExecuteW;
 use windows::Win32::UI::WindowsAndMessaging::{GetCursorPos, SW_SHOWNORMAL};
 
-const WIDTH: f32 = 320.0;
-const BOTTOM_MARGIN: f32 = 16.0;
+const WIDTH: f32 = 338.0;
+const EAR: f32 = 16.0;
+const SHADOW: f32 = 18.0;
+const MORPH_POLL: Duration = Duration::from_millis(16);
+const MORPH_TIME: Duration = Duration::from_millis(260);
+const HEIGHT_TIME: Duration = Duration::from_millis(180);
 const PANEL_POLL: Duration = Duration::from_millis(35);
 const RAIL_POLL: Duration = Duration::from_millis(250);
 
@@ -37,6 +42,9 @@ pub(super) struct QuickPanel {
     bluetooth_rows: Rc<VecModel<DockSystemRow>>,
     power_rows: Rc<VecModel<DockSystemRow>>,
     placement: Option<Placement>,
+    bounds: Option<BoundsMotion>,
+    morph: Morph,
+    last_clock: Option<(u16, u16, u16)>,
     button_was_down: bool,
     message: Option<(String, Instant)>,
 }
@@ -48,11 +56,70 @@ struct Placement {
     height: f32,
 }
 
+struct Morph {
+    open: bool,
+    linear: f32,
+    sampled_at: Instant,
+}
+
+impl Morph {
+    fn new(now: Instant) -> Self {
+        Self {
+            open: false,
+            linear: 0.0,
+            sampled_at: now,
+        }
+    }
+
+    fn set_open(&mut self, open: bool, now: Instant) {
+        self.advance(now);
+        self.open = open;
+    }
+
+    fn advance(&mut self, now: Instant) -> f32 {
+        let distance = (now - self.sampled_at).as_secs_f32() / MORPH_TIME.as_secs_f32();
+        self.sampled_at = now;
+        let direction = if self.open { 1.0 } else { -1.0 };
+        self.linear = (self.linear + distance * direction).clamp(0.0, 1.0);
+        self.linear * self.linear * (3.0 - 2.0 * self.linear)
+    }
+}
+
+struct BoundsMotion {
+    current: RECT,
+    from: RECT,
+    target: RECT,
+    started_at: Instant,
+}
+
+impl BoundsMotion {
+    fn new(from: RECT, target: RECT, now: Instant) -> Self {
+        Self {
+            current: from,
+            from,
+            target,
+            started_at: now,
+        }
+    }
+
+    fn sample(&self, now: Instant) -> RECT {
+        let t = ((now - self.started_at).as_secs_f32() / HEIGHT_TIME.as_secs_f32()).min(1.0);
+        let eased = 1.0 - (1.0 - t).powi(3);
+        let interpolate = |from: i32, to: i32| from + ((to - from) as f32 * eased).round() as i32;
+        RECT {
+            top: interpolate(self.from.top, self.target.top),
+            bottom: interpolate(self.from.bottom, self.target.bottom),
+            ..self.target
+        }
+    }
+}
+
 pub(super) fn install(
     dock: &DockWindow,
     dismiss_preview: impl Fn() + 'static,
 ) -> Result<Rc<RefCell<QuickPanel>>, Box<dyn Error>> {
     let popup = DockQuickPanelWindow::new()?;
+    popup.set_progress(0.0);
     let today = local_calendar_date();
     let wifi_rows = Rc::new(VecModel::default());
     let bluetooth_rows = Rc::new(VecModel::default());
@@ -71,6 +138,9 @@ pub(super) fn install(
         bluetooth_rows,
         power_rows,
         placement: None,
+        bounds: None,
+        morph: Morph::new(Instant::now()),
+        last_clock: None,
         button_was_down: false,
         message: None,
     }));
@@ -90,7 +160,7 @@ pub(super) fn install(
     dock.on_system_tab(move |tab| {
         if let (Some(panel), Some(dock)) = (weak.upgrade(), rail.upgrade()) {
             let mut panel = panel.borrow_mut();
-            if dock.get_active_system_tab() == tab {
+            if dock.get_active_system_tab() == tab && panel.morph.open {
                 panel.close(&dock);
             } else {
                 dismiss_preview();
@@ -114,8 +184,9 @@ pub(super) fn install(
     let weak = Rc::downgrade(&panel);
     popup.on_select_tab(move |tab| {
         if let (Some(panel), Some(dock)) = (weak.upgrade(), rail.upgrade()) {
-            if dock.get_active_system_tab() != tab {
-                panel.borrow_mut().open(&dock, tab);
+            let mut panel = panel.borrow_mut();
+            if dock.get_active_system_tab() != tab || !panel.morph.open {
+                panel.open(&dock, tab);
             }
         }
     });
@@ -177,6 +248,10 @@ pub(super) fn install(
 impl QuickPanel {
     fn open(&mut self, dock: &DockWindow, tab: i32) {
         let Some(kind) = tab_kind(tab) else { return };
+        let Some(rail) = window_rect(dock.window()) else {
+            return;
+        };
+        let now = Instant::now();
         self.message = None;
         self.window.set_status_message("".into());
         self.window.set_tab(tab);
@@ -185,45 +260,49 @@ impl QuickPanel {
             self.today = local_calendar_date();
             self.calendar = self.today;
             self.render_calendar();
+            self.refresh_calendar_time();
         }
-        let Some(rail) = window_rect(dock.window()) else {
-            return;
-        };
-        self.place(dock, rail);
+        dock.set_active_system_tab(tab);
+        self.morph.set_open(true, now);
+        self.place(dock, rail, now);
         if !self.window.window().is_visible() {
             if !show_panel(&self.window) {
-                self.close(dock);
+                self.finish_close(dock);
                 return;
             }
             // Winit can apply its initial native bounds when the window is shown.
             self.placement = None;
+            self.morph.sampled_at = Instant::now();
         }
         self.button_was_down = pointer_pressed();
-        self.timer.set_interval(PANEL_POLL);
-        dock.set_active_system_tab(tab);
+        self.timer.set_interval(MORPH_POLL);
         self.send(QuickCommand::SetTab(Some(kind)));
     }
 
     fn close(&mut self, dock: &DockWindow) {
-        if dock.get_active_system_tab() >= 0 || self.window.window().is_visible() {
-            let _ = self.window.hide();
-            self.placement = None;
-            self.timer.set_interval(RAIL_POLL);
-            dock.set_active_system_tab(-1);
+        if self.morph.open {
+            self.morph.set_open(false, Instant::now());
             let _ = self.system.send(QuickCommand::SetTab(None));
+            self.timer.set_interval(MORPH_POLL);
+            if self.morph.linear <= 0.0 {
+                self.finish_close(dock);
+            }
         }
+    }
+
+    fn finish_close(&mut self, dock: &DockWindow) {
+        let _ = self.window.hide();
+        self.morph = Morph::new(Instant::now());
+        self.window.set_progress(0.0);
+        self.placement = None;
+        self.bounds = None;
+        self.timer.set_interval(RAIL_POLL);
+        dock.set_active_system_tab(-1);
     }
 
     fn tick(&mut self, dock: &DockWindow) {
         if let Some(snapshot) = self.system.take_snapshot() {
             self.apply_snapshot(dock, snapshot);
-            if dock.get_active_system_tab() == 4 {
-                let today = local_calendar_date();
-                if today != self.today {
-                    self.today = today;
-                    self.render_calendar();
-                }
-            }
         }
         if let Some(error) = self.system.take_error() {
             self.report_error(error);
@@ -231,17 +310,50 @@ impl QuickPanel {
         if dock.get_active_system_tab() < 0 {
             return;
         }
+        let now = Instant::now();
+        let progress = self.morph.advance(now);
+        if !self.morph.open && self.morph.linear <= 0.0 {
+            self.finish_close(dock);
+            return;
+        }
+        if self.window.get_progress() != progress {
+            self.window.set_progress(progress);
+            self.window.window().request_redraw();
+        }
         let Some(rail) = window_rect(dock.window()) else {
             self.close(dock);
             return;
         };
-        self.place(dock, rail);
+        self.place(dock, rail, now);
+        if !self.morph.open {
+            return;
+        }
+        let animating = self.morph.linear < 1.0
+            || self
+                .bounds
+                .as_ref()
+                .is_some_and(|bounds| bounds.current != bounds.target);
+        let interval = if animating { MORPH_POLL } else { PANEL_POLL };
+        if self.timer.interval() != interval {
+            self.timer.set_interval(interval);
+        }
+        if dock.get_active_system_tab() == 4 {
+            self.refresh_calendar_time();
+        }
         let down = pointer_pressed();
         if down && !self.button_was_down {
             let mut pointer = POINT::default();
             if unsafe { GetCursorPos(&mut pointer) }.is_ok()
                 && !contains(rail, pointer)
-                && !window_rect(self.window.window()).is_some_and(|rect| contains(rect, pointer))
+                && !window_rect(self.window.window()).is_some_and(|rect| {
+                    body_contains(
+                        rect,
+                        dock.window().scale_factor(),
+                        progress,
+                        self.window.get_anchor_y(),
+                        pointer,
+                    )
+                })
             {
                 self.close(dock);
             }
@@ -250,23 +362,48 @@ impl QuickPanel {
         self.refresh_status();
     }
 
-    fn place(&mut self, dock: &DockWindow, rail: RECT) {
+    fn place(&mut self, dock: &DockWindow, rail: RECT, now: Instant) {
         let placement = Placement {
             rail,
             scale: dock.window().scale_factor(),
             height: self.window.get_panel_height(),
         };
-        if self.placement == Some(placement) {
-            return;
+        let force = self.placement.is_none();
+        if self.placement != Some(placement) {
+            self.placement = Some(placement);
+            let target = panel_bounds(placement, get_target_monitor_rect(Some("primary")));
+            if self
+                .bounds
+                .as_ref()
+                .is_none_or(|bounds| bounds.target != target)
+            {
+                let from = self.bounds.as_ref().map_or(target, |bounds| bounds.current);
+                self.bounds = Some(BoundsMotion::new(from, target, now));
+            }
         }
-        self.placement = Some(placement);
-        let bounds = panel_bounds(placement, get_target_monitor_rect(Some("primary")));
-        let window = self.window.window();
-        window.set_size(PhysicalSize::new(
-            (bounds.right - bounds.left) as u32,
-            (bounds.bottom - bounds.top) as u32,
-        ));
-        window.set_position(PhysicalPosition::new(bounds.left, bounds.top));
+        if let Some(bounds) = &mut self.bounds {
+            let next = bounds.sample(now);
+            if force || next != bounds.current {
+                let window = self.window.window();
+                window.set_size(PhysicalSize::new(
+                    (next.right - next.left) as u32,
+                    (next.bottom - next.top) as u32,
+                ));
+                window.set_position(PhysicalPosition::new(next.left, next.top));
+                bounds.current = next;
+            }
+            let center = dock
+                .get_system_tab_centers()
+                .row_data(self.window.get_tab() as usize)
+                .map_or(next.bottom as f32, |y| {
+                    rail.top as f32 + y * placement.scale
+                });
+            let anchor = ((center - next.top as f32) / placement.scale)
+                .clamp(0.0, (next.bottom - next.top) as f32 / placement.scale);
+            if self.window.get_anchor_y() != anchor {
+                self.window.set_anchor_y(anchor);
+            }
+        }
     }
 
     fn reset_rows(&mut self, kind: QuickTab) {
@@ -278,6 +415,7 @@ impl QuickPanel {
             }
             QuickTab::Bluetooth => {
                 self.bluetooth_rows.set_vec(Vec::new());
+                self.window.set_bluetooth_kinds(Default::default());
                 self.window.set_bluetooth_message("Loading devices…".into());
             }
             QuickTab::Battery => {
@@ -368,11 +506,13 @@ impl QuickPanel {
     }
 
     fn render_bluetooth(&self, snapshot: QuickSnapshot) {
+        let mut kinds = Vec::<SharedString>::new();
         let (message, rows): (_, Vec<_>) = match snapshot.bluetooth_devices {
             Some(Ok(devices)) => {
                 let rows: Vec<_> = devices
                     .into_iter()
                     .map(|device| {
+                        kinds.push(device.kind.into());
                         let connection = if device.connected {
                             "Connected"
                         } else {
@@ -398,6 +538,15 @@ impl QuickPanel {
             None => ("Bluetooth is off".into(), Vec::new()),
         };
         self.window.set_bluetooth_message(message.into());
+        if !self
+            .window
+            .get_bluetooth_kinds()
+            .iter()
+            .eq(kinds.iter().cloned())
+        {
+            self.window
+                .set_bluetooth_kinds(Rc::new(VecModel::from(kinds)).into());
+        }
         update_rows(&self.bluetooth_rows, rows);
     }
 
@@ -435,6 +584,29 @@ impl QuickPanel {
         self.window
             .set_calendar_days(Rc::new(VecModel::from(month_grid(year, month))).into());
         self.window.set_calendar_today(today);
+    }
+
+    fn refresh_calendar_time(&mut self) {
+        let now = unsafe { GetLocalTime() };
+        let clock = (now.wHour, now.wMinute, now.wSecond);
+        if self.last_clock != Some(clock) {
+            self.last_clock = Some(clock);
+            let (hour, minute, second) = clock;
+            self.window
+                .set_calendar_clock(format!("{hour:02}:{minute:02}:{second:02}").into());
+        }
+        let today = CalendarDate {
+            year: i32::from(now.wYear),
+            month: u32::from(now.wMonth),
+            day: i32::from(now.wDay),
+        };
+        if today != self.today {
+            if (self.calendar.year, self.calendar.month) == (self.today.year, self.today.month) {
+                self.calendar = today;
+            }
+            self.today = today;
+            self.render_calendar();
+        }
     }
 
     fn activate_row(&mut self, dock: &DockWindow, tab: i32, id: &str) {
@@ -597,6 +769,23 @@ fn pointer_pressed() -> bool {
         .any(|key| unsafe { GetAsyncKeyState(key.0.into()) } < 0)
 }
 
+fn body_contains(rect: RECT, scale: f32, progress: f32, anchor: f32, pointer: POINT) -> bool {
+    let top = rect.top + (anchor * scale * (1.0 - progress)).round() as i32;
+    let height = ((rect.bottom - rect.top) as f32 * progress).round() as i32;
+    let width = ((rect.right - rect.left) as f32 * progress).round() as i32;
+    let ear = (EAR * scale).round() as i32;
+    let shadow = (SHADOW * scale).round() as i32;
+    contains(
+        RECT {
+            left: rect.left,
+            top: top + ear,
+            right: rect.left + width - shadow,
+            bottom: top + height - ear,
+        },
+        pointer,
+    )
+}
+
 fn panel_bounds(placement: Placement, monitor: ScreenRect) -> RECT {
     let monitor_right = monitor.x + monitor.width.max(1);
     let monitor_bottom = monitor.y + monitor.height.max(1);
@@ -604,8 +793,10 @@ fn panel_bounds(placement: Placement, monitor: ScreenRect) -> RECT {
     let width = ((WIDTH * placement.scale).round() as i32).clamp(1, monitor_right - left);
     let height =
         ((placement.height * placement.scale).round() as i32).clamp(1, monitor.height.max(1));
-    let margin = (BOTTOM_MARGIN * placement.scale).round() as i32;
-    let bottom = (placement.rail.bottom - margin).clamp(monitor.y + height, monitor_bottom);
+    let bottom = placement
+        .rail
+        .bottom
+        .clamp(monitor.y + height, monitor_bottom);
     RECT {
         left,
         right: left + width,
@@ -658,9 +849,9 @@ mod tests {
             bounds,
             RECT {
                 left: -1848,
-                top: 380,
-                right: -1368,
-                bottom: 956
+                top: 404,
+                right: -1341,
+                bottom: 980
             }
         );
     }
@@ -696,5 +887,76 @@ mod tests {
                 bottom: 300
             }
         );
+    }
+
+    #[test]
+    fn close_and_reopen_reverse_the_morph_without_jumping() {
+        let start = Instant::now();
+        let mut morph = Morph::new(start);
+        morph.set_open(true, start);
+        let midpoint = start + MORPH_TIME / 2;
+        assert_eq!(morph.advance(midpoint), 0.5);
+        morph.set_open(false, midpoint);
+        assert_eq!(morph.advance(midpoint), 0.5);
+        let interrupted = midpoint + MORPH_TIME / 4;
+        let closing = morph.advance(interrupted);
+        assert!(closing > 0.0 && closing < 0.5);
+        morph.set_open(true, interrupted);
+        assert_eq!(morph.advance(interrupted), closing);
+        assert_eq!(morph.advance(interrupted + MORPH_TIME), 1.0);
+        morph.set_open(false, interrupted + MORPH_TIME);
+        assert_eq!(morph.advance(interrupted + MORPH_TIME * 2), 0.0);
+    }
+
+    #[test]
+    fn retarget_height_from_the_displayed_frame_and_preserve_bottom() {
+        let start = Instant::now();
+        let old = RECT {
+            left: 48,
+            top: 854,
+            right: 386,
+            bottom: 1200,
+        };
+        let large = RECT { top: 712, ..old };
+        let small = RECT { top: 842, ..old };
+        let mut motion = BoundsMotion::new(old, large, start);
+        let switched_at = start + HEIGHT_TIME / 2;
+        motion.current = motion.sample(switched_at);
+        let displayed = motion.current;
+        assert!(displayed.top < old.top && displayed.top > large.top);
+        let retarget = BoundsMotion::new(displayed, small, switched_at);
+        assert_eq!(retarget.sample(switched_at), displayed);
+        assert_eq!(retarget.sample(switched_at + HEIGHT_TIME), small);
+    }
+
+    #[test]
+    fn outside_hit_test_ignores_ears_and_shadow() {
+        let rect = RECT {
+            left: 48,
+            top: 700,
+            right: 386,
+            bottom: 1200,
+        };
+        assert!(body_contains(
+            rect,
+            1.0,
+            1.0,
+            400.0,
+            POINT { x: 100, y: 900 }
+        ));
+        assert!(!body_contains(
+            rect,
+            1.0,
+            1.0,
+            400.0,
+            POINT { x: 380, y: 900 }
+        ));
+        assert!(!body_contains(
+            rect,
+            1.0,
+            1.0,
+            400.0,
+            POINT { x: 100, y: 1190 }
+        ));
     }
 }
