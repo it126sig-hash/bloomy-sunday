@@ -37,8 +37,7 @@ export component DockPreviewWindow inherits Window {
     in property <[DockPreviewRow]> rows: [];
     in property <bool> opened: false;
     in property <length> anchor-y;
-    private property <float> progress: opened ? 1 : 0;
-    animate progress { duration: 260ms; easing: cubic-bezier(0.32, 0.72, 0, 1); }
+    in property <float> progress: 0;
     callback activate-window(int);
 
     private property <string> app-key: app.key;

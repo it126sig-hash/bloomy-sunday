@@ -12,6 +12,8 @@
 
 Pisahkan tata letak kartu dari clip yang dianimasikan. Isi panel tampil dengan ukuran penuh saat morph selesai. Cargo check dan diff-check lulus.
 
+Timer Rust mengirim progres morph dan meminta redraw hingga mencapai ukuran penuh. Fixture WGPU memperlihatkan dua kartu setelah progres mencapai 1, termasuk satu ikon cadangan. Cargo check serta Clippy lulus.
+
 ## Area kerja Windows
 
 Lease menyimpan batas asli untuk pemulihan normal dan watchdog. Pembaruan tanpa broadcast menghindari perhitungan ulang langsung dari Explorer. Smoke 40→64→40 PASS. Bingkai DWM jendela maximized terukur di x=40. Setelah proses uji dihentikan paksa, watchdog mengembalikan taskbar dan area kerja x=48.

@@ -51,6 +51,8 @@ struct Preview {
     target: Option<Target>,
     hide_at: Option<Instant>,
     placement: Option<Placement>,
+    openness: f32,
+    last_morph_tick: Instant,
 }
 
 pub(super) fn install(
@@ -73,6 +75,8 @@ pub(super) fn install(
         target: None,
         hide_at: None,
         placement: None,
+        openness: 0.0,
+        last_morph_tick: Instant::now(),
     }));
 
     let weak = Rc::downgrade(&preview);
@@ -137,22 +141,39 @@ impl Preview {
         self.timer.restart();
     }
 
+    fn advance_morph(&mut self, now: Instant) {
+        let step = now.duration_since(self.last_morph_tick).as_secs_f32() / EXIT.as_secs_f32();
+        self.last_morph_tick = now;
+        let direction = if self.popup.get_opened() { 1.0 } else { -1.0 };
+        let openness = (self.openness + direction * step).clamp(0.0, 1.0);
+        if self.openness != openness {
+            self.openness = openness;
+            self.popup.set_progress(openness * openness * (3.0 - 2.0 * openness));
+            self.popup.window().request_redraw();
+        }
+    }
+
     fn close(&mut self) {
         self.target = None;
         self.worker.cancel();
         if self.popup.get_opened() {
             self.popup.set_opened(false);
-            self.hide_at = Some(Instant::now() + EXIT);
+            let now = Instant::now();
+            self.last_morph_tick = now;
+            self.hide_at = Some(now + EXIT.mul_f32(self.openness));
         }
     }
 
     fn tick(&mut self, dock: &DockWindow) {
         let now = Instant::now();
+        self.advance_morph(now);
         if self.hide_at.is_some_and(|deadline| now >= deadline) {
             let _ = self.popup.hide();
             self.rows.set_vec(Vec::new());
             self.placement = None;
             self.hide_at = None;
+            self.openness = 0.0;
+            self.popup.set_progress(0.0);
         }
         if self.target.is_some() && !self.live.preview_enabled.load(Ordering::Relaxed) {
             self.close();
@@ -237,6 +258,7 @@ impl Preview {
         }
         self.hide_at = None;
         if !self.popup.get_opened() {
+            self.last_morph_tick = now;
             self.popup.set_opened(true);
         }
         for result in self.results.try_iter() {
