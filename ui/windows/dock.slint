@@ -24,6 +24,7 @@ export component DockWindow inherits Window {
     in property <string> clock-hour: "00";
     in property <string> clock-minute: "00";
     callback activate-app(string);
+    callback preview-hover(string, length, bool);
     callback toggle-pin(string);
     callback close-requested();
 
@@ -136,9 +137,17 @@ export component DockWindow inherits Window {
                                         }
                                     }
 
-                                    Rectangle {
+                                    tile := Rectangle {
                                         width: 42px;
                                         height: 34px;
+                                        property <bool> hovered: item-touch.has-hover || pin-touch.has-hover;
+                                        changed hovered => {
+                                            if app.running {
+                                                root.preview-hover(app.key,
+                                                    self.absolute-position.y - root.absolute-position.y + self.height / 2,
+                                                    self.hovered);
+                                            }
+                                        }
 
                                         // Soft rounded highlight for focused/hovered app
                                         Rectangle {
@@ -147,7 +156,7 @@ export component DockWindow inherits Window {
                                             width: 32px;
                                             height: 32px;
                                             border-radius: 9px;
-                                            background: app.focused ? #ffffff18 : item-touch.has-hover ? #ffffff0f : transparent;
+                                            background: app.focused ? #ffffff18 : tile.hovered ? #ffffff0f : transparent;
                                             border-width: app.focused ? 1px : 0px;
                                             border-color: #e2869b60;
 
@@ -214,7 +223,7 @@ export component DockWindow inherits Window {
                                             background: #2b2b32ee;
                                             border-width: 1px;
                                             border-color: #ffffff24;
-                                            opacity: (item-touch.has-hover || pin-touch.has-hover) ? 1.0 : 0.0;
+                                            opacity: tile.hovered ? 1.0 : 0.0;
 
                                             animate opacity { duration: 120ms; }
 

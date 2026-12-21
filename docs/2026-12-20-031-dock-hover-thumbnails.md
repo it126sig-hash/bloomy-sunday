@@ -17,8 +17,8 @@
 
 | Fase | Lingkup | Agen | Status | Checkpoint Commit | Catatan |
 |---|---|---|---|---|---|
-| **Fase A** | Capture multi-HWND dan koordinasi worker | `bloom-rust` | `DONE` | `-` | RGBA langsung, API PNG lama tetap tersedia |
-| **Fase B** | UI preview hover dan easing | `bloom-frontend` | `TODO` | `-` | Menampilkan gambar/title dan grace period |
+| **Fase A** | Capture multi-HWND dan koordinasi worker | `bloom-rust` | `DONE` | `f13b658` | RGBA langsung, API PNG lama tetap tersedia |
+| **Fase B** | UI preview hover dan easing | `bloom-frontend` | `DONE` | `-` | Kartu dan animasi Slint |
 | **Fase C** | Posisi surface dan aktivasi HWND | `bloom-rust` + Orchestrator | `TODO` | `-` | AppBar tetap 64 px |
 | **Fase D1/D2** | QA independen dan sinkronisasi docs | `bloom-qa` + Orchestrator | `TODO` | `-` | Checklist visual Windows dicatat |
 
@@ -28,6 +28,11 @@
 - **File:** `crates/ethra-app/src/dock.rs`; reuse `crates/ethra-win32/src/thumbnail.rs`.
 - **Temuan/Debug:** `all_hwnds` sudah berisi HWND dan judul; capture harus berjalan di worker dan hasil lama tidak boleh menimpa hover terbaru.
 - **Verifikasi:** `cargo check --locked -p ethra-app` dan `git diff --check` PASS. Worker belum dipakai hingga integrasi Fase C. Satu permintaan tertunda dapat diganti dan hasil dikirim per HWND.
+
+### 2026-12-21 Fase B — Panel Slint (`bloom-frontend`)
+
+- `ui/windows/dock.slint` mengirim key dan titik tengah ikon, termasuk area pin. `app.slint` mengekspor panel dari `dock-preview.slint`.
+- Panel bergeser dan memudar selama 220 ms, memakai ikon saat gambar belum tersedia dan menyediakan scroll untuk daftar panjang. `cargo check --locked -p ethra-app` dan diff-check PASS.
 
 ## 4. Ringkasan File Final
 
