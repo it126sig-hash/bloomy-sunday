@@ -315,7 +315,7 @@ export component DockWindow inherits Window {
                 }
             }
 
-            // Bottom group: chevron + system pill + vertical clock + bell + subtle close
+            // Bottom group: chevron + system pill + vertical clock + bell
             VerticalLayout {
                 spacing: 8px;
                 alignment: end;
@@ -506,31 +506,6 @@ export component DockWindow inherits Window {
                     }
                 }
 
-                // Subtle hover-only close button
-                HorizontalLayout {
-                    alignment: center;
-                    Rectangle {
-                        width: 24px;
-                        height: 20px;
-                        border-radius: 10px;
-                        background: close-touch.has-hover ? #34343d : transparent;
-                        opacity: close-touch.has-hover ? 1.0 : 0.22;
-
-                        animate opacity { duration: 150ms; }
-
-                        Image {
-                            x: 6px;
-                            y: 4px;
-                            width: 12px;
-                            height: 12px;
-                            source: @image-url("../assets/icons/x.svg");
-                            colorize: #dedee7;
-                        }
-                        close-touch := TouchArea {
-                            clicked => { root.close-requested(); }
-                        }
-                    }
-                }
             }
         }
     }

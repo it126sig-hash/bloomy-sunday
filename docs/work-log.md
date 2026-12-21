@@ -10,6 +10,7 @@
 
 | Urutan | Tanggal | Modul / Area | Mode / Tier | Judul Pekerjaan | Status | Work Doc / Referensi | Commit |
 |---|---|---|---|---|---|---|---|
+| `#041` | `2026-12-21` | Dock Slint | `UI_POLISH` / `LITE` | Hapus tombol close dari Dock | `COMPLETED` — tombol visual dihapus, callback window tetap ada; check PASS | [modul Dock](./modules/dock/MODULE.md) | TBD |
 | `#039` | `2026-12-21` | `slint-migration` / packaging | `IN PROGRESS` / `FULL` | Installer Windows Full Slint dan penghapusan React | `Fase B2 PASS` — satu launcher tanpa CMD, Overlay dipaketkan, startup dan uninstall lulus | [plan #039](./2026-12-21-039-slint-installer-cutover-plan.md), [work doc #039](./2026-12-21-039-slint-installer-cutover.md) | `e36b380`, `cd647f9` |
 | `#038` | `2026-12-21` | Dock Slint | `FEATURE` / `LITE` | Tombol Windows membuka Start | `COMPLETED` — QA statis PASS; runtime Windows pending | [modul Dock](./modules/dock/MODULE.md) | TBD |
 | `#037` | `2026-12-21` | Dock Slint | `FEATURE + BUGFIX` / `FULL` | System Tray dan lonceng Dock | `COMPLETED` — QA statis dan fixture lulus | [Rencana #037](../bugfix_plan-037-dock-system-tray.md), [work doc #037](./2026-12-21-037-dock-system-tray.md) | A `68da0bf`, B di work doc |
@@ -57,6 +58,12 @@
 ---
 
 ## Rincian Pekerjaan yang Sudah Dikerjakan
+
+### `#041` — `[2026-12-21]` Hapus tombol close dari Dock
+
+- Menghapus tombol `×` hover-only dan ruang layoutnya dari `ui/windows/dock.slint`.
+- Mempertahankan callback `close-requested` karena host menggunakannya untuk penutupan window native; tombol close visual tidak lagi tersedia di rail.
+- `cargo check --locked -p ethra-app` PASS. Diff-check repo-wide menemukan trailing whitespace yang sudah ada di `dock_hover_thumbnails_plan.md`.
 
 ### `#038` — `[2026-12-21]` Tombol Windows membuka Start
 

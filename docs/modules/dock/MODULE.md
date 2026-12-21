@@ -27,6 +27,8 @@ Taskbar takeover memiliki satu mode aman awal. Sebelum konfigurasi didukung, jal
 
 ## Change Log
 
+- 2026-12-21 — [#041](../../work-log.md) menghapus tombol `×` hover-only dari rail Dock. Callback native `close-requested` tetap tersedia agar penutupan window OS tetap bekerja.
+
 - 2026-12-21 — [#037](../../2026-12-21-037-dock-system-tray.md) menghubungkan panah rail dengan grid System Tray lima kolom pada tab 5 dan menunda `Win+N` dari callback lonceng dengan jeda minimum 450 ms antarpemanggilan. Fixture WGPU merender 22 entri contoh dan enumerasi baca-saja memperoleh 22 ikon Windows. Aktivasi, menu, dan lonceng belum diuji langsung. Crash yang dilaporkan belum berhasil direproduksi.
 
 - 2026-12-21 — [#036](../../2026-12-21-036-dock-panel-morph.md) menambahkan kontur, animasi panel, ikon vektor, dan jam kalender (`c141d3f`, `b470a96`, `a846901`). Fixture WGPU merender lima tab dengan data contoh dan memverifikasi sambungan hingga x=0 pada progres 60% dan 100%. QA independen lulus. Klik langsung dan perangkat nyata belum diuji.
