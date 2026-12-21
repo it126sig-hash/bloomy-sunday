@@ -11,6 +11,7 @@ pub mod icon;
 pub mod mouse;
 pub mod media;
 pub mod notifications;
+pub mod notch_devices;
 pub mod peek;
 pub mod power_plans;
 pub mod radio;

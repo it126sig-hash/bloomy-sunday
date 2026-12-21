@@ -3687,7 +3687,14 @@ pub fn run() -> Result<(), Box<dyn Error>> {
         }
     });
 
+    let device_previews = Arc::clone(&notification_state);
+    let devices = ethra_win32::notch_devices::DeviceMonitors::start(move |source, name, connected| {
+        let title = if connected { "Device connected" } else { "Device disconnected" };
+        let preview = notch_preview::Preview::new(None, source, title, name, Instant::now());
+        device_previews.lock().unwrap_or_else(|err| err.into_inner()).preview = Some(preview);
+    });
     let result = slint::run_event_loop();
+    drop(devices);
     if let Some(mut owner) = drop_target_owner.borrow_mut().take() {
         if let Err(error) = owner.stop() {
             eprintln!("Could not revoke Notch Shelf drop target: {error}");
