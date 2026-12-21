@@ -303,7 +303,7 @@ export component DockQuickPanelWindow inherits Window {
     out property <length> panel-height: root.tab <= 1
         ? min(486px, 177px + max(1, root.rows.length) * 45px
             + (root.selected-id != "" ? 33px : 0px) + (root.status-message != "" ? 36px : 0px))
-        : root.tab == 2 ? min(428px, (root.battery-percent < 0 ? 216px : 248px) + max(1, root.rows.length) * 41px) : root.tab == 3 ? 358px : root.tab == 5 ? 430px : 424px;
+        : root.tab == 2 ? min(428px, (root.battery-percent < 0 ? 216px : 248px) + max(1, root.rows.length) * 41px) : root.tab == 3 ? 358px : root.tab == 5 ? 430px : 498px;
 
     in property <float> progress: 1;
     in property <length> anchor-y;
@@ -327,6 +327,8 @@ export component DockQuickPanelWindow inherits Window {
     in property <string> calendar-clock;
     in property <[int]> calendar-days;
     in property <int> calendar-today;
+    in property <[int]> holiday-markers;
+    in property <string> holiday-summary;
     in property <[DockTrayEntry]> tray-apps;
     in property <string> tray-message;
     callback select-tab(int);
@@ -745,13 +747,22 @@ export component DockQuickPanelWindow inherits Window {
                                 border-color: EthraTheme.accent;
                                 Text {
                                     text: day == 0 ? "" : day;
-                                    color: day == root.calendar-today ? EthraTheme.accent : #ffffffdc;
+                                    private property <int> marker: day > 0 && day < root.holiday-markers.length ? root.holiday-markers[day] : 0;
+                                    color: marker == 1 ? #ff9292 : marker == 2 ? #ffd188
+                                        : day == root.calendar-today ? EthraTheme.accent : #ffffffdc;
                                     font-size: 12px;
                                     font-weight: day == root.calendar-today ? 700 : 500;
                                     horizontal-alignment: center;
                                     vertical-alignment: center;
                                 }
                             }
+                        }
+                        Rectangle { height: 1px; background: #ffffff18; }
+                        Text {
+                            text: root.holiday-summary;
+                            font-size: 11px;
+                            color: #ffffffcf;
+                            wrap: word-wrap;
                         }
                     }
                     if root.tab == 5 && root.tray-apps.length == 0: Text {

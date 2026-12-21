@@ -1,3 +1,4 @@
+mod holidays;
 mod tray;
 
 use super::preview::{contains, window_rect};
@@ -829,6 +830,9 @@ impl QuickPanel {
         self.window
             .set_calendar_days(Rc::new(VecModel::from(month_grid(year, month))).into());
         self.window.set_calendar_today(today);
+        let (markers, summary) = holidays::calendar(year, month);
+        self.window.set_holiday_markers(Rc::new(VecModel::from(markers)).into());
+        self.window.set_holiday_summary(summary.into());
     }
 
     fn refresh_calendar_time(&mut self) {
