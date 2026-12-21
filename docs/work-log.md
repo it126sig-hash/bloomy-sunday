@@ -10,6 +10,7 @@
 
 | Urutan | Tanggal | Modul / Area | Mode / Tier | Judul Pekerjaan | Status | Work Doc / Referensi | Commit |
 |---|---|---|---|---|---|---|---|
+| `#033` | `2026-12-21` | `dock` / `ethra-app` / `Slint` | `BUGFIX` / `FULL` | Area kerja Dock 40 px dan render kartu thumbnail | `COMPLETED` — QA statis PASS, resize jendela yang sudah maximized memiliki batasan | [plan #033](../bugfix_plan-033-dock-workarea-preview.md), [work doc #033](./2026-12-21-033-dock-workarea-preview.md) | A `9adda72`, B `88551b1`, B2 `1a19417` |
 | `#032` | `2026-12-21` | `dock` / `ethra-app` / `Slint` | `BUGFIX + FEATURE + UI_POLISH` / `FULL` | Posisi, lebar dan morph Dock | `COMPLETED` — QA PASS | [plan #032](../bugfix_plan-032-dock-edge-morph.md), [work doc #032](./2026-12-21-032-dock-edge-morph.md) | A `266b5bd`, B `8aa754b`, C `c43f772`, 3B `7c2f843` |
 | `#031` | `2026-12-20` | `dock` / `ethra-app` / `Slint` | `FEATURE` / `FULL` | Thumbnail jendela saat hover di Dock | `COMPLETED` 2026-12-21 — QA PASS, uji langsung Windows tertunda | [plan #031](../dock_hover_thumbnails_plan.md), [work doc #031](./2026-12-20-031-dock-hover-thumbnails.md), [modul Dock](./modules/dock/MODULE.md) | A `f13b658`, B `e57f6e9`, B2 `f8eefd0`, C `a7853cb` |
 | `#030` | `2026-12-19` | `dock` / `ethra-app` / `Slint` | `BUGFIX + UI_POLISH` / `FULL` | Fix posisi tepi kiri & tampilan kapsul vertikal Dock Ethra | `COMPLETED` — QA PASS (205/205 workspace tests); smoke visual & edge Windows pending | [plan #030](../bugfix_plan.md), [work doc #030](./2026-12-19-030-dock-visual-edge-fix.md), [modul Dock](./modules/dock/MODULE.md) | A `ea0a008`, B `e088ac8` |
@@ -50,6 +51,12 @@
 ---
 
 ## Rincian Pekerjaan yang Sudah Dikerjakan
+
+### `#033` — `[2026-12-21]` Area kerja Dock 40 px dan render kartu thumbnail
+
+- Area kerja Windows mengikuti perubahan lebar 40→64→40 px. DWM mengukur bingkai jendela yang baru dimaksimalkan mulai di x=40. Keluar normal dan penghentian paksa memulihkan x=48.
+- Clip morph dipisahkan dari isi panel. Fixture WGPU menampilkan kartu bergambar dan ikon cadangan pada progres 1. QA statis PASS.
+- Jendela uji yang sudah maximized masih dapat tertahan di x=48 saat lebar menyusut ke 40 px. Memaksimalkan ulang menempelkan bingkai ke x=40. Uji hover langsung berulang masih tertunda. [Log #033](./2026-12-21-033-dock-workarea-preview.md)
 
 ### `#032` — `[2026-12-21]` Posisi, lebar dan morph Dock
 
