@@ -1,5 +1,6 @@
 import { ScrollView, Slider } from "std-widgets.slint";
 import { EthraTheme } from "../theme/tokens.slint";
+import { DockQuickIcon } from "dock-quick-icons.slint";
 
 export struct DockSystemRow {
     id: string,
@@ -17,9 +18,9 @@ struct PanelTab {
 
 component PanelButton inherits Rectangle {
     in property <string> label;
-    in property <string> glyph;
+    in property <string> caption;
     in property <image> icon;
-    in property <bool> battery-icon;
+    in property <string> vector-icon;
     in property <bool> selected;
     in property <bool> filled;
     in property <bool> enabled: true;
@@ -43,26 +44,18 @@ component PanelButton inherits Rectangle {
         source: root.icon;
         colorize: root.selected ? EthraTheme.accent : root.enabled ? #ffffffb8 : #ffffff48;
     }
-    if root.battery-icon: Rectangle {
-        x: (parent.width - 15px) / 2;
-        y: (parent.height - 8px) / 2;
-        width: 13px;
-        height: 8px;
-        border-radius: 2px;
-        border-width: 1px;
-        border-color: root.selected ? EthraTheme.accent : #ffffffb8;
-        Rectangle {
-            x: parent.width + 1px;
-            y: 2px;
-            width: 1px;
-            height: 4px;
-            background: parent.border-color;
-        }
+    if root.vector-icon != "": DockQuickIcon {
+        x: (parent.width - self.width) / 2;
+        y: (parent.height - self.height) / 2;
+        width: 14px;
+        height: 14px;
+        kind: root.vector-icon;
+        tint: root.selected ? EthraTheme.accent : root.enabled ? #ffffffb8 : #ffffff48;
     }
-    if root.icon.width == 0 && !root.battery-icon: Text {
+    if root.caption != "": Text {
         width: parent.width;
         height: parent.height;
-        text: root.glyph;
+        text: root.caption;
         color: root.selected ? EthraTheme.accent : root.enabled ? #ffffffd6 : #ffffff48;
         font-size: 11px;
         horizontal-alignment: center;
@@ -108,7 +101,7 @@ component RadioToggle inherits Rectangle {
 component RowCard inherits Rectangle {
     in property <DockSystemRow> item;
     in property <image> icon;
-    in property <string> glyph;
+    in property <string> vector-icon;
     callback activate();
 
     height: root.item.detail == "" ? 34px : 38px;
@@ -139,14 +132,13 @@ component RowCard inherits Rectangle {
                 source: root.icon;
                 colorize: root.item.active ? EthraTheme.accent : #ffffffcc;
             }
-            if root.icon.width == 0: Text {
-                width: parent.width;
-                height: parent.height;
-                text: root.glyph;
-                color: root.item.active ? EthraTheme.accent : #ffffffb8;
-                font-size: 12px;
-                horizontal-alignment: center;
-                vertical-alignment: center;
+            if root.vector-icon != "": DockQuickIcon {
+                width: 13px;
+                height: 13px;
+                x: (parent.width - self.width) / 2;
+                y: (parent.height - self.height) / 2;
+                kind: root.vector-icon;
+                tint: root.item.active ? EthraTheme.accent : #ffffffcc;
             }
         }
         VerticalLayout {
@@ -240,19 +232,22 @@ export component DockQuickPanelWindow inherits Window {
     title: "Bloom Dock quick panel";
     no-frame: true;
     background: transparent;
-    preferred-width: 320px;
-    min-width: 210px;
+    preferred-width: 338px;
+    min-width: 228px;
     preferred-height: root.panel-height;
-    min-height: 130px;
-    out property <length> panel-height: root.tab == 0 ? 384px : root.tab == 1 ? 456px
-        : root.tab == 2 ? 314px : root.tab == 3 ? 326px : 352px;
+    min-height: 162px;
+    out property <length> panel-height: root.tab == 0 ? 416px : root.tab == 1 ? 488px
+        : root.tab == 2 ? 346px : root.tab == 3 ? 358px : 424px;
 
+    in property <float> progress: 1;
+    in property <length> anchor-y;
     in property <int> tab: 3;
     in property <bool> wifi-enabled;
     in property <bool> bluetooth-enabled;
     in property <string> wifi-name;
     in property <[DockSystemRow]> wifi-rows;
     in property <[DockSystemRow]> bluetooth-rows;
+    in property <[string]> bluetooth-kinds;
     in property <[DockSystemRow]> power-rows;
     in property <string> wifi-message;
     in property <string> bluetooth-message;
@@ -263,6 +258,7 @@ export component DockQuickPanelWindow inherits Window {
     in property <int> volume;
     in property <int> brightness: -1;
     in property <string> calendar-label;
+    in property <string> calendar-clock;
     in property <[int]> calendar-days;
     in property <int> calendar-today;
     callback select-tab(int);
@@ -286,33 +282,69 @@ export component DockQuickPanelWindow inherits Window {
         : root.tab == 1 ? root.wifi-message : root.power-message;
     changed tab => { panel-scroll.content-y = 0px; }
 
+    // Match the app preview contour where the window joins the rail.
     Rectangle {
-        background: #080808;
-        border-radius: 19px;
-        border-width: 1px;
-        border-color: #ffffff20;
+        y: root.anchor-y * (1 - root.progress);
+        width: root.width * root.progress;
+        height: root.height * root.progress;
         clip: true;
 
+        Path {
+            width: 16px;
+            height: 17px;
+            commands: "M 0 0 Q 0 16 16 16 L 0 16 Z";
+            fill: #000;
+        }
+        Path {
+            y: parent.height - 17px;
+            width: 16px;
+            height: 17px;
+            commands: "M 0 0 L 16 0 Q 0 0 0 16 Z";
+            fill: #000;
+        }
+        Rectangle {
+            y: 16px;
+            width: max(0px, parent.width - 18px);
+            height: max(0px, parent.height - 32px);
+            border-top-right-radius: 20px;
+            border-bottom-right-radius: 20px;
+            background: #000;
+            drop-shadow-color: #0008;
+            drop-shadow-blur: 14px;
+            drop-shadow-offset-x: 3px;
+        }
+    }
+
+    Rectangle {
+        y: 16px;
+        width: max(0px, root.width - 18px);
+        height: max(0px, root.height - 32px);
+        visible: root.progress >= 1;
+
         VerticalLayout {
-            HorizontalLayout {
+            VerticalLayout {
                 height: 44px;
-                padding-left: 12px;
-                padding-right: 12px;
-                spacing: 6px;
-                for entry[index] in root.tabs: PanelButton {
-                    width: 26px;
-                    label: entry.title;
-                    icon: entry.icon;
-                    battery-icon: index == 2;
-                    selected: root.tab == index;
-                    activate => { root.select-tab(index); }
-                }
-                Rectangle { horizontal-stretch: 1; }
-                PanelButton {
-                    width: 26px;
-                    label: "Close";
-                    icon: @image-url("../assets/icons/x.svg");
-                    activate => { root.close-panel(); }
+                alignment: center;
+                HorizontalLayout {
+                    height: 26px;
+                    padding-left: 12px;
+                    padding-right: 12px;
+                    spacing: 6px;
+                    for entry[index] in root.tabs: PanelButton {
+                        width: 26px;
+                        label: entry.title;
+                        icon: entry.icon;
+                        vector-icon: index == 2 ? "battery" : "";
+                        selected: root.tab == index;
+                        activate => { root.select-tab(index); }
+                    }
+                    Rectangle { horizontal-stretch: 1; }
+                    PanelButton {
+                        width: 26px;
+                        label: "Close";
+                        icon: @image-url("../assets/icons/x.svg");
+                        activate => { root.close-panel(); }
+                    }
                 }
             }
             Rectangle { height: 1px; background: #ffffff14; }
@@ -347,14 +379,18 @@ export component DockQuickPanelWindow inherits Window {
                             PanelButton {
                                 width: 26px;
                                 label: root.tab == 0 ? "Add device" : "Scan for networks";
-                                glyph: root.tab == 0 ? "+" : "↻";
+                                vector-icon: root.tab == 0 ? "add" : "refresh";
                                 enabled: root.tab == 0 ? root.bluetooth-enabled : root.wifi-enabled;
                                 activate => { root.action(root.tab == 0 ? "bluetooth-add" : "wifi-scan"); }
                             }
-                            RadioToggle {
-                                label: root.tab == 0 ? "Bluetooth" : "Wi-Fi";
-                                checked: root.tab == 0 ? root.bluetooth-enabled : root.wifi-enabled;
-                                activate => { root.action(root.tab == 0 ? "bluetooth-toggle" : "wifi-toggle"); }
+                            VerticalLayout {
+                                width: 32px;
+                                alignment: center;
+                                RadioToggle {
+                                    label: root.tab == 0 ? "Bluetooth" : "Wi-Fi";
+                                    checked: root.tab == 0 ? root.bluetooth-enabled : root.wifi-enabled;
+                                    activate => { root.action(root.tab == 0 ? "bluetooth-toggle" : "wifi-toggle"); }
+                                }
                             }
                         }
                         if root.tab == 2: RowCard {
@@ -362,7 +398,7 @@ export component DockQuickPanelWindow inherits Window {
                                 title: root.battery-percent >= 0 ? root.battery-percent + "%" : "Battery unavailable",
                                 detail: root.battery-percent < 0 ? "" : root.battery-charging ? "Charging" : "On battery",
                             };
-                            glyph: root.battery-charging ? "ϟ" : "▱";
+                            vector-icon: root.battery-charging ? "charging" : "battery";
                         }
                         if root.tab == 2: Text {
                             height: 20px;
@@ -378,17 +414,24 @@ export component DockQuickPanelWindow inherits Window {
                             font-size: 11px;
                             wrap: word-wrap;
                         }
-                        for item in root.rows: RowCard {
+                        for item[index] in root.rows: RowCard {
                             item: item;
-                            icon: root.tab == 0 ? @image-url("../assets/icons/bluetooth.svg")
-                                : root.tab == 1 ? @image-url("../assets/icons/wifi.svg") : @image-url("");
-                            glyph: item.active ? "✓" : "ϟ";
+                            // Unknown Bluetooth devices keep the Bluetooth mark.
+                            private property <string> device-kind: index < root.bluetooth-kinds.length
+                                ? root.bluetooth-kinds[index] : "";
+                            private property <bool> known-device: device-kind == "audio" || device-kind == "phone"
+                                || device-kind == "computer" || device-kind == "keyboard" || device-kind == "mouse"
+                                || device-kind == "gamepad" || device-kind == "wearable";
+                            icon: root.tab == 1 ? @image-url("../assets/icons/wifi.svg")
+                                : root.tab == 0 && !known-device ? @image-url("../assets/icons/bluetooth.svg") : @image-url("");
+                            vector-icon: root.tab == 0 ? (known-device ? device-kind : "")
+                                : root.tab == 2 ? (item.active ? "check" : "power") : "";
                             activate => { root.activate-row(root.tab, item.id); }
                         }
                         settings-link := PanelButton {
                             label: root.tab == 0 ? "More Bluetooth settings"
                                 : root.tab == 1 ? "More Wi-Fi settings" : "Battery & power settings";
-                            glyph: settings-link.label;
+                            caption: settings-link.label;
                             filled: true;
                             activate => {
                                 root.action(root.tab == 0 ? "bluetooth-settings"
@@ -421,12 +464,12 @@ export component DockQuickPanelWindow inherits Window {
                             spacing: 6px;
                             RowCard {
                                 item: { title: "Focus", detail: "Windows", actionable: true };
-                                glyph: "☾";
+                                vector-icon: "focus";
                                 activate => { root.action("focus"); }
                             }
                             RowCard {
                                 item: { title: "Settings", detail: "System", actionable: true };
-                                glyph: "⚙";
+                                vector-icon: "settings";
                                 activate => { root.action("settings"); }
                             }
                         }
@@ -446,13 +489,13 @@ export component DockQuickPanelWindow inherits Window {
                             spacing: 6px;
                             PanelButton {
                                 label: "Task Manager";
-                                glyph: "Task Manager";
+                                caption: "Task Manager";
                                 filled: true;
                                 activate => { root.action("task-manager"); }
                             }
                             PanelButton {
                                 label: "Control Panel";
-                                glyph: "Control Panel";
+                                caption: "Control Panel";
                                 filled: true;
                                 activate => { root.action("control-panel"); }
                             }
@@ -461,6 +504,15 @@ export component DockQuickPanelWindow inherits Window {
 
                     if root.tab == 4: VerticalLayout {
                         spacing: 7px;
+                        Text {
+                            height: 33px;
+                            text: root.calendar-clock;
+                            color: #ffffff;
+                            font-size: 29px;
+                            font-weight: 700;
+                            vertical-alignment: center;
+                            overflow: elide;
+                        }
                         HorizontalLayout {
                             height: 30px;
                             spacing: 5px;
@@ -473,9 +525,9 @@ export component DockQuickPanelWindow inherits Window {
                                 horizontal-stretch: 1;
                                 overflow: elide;
                             }
-                            PanelButton { width: 45px; label: "Today"; glyph: "Today"; filled: true; activate => { root.action("today"); } }
-                            PanelButton { width: 26px; label: "Previous month"; glyph: "‹"; activate => { root.shift-month(-1); } }
-                            PanelButton { width: 26px; label: "Next month"; glyph: "›"; activate => { root.shift-month(1); } }
+                            PanelButton { width: 45px; label: "Today"; caption: "Today"; filled: true; activate => { root.action("today"); } }
+                            PanelButton { width: 26px; label: "Previous month"; vector-icon: "previous"; activate => { root.shift-month(-1); } }
+                            PanelButton { width: 26px; label: "Next month"; vector-icon: "next"; activate => { root.shift-month(1); } }
                         }
                         HorizontalLayout {
                             height: 20px;

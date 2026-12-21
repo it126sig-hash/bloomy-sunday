@@ -61,6 +61,13 @@ export component DockWindow inherits Window {
     callback preview-hover(string, length, bool);
     callback toggle-pin(string);
     callback close-requested();
+    out property <[length]> system-tab-centers: [
+        bluetooth-button.absolute-position.y - root.absolute-position.y + bluetooth-button.height / 2,
+        wifi-button.absolute-position.y - root.absolute-position.y + wifi-button.height / 2,
+        battery.absolute-position.y - root.absolute-position.y + battery.height / 2,
+        control-button.absolute-position.y - root.absolute-position.y + control-button.height / 2,
+        clock-button.absolute-position.y - root.absolute-position.y + clock-button.height / 2,
+    ];
     callback system-tab(int);
     callback open-notifications();
 
@@ -336,7 +343,7 @@ export component DockWindow inherits Window {
 
                             HorizontalLayout {
                                 alignment: center;
-                                SystemButton {
+                                bluetooth-button := SystemButton {
                                     icon: root.bluetooth-enabled
                                         ? @image-url("../assets/icons/bluetooth.svg")
                                         : @image-url("../assets/icons/bluetooth-off.svg");
@@ -349,7 +356,7 @@ export component DockWindow inherits Window {
 
                             HorizontalLayout {
                                 alignment: center;
-                                SystemButton {
+                                wifi-button := SystemButton {
                                     icon: root.wifi-enabled
                                         ? @image-url("../assets/icons/wifi.svg")
                                         : @image-url("../assets/icons/wifi-off.svg");
@@ -423,7 +430,7 @@ export component DockWindow inherits Window {
 
                             HorizontalLayout {
                                 alignment: center;
-                                SystemButton {
+                                control-button := SystemButton {
                                     icon: @image-url("../assets/icons/sliders.svg");
                                     label: "Control Center";
                                     selected: root.active-system-tab == 3;
@@ -436,7 +443,7 @@ export component DockWindow inherits Window {
 
                 HorizontalLayout {
                     alignment: center;
-                    Rectangle {
+                    clock-button := Rectangle {
                         width: root.tile-width;
                         height: 58px;
                         border-radius: 12px;
