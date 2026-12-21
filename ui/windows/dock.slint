@@ -145,7 +145,10 @@ export component DockWindow inherits Window {
                     alignment: center;
                     Rectangle {
                         width: root.tile-width;
-                        height: Math.min(root.height * 0.52, Math.max(48px, root.apps.length * 36px + 18px));
+                        // Reserve Start, outer padding and gaps plus the system controls.
+                        height: Math.min(root.height * 0.52,
+                            Math.max(34px, root.height - 78px - (root.battery-percent >= 0 ? 256px : 252px)),
+                            Math.max(48px, root.apps.length * 36px + 17px));
                         border-radius: self.width / 2;
                         background: #141414;
                         clip: true;
@@ -177,11 +180,15 @@ export component DockWindow inherits Window {
                                         width: root.tile-width;
                                         height: 34px;
                                         property <bool> hovered: item-touch.has-hover || pin-touch.has-hover;
+                                        property <length> center-y: self.absolute-position.y - root.absolute-position.y + self.height / 2;
+                                        changed center-y => {
+                                            if app.running && self.hovered {
+                                                root.preview-hover(app.key, self.center-y, true);
+                                            }
+                                        }
                                         changed hovered => {
                                             if app.running {
-                                                root.preview-hover(app.key,
-                                                    self.absolute-position.y - root.absolute-position.y + self.height / 2,
-                                                    self.hovered);
+                                                root.preview-hover(app.key, self.center-y, self.hovered);
                                             }
                                         }
 
@@ -199,9 +206,10 @@ export component DockWindow inherits Window {
                                             x: (tile.width - root.icon-size - 7px) / 4 - self.width / 2;
                                             y: (tile.height - self.height) / 2;
                                             width: 3px;
-                                            height: 3px;
+                                            height: app.focused ? 15px : 3px;
                                             border-radius: 1.5px;
-                                            background: EthraTheme.accent;
+                                            background: app.focused ? EthraTheme.accent : #ffffffbc;
+                                            animate height, background { duration: 120ms; }
                                         }
 
                                         item-touch := TouchArea {
@@ -277,8 +285,10 @@ export component DockWindow inherits Window {
             // Middle spacer with subtle vertical Desktop label
             Rectangle {
                 vertical-stretch: 1;
+                min-height: 0px;
+                preferred-height: 0px;
 
-                VerticalLayout {
+                if self.height >= 102px: VerticalLayout {
                     alignment: center;
                     spacing: 2px;
 
