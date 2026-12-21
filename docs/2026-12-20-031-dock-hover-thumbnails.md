@@ -5,7 +5,7 @@
 - **Base Commit:** `d53dbe6`
 - **Modul / Surface Terkait:** `dock` — Dock Slint mandiri
 - **Mode Tugas:** `FEATURE`
-- **Status Keseluruhan:** `IN_PROGRESS`
+- **Status Keseluruhan:** `COMPLETED` pada 2026-12-21 — QA software PASS, uji langsung Windows sebagian tertunda.
 
 ## 1. Tujuan & Keputusan yang Disetujui User
 
@@ -19,8 +19,9 @@
 |---|---|---|---|---|---|
 | **Fase A** | Capture multi-HWND dan koordinasi worker | `bloom-rust` | `DONE` | `f13b658` | RGBA langsung, API PNG lama tetap tersedia |
 | **Fase B** | UI preview hover dan easing | `bloom-frontend` | `DONE` | `e57f6e9` | Kartu dan animasi Slint |
-| **Fase C** | Posisi surface dan aktivasi HWND | `bloom-rust` + Orchestrator | `DONE` | `-` | Simulasi terisolasi tanpa takeover |
-| **Fase D1/D2** | QA independen dan sinkronisasi docs | `bloom-qa` + Orchestrator | `TODO` | `-` | Checklist visual Windows dicatat |
+| **Fase B2** | Koreksi posisi header | Orchestrator | `DONE` | `f8eefd0` | Header terpisah dari kartu pertama |
+| **Fase C** | Posisi surface dan aktivasi HWND | `bloom-rust` + Orchestrator | `DONE` | `a7853cb` | Simulasi terisolasi tanpa takeover |
+| **Fase D1/D2** | QA independen dan sinkronisasi docs | `bloom-qa` + `bloom-docs` | `DONE` | QA hingga `a7853cb` | Hasil dan batas uji dicatat di commit dokumentasi ini |
 
 ## 3. Log Progres & Debugging
 
@@ -45,6 +46,14 @@
 - Draf awal timer dikembalikan ke checkpoint B. Simulasi Windows pertama menemukan fokus berpindah saat show. `main.rs` memakai `with_active(false)` khusus --dock dan controller menerapkan kembali style setelah show.
 - Check, Clippy, build ethra-app dan diff-check PASS. Dua siklus dengan pointer simulasi dan renderer software menunjukkan fokus tetap, rail 64 px, offset 0, panel 264×380, satu gambar dan satu fallback. Mutex Bloom aktif sehingga AppBar nyata dan klik pengguna belum diuji.
 
+### 2026-12-21 09:37 Fase D1/D2 — QA independen dan dokumentasi
+
+- PASS pada `d53dbe6..a7853cb` untuk `cargo check --locked -p ethra-app`, `cargo build --locked -p ethra-app`, `cargo clippy --locked -p ethra-app --all-targets`, audit CodeGraph dan `git diff --check`. Dua warning lama di `audio.rs:143` dan `weather.rs:169`. Unit test tidak dijalankan.
+- Uji terisolasi memakai capture HWND nyata dan satu HWND gagal. Klik simulasi Slint pada baris 1 lalu 0 memilih HWND yang sesuai. Pemanggilan aktivasi OS diganti stub.
+- Saat mutex tersedia, jalankan `cargo run --locked -p ethra-app -- --dock`. Uji hover cepat antargrup, perpindahan ikon ke panel, klik tiap kartu, variasi DPI, batas AppBar dan pemulihan taskbar saat keluar.
+
 ## 4. Ringkasan File Final
 
-- *(diisi setelah semua fase selesai dan disinkronkan dengan diff akhir)*
+- Rust — `crates/ethra-app/src/{dock,dock/preview,main}.rs` dan `crates/ethra-win32/src/thumbnail.rs`.
+- Slint — `ui/windows/{app,dock,dock-preview}.slint`. Tidak ada perubahan IPC, event, setting atau dependensi.
+- Dokumentasi — `dock_hover_thumbnails_plan.md`, dokumen ini, `docs/work-log.md`, `docs/modules/dock/MODULE.md` dan `docs/code-inventory.md`.

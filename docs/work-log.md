@@ -10,6 +10,7 @@
 
 | Urutan | Tanggal | Modul / Area | Mode / Tier | Judul Pekerjaan | Status | Work Doc / Referensi | Commit |
 |---|---|---|---|---|---|---|---|
+| `#031` | `2026-12-20` | `dock` / `ethra-app` / `Slint` | `FEATURE` / `FULL` | Thumbnail jendela saat hover di Dock | `COMPLETED` 2026-12-21 — QA PASS, uji langsung Windows tertunda | [plan #031](../dock_hover_thumbnails_plan.md), [work doc #031](./2026-12-20-031-dock-hover-thumbnails.md), [modul Dock](./modules/dock/MODULE.md) | A `f13b658`, B `e57f6e9`, B2 `f8eefd0`, C `a7853cb` |
 | `#030` | `2026-12-19` | `dock` / `ethra-app` / `Slint` | `BUGFIX + UI_POLISH` / `FULL` | Fix posisi tepi kiri & tampilan kapsul vertikal Dock Ethra | `COMPLETED` — QA PASS (205/205 workspace tests); smoke visual & edge Windows pending | [plan #030](../bugfix_plan.md), [work doc #030](./2026-12-19-030-dock-visual-edge-fix.md), [modul Dock](./modules/dock/MODULE.md) | A `ea0a008`, B `e088ac8` |
 | `#029` | `2026-12-19` | `dock` / `ethra-win32` / `ethra-app` | `FEATURE` / `FULL` | AppBar kiri dan takeover taskbar Dock dengan watchdog | `COMPLETED` — QA PASS; normal close, force-kill, mutex conflict memulihkan taskbar visible dan bounds; mode/monitor unsupported fallback | [plan #029](../implementation_plan-029-dock-taskbar-takeover.md), [work doc #029](./2026-12-19-029-dock-taskbar-takeover.md), [modul Dock](./modules/dock/MODULE.md) | A `e87fa41`, B1 `95fb3cf`, B2 `c46ce85`, B3 `635f522`, C `946a0f6` |
 | `#028` | `2026-12-19` | `dock` / `slint-migration` | `REFACTOR` / `FULL` | Mulai migrasi Dock Slint mandiri | `IN PROGRESS` — rail vertikal di kiri, data live, aksi dasar lulus gate software dan smoke; takeover taskbar dan parity 5A–5D tersisa | [plan #028](../implementation_plan-028-dock-slint-start.md), [work doc #028](./2026-12-19-028-dock-slint-start.md), [modul Dock](./modules/dock/MODULE.md) | A `cd83806`, B1 `3cc094c`, B2 `95eb072`, C1 `316ecf0`, C2 `6e0147e`, D1a `fc66ed6`, D1b `03cb67c`, D1c `247d976`, D2-D3 `9e2d6eb`, F `2acbeee` |
@@ -48,6 +49,12 @@
 ---
 
 ## Rincian Pekerjaan yang Sudah Dikerjakan
+
+### `#031` — `[2026-12-20]` Thumbnail jendela saat hover di Dock
+
+- Worker mengambil gambar tiap HWND dan mengabaikan hasil lama. Panel terpisah di kanan rail menampilkan judul, gambar atau ikon cadangan, dengan animasi 220 ms dan toleransi perpindahan pointer 180 ms.
+- QA independen PASS untuk check, build, Clippy, audit CodeGraph dan diff-check. Simulasi Windows memverifikasi fokus tetap, rail 64 px, tampilan dua kartu dan pemetaan klik ke HWND. Tidak ada perubahan IPC, event, setting atau dependensi.
+- Mutex Bloom aktif. Verifikasi AppBar produksi, aktivasi jendela nyata, hover cepat dan variasi DPI masih tertunda.
 
 ### `#030` — `[2026-12-19]` Fix posisi tepi kiri & tampilan kapsul vertikal Dock Ethra
 - **Status:** `COMPLETED` — QA independen `PASS` (`cargo check/clippy/test --locked --workspace`, 205/205 tes lulus, `git diff --check` bersih).
