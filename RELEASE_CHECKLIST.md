@@ -59,8 +59,9 @@ it does not publish a stable release or replace the Tauri release workflow.
 
 - [ ] Run `.github/workflows/slint-installer.yml`; check workspace, Clippy,
       tests, release build and NSIS packaging all pass.
-- [ ] Download the installer and SHA-256 artifact. Verify checksum, install,
-      launch each included shortcut, uninstall, and confirm shortcuts/registry
-      entries are removed.
+- [ ] Download the installer and SHA-256 artifact. Verify the checksum and
+      install. Open Bloom from Start, exercise Dock, Notch, and Overlay, then
+      open Settings and choose Quit Bloom from the tray. Confirm the shell
+      processes stop and uninstall removes the Start shortcut and registry entry.
 - [ ] Keep the Tauri release path until a Slint installer has shipped and the
       N-1 install/upgrade gate above passes. Only then remove React/Tauri files.

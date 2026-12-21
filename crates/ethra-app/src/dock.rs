@@ -355,7 +355,7 @@ fn to_entries(items: Vec<RenderItem>) -> Vec<DockEntry> {
         .collect()
 }
 
-pub fn run() -> Result<(), Box<dyn Error>> {
+pub fn run(managed: bool) -> Result<(), Box<dyn Error>> {
     let _instance_guard = DockInstanceGuard::acquire()?;
     let marker = taskbar_marker_path();
     let mut marker_recovered = false;
@@ -389,7 +389,7 @@ pub fn run() -> Result<(), Box<dyn Error>> {
         use slint::winit_030::winit::platform::windows::WindowExtWindows;
         native_window.set_skip_taskbar(true);
     });
-    window.on_activate_app(|key| {
+    window.on_activate_app(move |key| {
         let Some(item) = read_items(None)
             .into_iter()
             .find(|item| item_key(&item.app) == key.as_str())
@@ -399,7 +399,11 @@ pub fn run() -> Result<(), Box<dyn Error>> {
         if let Some(hwnd) = item.app.hwnd {
             let _ = ethra_win32::alttab::switch_to_window(hwnd);
         } else if item.app.path == "bloom-settings" {
-            if let Ok(executable) = std::env::current_exe() {
+            if managed {
+                if let Err(error) = crate::launcher::request_settings() {
+                    eprintln!("Could not request Bloom Settings: {error}");
+                }
+            } else if let Ok(executable) = std::env::current_exe() {
                 let _ = std::process::Command::new(executable)
                     .arg("--settings")
                     .spawn();

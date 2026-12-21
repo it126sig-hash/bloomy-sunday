@@ -4,6 +4,7 @@ pub mod diagnostics;
 pub mod dock;
 pub mod dock_extras;
 pub mod events;
+pub mod managed_process;
 pub mod settings;
 pub mod shelf;
 pub mod tray;

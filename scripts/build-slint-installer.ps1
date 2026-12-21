@@ -9,6 +9,7 @@ if (-not $versionMatch.Success) {
 }
 $Version = $versionMatch.Groups["version"].Value
 $exe = Join-Path $repoRoot "target\release\ethra-app.exe"
+$overlay = Join-Path $repoRoot "target\release\ethra-overlay.exe"
 $icon = Join-Path $repoRoot "installer\assets\bloom.ico"
 $script = Join-Path $repoRoot "installer\bloom-slint.nsi"
 $outputRoot = Join-Path $repoRoot $OutputDirectory
@@ -16,6 +17,9 @@ $outputFile = Join-Path $outputRoot "Bloom-Slint_$($Version)_x64-setup.exe"
 
 if (-not (Test-Path -LiteralPath $exe -PathType Leaf)) {
     throw "Missing release binary: $exe. Build ethra-app with --release first."
+}
+if (-not (Test-Path -LiteralPath $overlay -PathType Leaf)) {
+    throw "Missing release binary: $overlay. Build ethra-overlay with --release first."
 }
 if (-not (Test-Path -LiteralPath $icon -PathType Leaf)) {
     throw "Missing installer icon: $icon"
@@ -38,7 +42,7 @@ if (-not $makensisPath) {
 }
 
 New-Item -ItemType Directory -Path $outputRoot -Force | Out-Null
-& $makensisPath "/DAPP_VERSION=$Version" "/DAPP_EXE=$exe" "/DAPP_ICON=$icon" "/DOUTPUT_FILE=$outputFile" $script
+& $makensisPath "/DAPP_VERSION=$Version" "/DAPP_EXE=$exe" "/DOVERLAY_EXE=$overlay" "/DAPP_ICON=$icon" "/DOUTPUT_FILE=$outputFile" $script
 if ($LASTEXITCODE -ne 0) {
     throw "NSIS failed with exit code $LASTEXITCODE"
 }

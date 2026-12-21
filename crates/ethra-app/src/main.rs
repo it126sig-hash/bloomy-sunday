@@ -1,8 +1,11 @@
+#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+
 slint::include_modules!();
 
 mod dock;
 mod dock_model;
 pub mod event_sink;
+mod launcher;
 mod notch;
 mod settings;
 pub mod weather;
@@ -121,6 +124,7 @@ fn schedule_mica_setup(window: slint::Weak<EthraPocControlWindow>) {
 pub(crate) enum TrayMenuMode {
     Poc,
     Settings,
+    Launcher,
 }
 
 pub(crate) fn create_tray_icon(mode: TrayMenuMode) -> Result<TrayIcon, Box<dyn Error>> {
@@ -152,6 +156,7 @@ pub(crate) fn create_tray_icon(mode: TrayMenuMode) -> Result<TrayIcon, Box<dyn E
             "Quit Bloom",
             "Bloom Settings",
         ),
+        TrayMenuMode::Launcher => ("show-settings", "Open Settings", "Quit Bloom", "Bloom"),
     };
     let build_tray_icon = || -> Result<TrayIcon, Box<dyn Error>> {
         let show_controls = MenuItem::with_id(show_id, show_label, true, None);
@@ -389,6 +394,10 @@ fn main() -> Result<(), Box<dyn Error>> {
         let _ = windows::Win32::System::Ole::OleInitialize(None);
     }
 
+    if std::env::args_os().nth(1).is_none() {
+        return launcher::run();
+    }
+
     let renderer_override = std::env::var("ETHRA_APP_RENDERER").ok();
     let renderer = match renderer_override.as_deref() {
         Some(renderer) => {
@@ -406,12 +415,16 @@ fn main() -> Result<(), Box<dyn Error>> {
     };
     eprintln!("ethra-app renderer: winit-{renderer}");
 
+    let launcher_stop = ethra_core::managed_process::watch_launcher()?;
+    let managed = launcher_stop.is_some();
+    let _launcher_timer = launcher_stop.map(launcher::shutdown_timer);
+
     if std::env::args().any(|argument| argument == "--dock") {
-        return dock::run();
+        return dock::run(managed);
     }
 
     if std::env::args().any(|argument| argument == "--settings") {
-        return settings::run();
+        return settings::run(managed);
     }
 
     if std::env::args().any(|argument| argument == "--notch") {

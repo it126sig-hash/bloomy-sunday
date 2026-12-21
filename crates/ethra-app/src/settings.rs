@@ -1001,7 +1001,7 @@ fn apply_theme(window: &SettingsWindow, document: &SettingsDocument) {
     apply_palette_to_theme(&theme, palette);
 }
 
-pub fn run() -> Result<(), Box<dyn Error>> {
+pub fn run(managed: bool) -> Result<(), Box<dyn Error>> {
     let _ole_apartment = OleApartmentGuard::initialize()?;
     let path = settings_path()?;
     let descriptors = parse_setting_catalog(SETTINGS_REFERENCE);
@@ -1116,13 +1116,22 @@ pub fn run() -> Result<(), Box<dyn Error>> {
 
     let close_button_window = window.as_weak();
     window.on_close_requested(move || {
+        if managed {
+            let _ = slint::quit_event_loop();
+            return;
+        }
         if let Some(window) = close_button_window.upgrade() {
             let _ = window.window().hide();
         }
     });
     window
         .window()
-        .on_close_requested(|| CloseRequestResponse::HideWindow);
+        .on_close_requested(move || {
+            if managed {
+                let _ = slint::quit_event_loop();
+            }
+            CloseRequestResponse::HideWindow
+        });
 
     let tray_window = window.as_weak();
     MenuEvent::set_event_handler(Some(move |event: MenuEvent| {
@@ -1145,7 +1154,11 @@ pub fn run() -> Result<(), Box<dyn Error>> {
             _ => {}
         });
     }));
-    let tray_icon = crate::create_tray_icon(crate::TrayMenuMode::Settings)?;
+    let tray_icon = if managed {
+        None
+    } else {
+        Some(crate::create_tray_icon(crate::TrayMenuMode::Settings)?)
+    };
 
     let mut previous_modified = std::fs::metadata(&path)
         .and_then(|metadata| metadata.modified())

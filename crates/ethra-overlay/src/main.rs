@@ -49,6 +49,16 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     };
     eprintln!("Overlay renderer: winit-{renderer}");
 
+    let _launcher_timer = ethra_core::managed_process::watch_launcher()?.map(|stopping| {
+        let timer = Timer::default();
+        timer.start(TimerMode::Repeated, Duration::from_millis(100), move || {
+            if stopping.load(std::sync::atomic::Ordering::Acquire) {
+                let _ = slint::quit_event_loop();
+            }
+        });
+        timer
+    });
+
     let ui = OverlayWindow::new()?;
     ui.show()?;
 
