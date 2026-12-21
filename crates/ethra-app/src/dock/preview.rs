@@ -15,7 +15,7 @@ use windows::Win32::UI::WindowsAndMessaging::{GetCursorPos, GetWindowRect};
 
 const DWELL: Duration = Duration::from_millis(100);
 const LEAVE_GRACE: Duration = Duration::from_millis(180);
-const EXIT: Duration = Duration::from_millis(220); // Match dock-preview.slint.
+const EXIT: Duration = Duration::from_millis(260); // Match dock-preview.slint.
 
 type Windows = Arc<[(isize, String)]>;
 pub(super) type Groups = Arc<Mutex<HashMap<String, Windows>>>;
@@ -50,6 +50,7 @@ struct Preview {
     rows: Rc<VecModel<DockPreviewRow>>,
     target: Option<Target>,
     hide_at: Option<Instant>,
+    placement: Option<Placement>,
 }
 
 pub(super) fn install(
@@ -71,6 +72,7 @@ pub(super) fn install(
         rows,
         target: None,
         hide_at: None,
+        placement: None,
     }));
 
     let weak = Rc::downgrade(&preview);
@@ -120,7 +122,9 @@ impl Preview {
                 target.left = None;
                 return;
             }
-            self.close();
+            // Invalidate the old click mapping and capture immediately. Keep the
+            // visible surface alive until the next tick installs the new group.
+            self.worker.cancel();
         }
         self.target = Some(Target {
             key: key.into(),
@@ -147,6 +151,7 @@ impl Preview {
         if self.hide_at.is_some_and(|deadline| now >= deadline) {
             let _ = self.popup.hide();
             self.rows.set_vec(Vec::new());
+            self.placement = None;
             self.hide_at = None;
         }
         if self.target.is_some() && !self.live.preview_enabled.load(Ordering::Relaxed) {
@@ -164,13 +169,6 @@ impl Preview {
         };
         let scale = dock.window().scale_factor();
         let center = rail.top + (target.center_y * scale).round() as i32;
-        if self.popup.get_opened()
-            && window_rect(self.popup.window()).is_some_and(|rect| rect.left != rail.right)
-            && !show(&self.popup, rail.right, center, scale, target.windows.len())
-        {
-            self.close();
-            return;
-        }
         // Slint can replace a hovered tile on model refresh without a leave event.
         // Track both native surfaces, including the gap crossed on the way to a card.
         let mut point = POINT::default();
@@ -186,7 +184,7 @@ impl Preview {
             return;
         }
         target.left = None;
-        if target.entered.elapsed() < DWELL {
+        if !self.popup.window().is_visible() && target.entered.elapsed() < DWELL {
             return;
         }
         let group = self
@@ -217,14 +215,29 @@ impl Preview {
                     })
                     .collect::<Vec<_>>(),
             );
-            if !show(&self.popup, rail.right, center, scale, windows.len()) {
-                self.close();
-                return;
-            }
-            self.hide_at = None;
-            self.popup.set_opened(true);
             target.generation = self.worker.request(target.key.clone(), windows.to_vec());
             target.windows = windows;
+        }
+        let anchor = Anchor {
+            x: rail.right,
+            center,
+            scale,
+            rows: target.windows.len().min(4),
+        };
+        if self.placement.as_ref().is_none_or(|p| p.anchor != anchor) {
+            let previous = self.placement.as_ref().map(|p| p.current);
+            self.placement = Some(Placement::new(anchor, previous, now));
+        }
+        if let Some(placement) = &mut self.placement {
+            placement.advance(&self.popup, now);
+        }
+        if !self.popup.window().is_visible() && !show(&self.popup) {
+            self.close();
+            return;
+        }
+        self.hide_at = None;
+        if !self.popup.get_opened() {
+            self.popup.set_opened(true);
         }
         for result in self.results.try_iter() {
             if result.generation != target.generation || result.app_key != target.key {
@@ -269,26 +282,88 @@ fn over_tile(rail: RECT, center: i32, scale: f32, point: POINT) -> bool {
         && (point.y - center).abs() <= (17.0 * scale).ceil() as i32
 }
 
-fn show(popup: &DockPreviewWindow, x: i32, center: i32, scale: f32, count: usize) -> bool {
+#[derive(Clone, Copy, PartialEq)]
+struct Anchor {
+    x: i32,
+    center: i32,
+    scale: f32,
+    rows: usize,
+}
+
+struct Placement {
+    anchor: Anchor,
+    start: Instant,
+    from: RECT,
+    current: RECT,
+    goal: RECT,
+}
+
+impl Placement {
+    fn new(anchor: Anchor, previous: Option<RECT>, start: Instant) -> Self {
+        let monitor = get_target_monitor_rect(Some("primary"));
+        let Anchor {
+            x,
+            center,
+            scale,
+            rows,
+        } = anchor;
+        // Match the 16px ears, header, and up to four visible cards in Slint.
+        let width = ((276.0 * scale).round() as i32).min((monitor.x + monitor.width - x).max(1));
+        let height = (((80 + 156 * rows) as f32 * scale).round() as i32).min(monitor.height.max(1));
+        let top = (center - height / 2).clamp(monitor.y, monitor.y + monitor.height - height);
+        let goal = RECT {
+            left: x,
+            right: x + width,
+            top,
+            bottom: top + height,
+        };
+        Self {
+            anchor,
+            start,
+            from: previous.unwrap_or(goal),
+            current: previous.unwrap_or_default(),
+            goal,
+        }
+    }
+
+    fn advance(&mut self, popup: &DockPreviewWindow, now: Instant) {
+        // Retarget from the displayed frame. Interpolate both edges together
+        // to stay within the monitor, but follow rail width changes immediately.
+        let t = (now.duration_since(self.start).as_secs_f32() / EXIT.as_secs_f32()).min(1.0);
+        let ease = 1.0 - (1.0 - t).powi(3);
+        let interpolate = |a: i32, b: i32| a + ((b - a) as f32 * ease).round() as i32;
+        let next = RECT {
+            top: interpolate(self.from.top, self.goal.top),
+            bottom: interpolate(self.from.bottom, self.goal.bottom),
+            ..self.goal
+        };
+        let size =
+            |r: RECT| PhysicalSize::new((r.right - r.left) as u32, (r.bottom - r.top) as u32);
+        let window = popup.window();
+        if size(next) != size(self.current) {
+            window.set_size(size(next));
+        }
+        if next.left != self.current.left || next.top != self.current.top {
+            window.set_position(PhysicalPosition::new(next.left, next.top));
+        }
+        if next != self.current || now == self.start {
+            popup.set_anchor_y((self.anchor.center - next.top) as f32 / self.anchor.scale);
+            self.current = next;
+        }
+    }
+}
+
+fn show(popup: &DockPreviewWindow) -> bool {
     let window = popup.window();
     let Some(hwnd) = hwnd_from_handle(&window.window_handle()) else {
         return false;
     };
-    let monitor = get_target_monitor_rect(Some("primary"));
-    let width = ((264.0 * scale).round() as i32).min((monitor.x + monitor.width - x).max(1));
-    let height =
-        (((56 + 162 * count.min(4)) as f32 * scale).round() as i32).min(monitor.height.max(1));
-    let y = (center - height / 2).clamp(monitor.y, monitor.y + monitor.height - height);
     window.with_winit_window(|native| native.set_skip_taskbar(true));
-    window.set_size(PhysicalSize::new(width as u32, height as u32));
-    window.set_position(PhysicalPosition::new(x, y));
     apply_overlay_styles(hwnd);
-    if !window.is_visible() {
-        if popup.show().is_err() {
-            return false;
-        }
-        // Winit rewrites GWL_EXSTYLE as part of its visibility transition.
-        apply_overlay_styles(hwnd);
+    if popup.show().is_err() {
+        return false;
     }
+    // Winit rewrites GWL_EXSTYLE as part of its visibility transition.
+    apply_overlay_styles(hwnd);
     true
 }

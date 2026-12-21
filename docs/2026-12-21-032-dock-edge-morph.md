@@ -13,10 +13,14 @@ Rapatkan Dock ke tepi layar, ubah lebar lewat pengaturan 40–64 px (default 48 
 
 1. A — Posisi dan reservasi (bloom-rust) DONE
 2. B — Lebar dinamis (bloom-rust, bloom-frontend) DONE
-3. C — Panel menyatu (bloom-frontend, bloom-rust) TODO
+3. C — Panel menyatu (bloom-frontend, bloom-rust) DONE
 4. D — QA dan dokumentasi TODO
 
 ## 3. Log
+
+### C — Morph setelah B `8aa754b`
+- Panel menyatu di x=0 relatif ke tepi kanan Dock. Tinggi dan posisi mengikuti ikon. Frame 245/550/705 ms pada fixture dua kartu menunjukkan lengkungan dan konten terpotong sesuai batas setelah perbaikan. Build, check dan diff-check terarah PASS.
+- Eksperimen B2 dibatalkan dan taskbar.rs dikembalikan ke checkpoint B. Explorer mempertahankan status awal 0. Lebar 40 px dapat menyisakan 8 px di kanan Dock pada desktop ini.
 
 ### B — Slider dan skala setelah A `266b5bd`
 - Katalog SETTINGS.md menyediakan lebar 40–64 px. Dock dan preview mengikuti lebar aktual dan pengaturan preview.
