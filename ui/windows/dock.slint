@@ -51,6 +51,8 @@ export component DockWindow inherits Window {
     preferred-height: 900px;
 
     in property <[DockEntry]> apps: [];
+    in property <string> focus-name: "Desktop";
+    in property <bool> desktop-active;
     in property <string> clock-hour: "00";
     in property <string> clock-minute: "00";
     in property <string> clock-date;
@@ -356,49 +358,49 @@ export component DockWindow inherits Window {
                 }
             }
 
-            // Middle spacer with subtle vertical Desktop label
-            Rectangle {
+            // Keep the control strip accessible even on compact displays.
+            gap := Rectangle {
                 vertical-stretch: 1;
                 min-height: 0px;
                 preferred-height: 0px;
-
-                if self.height >= 102px: VerticalLayout {
-                    alignment: center;
-                    spacing: 2px;
-
-                    HorizontalLayout {
-                        alignment: center;
-                        // Compact monitor outline
-                        Rectangle {
-                            width: 12px;
-                            height: 9px;
-                            border-radius: 2px;
-                            border-width: 1px;
-                            border-color: #ffffff70;
-                            background: transparent;
-                        }
-                    }
-                    HorizontalLayout {
-                        alignment: center;
-                        Rectangle {
-                            width: 6px;
-                            height: 1px;
-                            background: #ffffff55;
-                        }
-                    }
-
-                    Rectangle { height: 4px; }
-
-                    for ch in ["p", "o", "t", "k", "s", "e", "D"]: Text {
-                        text: ch;
-                        color: #ffffff75;
-                        font-size: 9px;
+                clip: true;
+                if gap.height >= 56px: Rectangle {
+                    width: gap.height - 12px;
+                    height: gap.width;
+                    x: (gap.width - self.width) / 2;
+                    y: (gap.height - self.height) / 2;
+                    transform-rotation: -90deg;
+                    clip: true;
+                    private property <length> offset;
+                    private property <string> label: root.desktop-active ? "Desktop" : root.focus-name;
+                    changed label => { self.offset = 0px; }
+                    name-text := Text {
+                        text: parent.label;
+                        x: -parent.offset;
+                        width: hover.has-hover ? max(self.preferred-width, parent.width) : parent.width;
+                        color: #ffffffb0;
+                        font-size: 12px;
                         horizontal-alignment: center;
-                        height: 10px;
+                        vertical-alignment: center;
+                        overflow: elide;
+                    }
+                    hover := TouchArea {
+                        changed has-hover => { parent.offset = 0px; }
+                        pointer-event(event) => {
+                            if event.button == PointerEventButton.right && event.kind == PointerEventKind.up {
+                                root.dock-menu();
+                            }
+                        }
+                    }
+                    Timer {
+                        interval: 40ms;
+                        running: hover.has-hover && name-text.width > parent.width + parent.offset;
+                        triggered => {
+                            parent.offset = min(parent.offset + 1px, name-text.width - parent.width);
+                        }
                     }
                 }
             }
-
             // Bottom group: chevron + system pill + vertical clock + bell
             VerticalLayout {
                 spacing: 8px;

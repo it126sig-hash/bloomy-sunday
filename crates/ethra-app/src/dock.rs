@@ -37,7 +37,7 @@ use windows::Win32::Foundation::{CloseHandle, GetLastError, ERROR_ALREADY_EXISTS
 use windows::Win32::System::SystemInformation::GetLocalTime;
 use windows::Win32::System::Threading::{CreateMutexW, ReleaseMutex};
 use windows::Win32::UI::WindowsAndMessaging::{
-    GetForegroundWindow, GetWindowRect, SetWindowPos, HWND_TOPMOST, SWP_FRAMECHANGED,
+    GetClassNameW, GetForegroundWindow, GetWindowRect, SetWindowPos, HWND_TOPMOST, SWP_FRAMECHANGED,
     SWP_NOACTIVATE,
 };
 
@@ -409,6 +409,11 @@ fn reorder(window: &DockWindow, source: &str, target: &str) -> std::io::Result<(
 }
 
 fn display_entries(window: &DockWindow, mut entries: Vec<DockEntry>) {
+    if let Some(entry) = entries.iter().find(|item| item.focused) {
+        window.set_focus_name(entry.name.clone());
+    } else if !entries.iter().any(|item| item.running && item.name == window.get_focus_name()) {
+        window.set_focus_name("Desktop".into());
+    }
     let first_running = entries.partition_point(|e| e.pinned);
     for (index, entry) in entries.iter_mut().enumerate() {
         entry.show_divider = index == first_running && index > 0;
@@ -573,6 +578,14 @@ pub fn run(managed: bool) -> Result<(), Box<dyn Error>> {
                 return;
             };
             visibility.tick(hwnd);
+            // Shell popups can briefly own focus. Only reset the label for
+            // Explorer's actual desktop or when the previous app has exited.
+            let mut class = [0u16; 32];
+            let n = unsafe { GetClassNameW(GetForegroundWindow(), &mut class) }.max(0) as usize;
+            window.set_desktop_active(
+                class[..n].iter().copied().eq("Progman".encode_utf16())
+                    || class[..n].iter().copied().eq("WorkerW".encode_utf16()),
+            );
             let mut tray_takeover = if takeover_pending {
                 let Some(guard) = tray_host.prepare_takeover() else { return };
                 Some(guard)
