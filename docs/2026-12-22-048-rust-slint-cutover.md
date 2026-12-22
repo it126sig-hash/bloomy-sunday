@@ -29,3 +29,7 @@ Pembaruan otomatis sesuai preferensi, verifikasi ulang dan tunggu launcher. Chec
 ### C2b · setelah 37fd46c
 
 Status kanal, versi dan pemasangan manual di worker. Check, Clippy dan 73 tes lulus.
+
+### C3 · setelah 86581ad
+
+Check, Clippy dan 5 tes dengan kunci uji lulus. Belum ada kanal publik.
