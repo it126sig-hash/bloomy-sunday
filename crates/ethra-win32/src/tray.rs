@@ -312,10 +312,18 @@ struct TrayExposure<'a> {
     style: i32,
     was_hidden: bool,
     overflow: Option<HWND>,
+    parked_overflow: Option<RECT>,
 }
 
 impl<'a> TrayExposure<'a> {
     unsafe fn new(host: &'a dyn TrayHost) -> Result<Self, String> {
+        let mut guard = Self::reserve(host)?;
+        guard.expose_taskbar()?;
+        Ok(guard)
+    }
+
+    // UI Automation can often address hidden elements without showing Explorer.
+    unsafe fn reserve(host: &'a dyn TrayHost) -> Result<Self, String> {
         if host.is_shutting_down() {
             return Err("Bloom is shutting down.".into());
         }
@@ -341,15 +349,23 @@ impl<'a> TrayExposure<'a> {
             taskbar: hwnd,
             rect,
             style: GetWindowLongW(hwnd, GWL_EXSTYLE),
-            was_hidden: host.taskbar_is_hidden(),
+            was_hidden: false,
             overflow: None,
+            parked_overflow: None,
         };
-        if guard.was_hidden {
+        Ok(guard)
+    }
+
+    unsafe fn expose_taskbar(&mut self) -> Result<(), String> {
+        let host = self.host;
+        let hwnd = self.taskbar;
+        self.was_hidden = host.taskbar_is_hidden();
+        if self.was_hidden {
             if host.allow_shell_style_changes() {
                 SetWindowLongW(
                     hwnd,
                     GWL_EXSTYLE,
-                    guard.style | WS_EX_LAYERED.0 as i32 | WS_EX_TRANSPARENT.0 as i32,
+                    self.style | WS_EX_LAYERED.0 as i32 | WS_EX_TRANSPARENT.0 as i32,
                 );
                 SetLayeredWindowAttributes(
                     hwnd,
@@ -373,10 +389,14 @@ impl<'a> TrayExposure<'a> {
             }
             let _ = ShowWindow(hwnd, SW_SHOWNOACTIVATE);
         }
-        Ok(guard)
+        Ok(())
     }
 
-    unsafe fn expose_overflow(&mut self, automation: &IUIAutomation) -> Result<(), String> {
+    unsafe fn expose_overflow(
+        &mut self,
+        automation: &IUIAutomation,
+        park: bool,
+    ) -> Result<(), String> {
         let find_overflow = || {
             FindWindowW(w!("TopLevelWindowForOverflowXamlIsland"), PCWSTR::null())
                 .or_else(|_| FindWindowW(w!("NotifyIconOverflowWindow"), PCWSTR::null()))
@@ -408,10 +428,31 @@ impl<'a> TrayExposure<'a> {
             })
         };
         if let Ok(hwnd) = find_overflow() {
-            if !IsWindowVisible(hwnd).as_bool() {
-                self.overflow = Some(hwnd);
-                let _ = ShowWindow(hwnd, SW_SHOWNOACTIVATE);
+            if IsWindowVisible(hwnd).as_bool() {
+                // Do not toggle or later hide a flyout opened by the user.
+                return Ok(());
             }
+            self.overflow = Some(hwnd);
+            // Realize the hidden UIA tree outside the visible desktop. Preserve
+            // Explorer's original location even when element lookup fails.
+            let mut rect = RECT::default();
+            if park && GetWindowRect(hwnd, &mut rect).is_ok() {
+                let x = GetSystemMetrics(SM_XVIRTUALSCREEN) - (rect.right - rect.left) - 64;
+                if SetWindowPos(
+                    hwnd,
+                    None,
+                    x,
+                    rect.top,
+                    0,
+                    0,
+                    SWP_NOSIZE | SWP_NOACTIVATE | SWP_NOZORDER,
+                )
+                .is_ok()
+                {
+                    self.parked_overflow = Some(rect);
+                }
+            }
+            let _ = ShowWindow(hwnd, SW_SHOWNOACTIVATE);
             for _ in 0..6 {
                 if has_icons(hwnd) {
                     return Ok(());
@@ -486,24 +527,18 @@ impl Drop for TrayExposure<'_> {
     fn drop(&mut self) {
         unsafe {
             if let Some(hwnd) = self.overflow {
-                if self.host.allow_shell_style_changes() {
-                    let ex = GetWindowLongW(hwnd, GWL_EXSTYLE);
-                    let _ = SetWindowLongW(
-                        hwnd,
-                        GWL_EXSTYLE,
-                        ex | WS_EX_LAYERED.0 as i32 | WS_EX_TRANSPARENT.0 as i32,
-                    );
+                let _ = ShowWindow(hwnd, SW_HIDE);
+                if let Some(rect) = self.parked_overflow {
                     let _ = SetWindowPos(
                         hwnd,
                         None,
-                        -10000,
-                        -10000,
+                        rect.left,
+                        rect.top,
                         0,
                         0,
                         SWP_NOSIZE | SWP_NOACTIVATE | SWP_NOZORDER,
                     );
                 }
-                let _ = ShowWindow(hwnd, SW_HIDE);
             }
             if self.was_hidden && !self.host.is_shutting_down() && self.host.taskbar_is_hidden() {
                 let _ = ShowWindow(self.taskbar, SW_HIDE);
@@ -681,7 +716,9 @@ unsafe fn find_promoted_icon(
                 && y >= bounds.top as f64
                 && y < bounds.bottom as f64
         };
-        if hit(center_x, center_y) || hit(center_x * 96.0 / dpi, center_y * 96.0 / dpi) {
+        if target.promoted
+            && (hit(center_x, center_y) || hit(center_x * 96.0 / dpi, center_y * 96.0 / dpi))
+        {
             matches.push(element);
         }
     }
@@ -730,12 +767,12 @@ pub fn activate_tray_icon(key: &str, host: &dyn TrayHost) -> Result<(), String> 
         let mut exposure = TrayExposure::new(host)?;
         let element = if icon.promoted {
             find_promoted_icon(&automation, icon, host).or_else(|_| {
-                exposure.expose_overflow(&automation)?;
+                exposure.expose_overflow(&automation, false)?;
                 find_overflow_icon(&automation, &icons, icon, host)
             })?
         } else {
             exposure
-                .expose_overflow(&automation)
+                .expose_overflow(&automation, false)
                 .and_then(|_| find_overflow_icon(&automation, &icons, icon, host))
                 .or_else(|_| find_promoted_icon(&automation, icon, host))?
         };
@@ -828,8 +865,8 @@ unsafe fn move_new_menu_to(
     use windows::Win32::Graphics::Gdi::{
         GetMonitorInfoW, MONITOR_DEFAULTTONEAREST, MONITORINFO, MonitorFromPoint,
     };
-    let deadline = std::time::Instant::now() + std::time::Duration::from_millis(1500);
-    while std::time::Instant::now() < deadline {
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(3);
+    while !host.cancel_menu_wait() && std::time::Instant::now() < deadline {
         std::thread::sleep(std::time::Duration::from_millis(25));
         let Some(menu) = visible_windows().into_iter().find(|hwnd| {
             if before.contains(hwnd) {
@@ -845,7 +882,7 @@ unsafe fn move_new_menu_to(
             let is_app_proc = host
                 .process_image_path(pid)
                 .is_some_and(|path| path.eq_ignore_ascii_case(app_path));
-            (is_menu_class && (is_app_proc || pid != 0)) || (is_popup && is_app_proc)
+            is_app_proc && (is_menu_class || is_popup)
         }) else {
             continue;
         };
@@ -879,9 +916,9 @@ unsafe fn move_new_menu_to(
             y,
             0,
             0,
-            SWP_NOSIZE | SWP_SHOWWINDOW,
+            // Activating the menu HWND instead of its owner cancels TrackPopupMenu.
+            SWP_NOSIZE | SWP_NOACTIVATE,
         );
-        let _ = SetForegroundWindow(menu);
         return Some(menu);
     }
     None
@@ -916,26 +953,32 @@ pub fn show_tray_context_menu(key: &str, host: &dyn TrayHost) -> Result<(), Stri
             let _ = options.SetConnectionTimeout(1000);
             let _ = options.SetTransactionTimeout(2000);
         }
-        let mut exposure = TrayExposure::new(host)?;
-        let element = if icon.promoted {
-            find_promoted_icon(&automation, icon, host).or_else(|_| {
-                exposure.expose_overflow(&automation)?;
-                find_overflow_icon(&automation, &icons, icon, host)
-            })?
-        } else {
-            exposure
-                .expose_overflow(&automation)
-                .and_then(|_| find_overflow_icon(&automation, &icons, icon, host))
-                .or_else(|_| find_promoted_icon(&automation, icon, host))?
-        };
-        Shell_NotifyIconGetRect(&icon.identifier)
-            .map_err(|_| "This tray icon is no longer running.")?;
+        let mut exposure = TrayExposure::reserve(host)?;
         let mut cursor = POINT::default();
         let _ = GetCursorPos(&mut cursor);
         let before = visible_windows();
-        element
-            .ShowContextMenu()
-            .map_err(|_| "Windows could not open this app's native tray menu.".to_string())?;
+        let request = |element: IUIAutomationElement3| -> Result<(), String> {
+            Shell_NotifyIconGetRect(&icon.identifier)
+                .map_err(|_| "This tray icon is no longer running.")?;
+            element
+                .ShowContextMenu()
+                .map_err(|_| "Windows could not open this app's native tray menu.".to_string())
+        };
+        let direct = if icon.promoted {
+            find_promoted_icon(&automation, icon, host)
+        } else {
+            find_overflow_icon(&automation, &icons, icon, host)
+        };
+        // Only retry rejected requests. A second invocation can dismiss an
+        // already open menu, especially when its application responds slowly.
+        if direct.and_then(request).is_err() {
+            exposure.expose_taskbar()?;
+            let element = find_promoted_icon(&automation, icon, host).or_else(|_| {
+                exposure.expose_overflow(&automation, true)?;
+                find_overflow_icon(&automation, &icons, icon, host)
+            })?;
+            request(element)?;
+        }
         if let Some(menu) = move_new_menu_to(host, &icon.path, &before, cursor) {
             wait_for_menu_close(menu, host);
         } else {
@@ -957,6 +1000,9 @@ pub fn show_tray_context_menu(key: &str, host: &dyn TrayHost) -> Result<(), Stri
                     break;
                 }
                 std::thread::sleep(std::time::Duration::from_millis(100));
+            }
+            if !app_gained_focus && !host.cancel_menu_wait() {
+                return Err("Windows did not open a menu for this tray icon.".into());
             }
         }
         drop(exposure);
