@@ -313,7 +313,7 @@ fn render_items(items: Vec<DockItem>) -> Vec<RenderItem> {
             let app = &item.app;
             let hwnd = app.hwnd.unwrap_or_default();
             let profile = app.profile_id.as_deref().filter(|id| !id.is_empty());
-            let browser = app.path.to_ascii_lowercase().ends_with("chrome.exe");
+            let browser = ethra_win32::icon::is_chrome_browser(&app.path);
             let icon = if ethra_core::dock::chrome_web_app_id(&app.path).is_some() {
                 chrome_dock_image(profile.unwrap_or("Default"), Some(&app.path))
                     .or_else(|| app.hwnd.and_then(|hwnd| get_window_icon_rgba(hwnd, "")))

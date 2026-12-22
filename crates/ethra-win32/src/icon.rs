@@ -227,12 +227,26 @@ unsafe fn extract_color_bitmap(color_bmp: HBITMAP, mask_bmp: HBITMAP) -> Option<
 }
 
 /// Extract an application icon as RGBA for a window (`hwnd` + `path`), with in-memory caching.
+pub fn is_chrome_browser(path: &str) -> bool {
+    path.rsplit(['/', '\\'])
+        .next()
+        .is_some_and(|name| name.eq_ignore_ascii_case("chrome.exe"))
+}
+
+// Chrome's WM_GETICON may already include its own avatar. Always obtain a
+// clean executable icon before placing Ethra's profile badge on top.
+fn icon_source(hwnd: isize, path: &str) -> (isize, String) {
+    if path.is_empty() {
+        return (hwnd, format!("hwnd:{hwnd}"));
+    }
+    if is_chrome_browser(path) {
+        return (0, format!("chrome-base:{}", path.to_lowercase()));
+    }
+    (hwnd, path.to_lowercase())
+}
+
 pub fn get_window_icon_rgba(hwnd: isize, path: &str) -> Option<RgbaImageData> {
-    let cache_key = if !path.is_empty() {
-        path.to_lowercase()
-    } else {
-        format!("hwnd:{hwnd}")
-    };
+    let (hwnd, cache_key) = icon_source(hwnd, path);
 
     if let Ok(guard) = icon_cache().lock() {
         if let Some(cached) = guard.get(&cache_key) {
@@ -302,6 +316,17 @@ unsafe fn extract_icon_for_window(hwnd: HWND, path: &str) -> Option<RgbaImageDat
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn chrome_profiles_share_only_the_clean_executable_icon() {
+        let base = icon_source(43, r"C:\Browser\Chrome.exe");
+        assert_eq!(base.0, 0);
+        assert_eq!(base, icon_source(55, r"c:\browser\chrome.exe"));
+        assert_eq!(base, icon_source(0, r"c:\browser\chrome.exe"));
+        assert_eq!(icon_source(43, "notchrome.exe").0, 43);
+        assert_eq!(icon_source(43, "").0, 43);
+        assert_ne!(icon_source(43, ""), icon_source(55, ""));
+    }
 
     #[test]
     fn zero_alpha_fallback_makes_missing_alpha_opaque() {
