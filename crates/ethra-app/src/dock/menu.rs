@@ -20,6 +20,33 @@ fn targets(app: &AppInfo) -> Vec<(isize, String)> {
     list
 }
 
+fn close_labels(windows: &[(isize, String)]) -> Vec<SharedString> {
+    // Empty disables Close, one target closes directly, multiple open the picker.
+    let mut labels = Vec::new();
+    if windows.len() > 1 {
+        labels.push(SharedString::from("‹  Back"));
+    }
+    labels.extend(
+        windows
+            .iter()
+            .enumerate()
+            .map(|(i, (_, title))| SharedString::from(format!("{}  {}", i + 1, title))),
+    );
+    labels
+}
+
+#[test]
+fn close_distinguishes_dormant_single_and_multiple_windows() {
+    let windows = [(13, "One".into()), (17, "Two".into())];
+    assert!(close_labels(&[]).is_empty());
+    assert_eq!(close_labels(&windows[..1]).len(), 1);
+    let picker = close_labels(&windows);
+    assert_eq!(picker.len(), 3);
+    assert_eq!(picker[0], "‹  Back");
+    assert_eq!(picker[1], "1  One");
+    assert_eq!(picker[2], "2  Two");
+}
+
 fn settings(managed: bool) -> bool {
     if managed {
         crate::launcher::request_settings().is_ok()
@@ -174,16 +201,7 @@ pub(super) fn install(window: &DockWindow, managed: bool, dismiss: Rc<dyn Fn()>)
         } else {
             ["Task Manager", "Settings", "Quit Ethra"]
         };
-        let mut labels = Vec::new();
-        if windows.len() > 1 {
-            labels.push(SharedString::from("‹  Back"));
-            labels.extend(
-                windows
-                    .iter()
-                    .enumerate()
-                    .map(|(i, (_, title))| SharedString::from(format!("{}  {}", i + 1, title))),
-            );
-        }
+        let labels = close_labels(&windows);
         popup.set_application(key.is_some());
         popup.set_actions(
             Rc::new(slint::VecModel::from(
