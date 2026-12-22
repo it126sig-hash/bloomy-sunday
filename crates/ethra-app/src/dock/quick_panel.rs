@@ -643,6 +643,28 @@ impl QuickPanel {
         true
     }
 
+    #[allow(dead_code)] // Bound by the dock button in phase D.
+    fn open_native_tray(&mut self, dock: &DockWindow) {
+        if self.tray_interaction {
+            return;
+        }
+        let mut anchor = POINT::default();
+        if unsafe { GetCursorPos(&mut anchor) }.is_err() {
+            return;
+        }
+        if let Some(rail) = window_rect(dock.window()) {
+            anchor.x = rail.right + 6;
+        }
+        self.close(dock);
+        match self.tray.open_native(anchor) {
+            Ok(()) => self.tray_interaction = true,
+            Err(error) => {
+                self.open(dock, TRAY_TAB);
+                self.report_error(error);
+            }
+        }
+    }
+
     fn activate_tray(&mut self, dock: &DockWindow, id: &str, context: bool) {
         if dock.get_active_system_tab() != TRAY_TAB
             || !self.morph.open
@@ -664,6 +686,13 @@ impl QuickPanel {
     fn apply_tray_event(&mut self, dock: &DockWindow, event: ResultEvent) {
         let visible = dock.get_active_system_tab() == TRAY_TAB && self.morph.open;
         match event {
+            ResultEvent::Native(result) => {
+                self.tray_interaction = false;
+                if let Err(error) = result {
+                    self.open(dock, TRAY_TAB);
+                    self.report_error(error);
+                }
+            }
             ResultEvent::Entries(generation, entries)
                 if visible && generation == self.tray_generation =>
             {

@@ -749,6 +749,95 @@ unsafe fn find_promoted_icon(
     Err("Windows could not identify this app's tray icon.".into())
 }
 
+fn overflow_position(anchor: POINT, area: RECT, size: (i32, i32)) -> (i32, i32) {
+    (
+        anchor
+            .x
+            .clamp(area.left, (area.right - size.0).max(area.left)),
+        (anchor.y - size.1 / 2).clamp(area.top, (area.bottom - size.1).max(area.top)),
+    )
+}
+
+/// Keep the Explorer flyout alive on the tray worker until dismissed.
+pub fn open_native_tray(anchor: POINT, host: &dyn TrayHost) -> Result<(), String> {
+    use windows::Win32::Graphics::Gdi::{
+        GetMonitorInfoW, MONITOR_DEFAULTTONEAREST, MONITORINFO, MonitorFromPoint,
+    };
+    use windows::Win32::UI::Input::KeyboardAndMouse::{
+        GetAsyncKeyState, VK_ESCAPE, VK_LBUTTON, VK_RBUTTON,
+    };
+    unsafe {
+        let _com = ComApartment::enter_mta()?;
+        let mut guard = TrayExposure::reserve(host)?;
+        let automation: IUIAutomation =
+            CoCreateInstance(&CUIAutomation8, None, CLSCTX_INPROC_SERVER)
+                .map_err(|e| e.to_string())?;
+        // Leave the leased taskbar parked unless Explorer needs its chevron.
+        if guard.expose_overflow(&automation, false).is_err() {
+            if host.cancel_menu_wait() {
+                return Ok(());
+            }
+            guard.expose_taskbar()?;
+            guard.expose_overflow(&automation, false)?;
+        }
+        let Some(hwnd) = guard.overflow else {
+            return Ok(()); // Explorer already owned a visible flyout.
+        };
+        let mut rect = RECT::default();
+        GetWindowRect(hwnd, &mut rect).map_err(|e| e.to_string())?;
+        let mut info = MONITORINFO {
+            cbSize: std::mem::size_of::<MONITORINFO>() as u32,
+            ..Default::default()
+        };
+        let monitor = MonitorFromPoint(anchor, MONITOR_DEFAULTTONEAREST);
+        if !GetMonitorInfoW(monitor, &mut info).as_bool() || !IsWindowVisible(hwnd).as_bool() {
+            return Err("Windows tray is unavailable.".into());
+        }
+        guard.parked_overflow = Some(rect);
+        let (x, y) = overflow_position(
+            anchor,
+            info.rcWork,
+            (rect.right - rect.left, rect.bottom - rect.top),
+        );
+        SetWindowPos(
+            hwnd,
+            None,
+            x,
+            y,
+            0,
+            0,
+            SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE,
+        )
+        .map_err(|e| e.to_string())?;
+        let _ = SetForegroundWindow(hwnd);
+        let pressed = || {
+            [VK_LBUTTON, VK_RBUTTON]
+                .iter()
+                .any(|k| GetAsyncKeyState(k.0.into()) < 0)
+        };
+        let mut was_down = pressed();
+        while !host.cancel_menu_wait() && IsWindowVisible(hwnd).as_bool() {
+            let down = pressed();
+            if GetAsyncKeyState(VK_ESCAPE.0.into()) < 0 {
+                break;
+            }
+            if down && !was_down {
+                let mut cursor = POINT::default();
+                if GetCursorPos(&mut cursor).is_ok()
+                    && GetWindowRect(hwnd, &mut rect).is_ok()
+                    && (!(rect.left..rect.right).contains(&cursor.x)
+                        || !(rect.top..rect.bottom).contains(&cursor.y))
+                {
+                    break;
+                }
+            }
+            was_down = down;
+            std::thread::sleep(std::time::Duration::from_millis(20));
+        }
+        Ok(())
+    }
+}
+
 /// Activate a live notification icon through its UI Automation element.
 pub fn activate_tray_icon(key: &str, host: &dyn TrayHost) -> Result<(), String> {
     unsafe {
@@ -1022,6 +1111,24 @@ pub fn interact(key: &str, context_menu: bool, host: &dyn TrayHost) -> Result<()
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn native_tray_is_clamped_to_the_selected_work_area() {
+        let area = RECT {
+            left: -1200,
+            right: 0,
+            top: 0,
+            bottom: 800,
+        };
+        assert_eq!(
+            overflow_position(POINT { x: -90, y: 790 }, area, (220, 240)),
+            (-220, 560)
+        );
+        assert_eq!(
+            overflow_position(POINT { x: -1100, y: 10 }, area, (220, 240)),
+            (-1100, 0)
+        );
+    }
+
     #[test]
     fn tray_worker_keeps_mta_between_operations_and_releases_it_on_exit() {
         std::thread::spawn(|| {

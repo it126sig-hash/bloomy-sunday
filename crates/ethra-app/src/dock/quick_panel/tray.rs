@@ -8,7 +8,7 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::mpsc::{self, Receiver, Sender};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::thread::{self, JoinHandle};
-use windows::Win32::Foundation::RECT;
+use windows::Win32::Foundation::{POINT, RECT};
 use windows::Win32::UI::WindowsAndMessaging::{FindWindowW, GetWindowRect};
 use windows::core::{PCWSTR, w};
 
@@ -106,6 +106,7 @@ pub(super) struct Entry {
 }
 
 enum Request {
+    Native(POINT),
     Refresh(u64),
     Restore {
         key: String,
@@ -121,6 +122,7 @@ enum Request {
 }
 
 pub(super) enum ResultEvent {
+    Native(Result<(), String>),
     Entries(u64, Vec<Entry>),
     Restored(String),
     Activation {
@@ -166,6 +168,9 @@ impl TrayWorker {
                         break;
                     }
                     let event = match request {
+                        Request::Native(anchor) => ResultEvent::Native(
+                            ethra_win32::tray::open_native_tray(anchor, worker_host.as_ref()),
+                        ),
                         Request::Refresh(generation) => {
                             if generation != latest.load(Ordering::Acquire) {
                                 continue;
@@ -229,6 +234,10 @@ impl TrayWorker {
 
     pub fn restore(&self, key: String, path: String, managed: bool) -> Result<(), String> {
         self.send(Request::Restore { key, path, managed })
+    }
+
+    pub fn open_native(&self, anchor: POINT) -> Result<(), String> {
+        self.send(Request::Native(anchor))
     }
 
     pub fn open_notifications(&self) -> Result<(), String> {
