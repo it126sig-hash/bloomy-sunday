@@ -93,6 +93,7 @@ pub(super) struct QuickPanel {
     tray: TrayWorker,
     tray_generation: u64,
     tray_interaction: bool,
+    restoring: std::collections::HashSet<String>,
     notification_requested: bool,
     notification_in_flight: bool,
     last_notification: Option<Instant>,
@@ -197,6 +198,7 @@ pub(super) fn install(
         tray: TrayWorker::start(tray_host)?,
         tray_generation: 0,
         tray_interaction: false,
+        restoring: Default::default(),
         notification_requested: false,
         notification_in_flight: false,
         last_notification: None,
@@ -618,6 +620,29 @@ impl QuickPanel {
         }
     }
 
+    pub(super) fn restore_pin(
+        &mut self,
+        key: &str,
+        app: &ethra_core::types::AppInfo,
+        managed: bool,
+    ) -> bool {
+        if app.profile_id.is_some() || !tray::can_restore(&app.path) {
+            return false;
+        }
+        if self.restoring.contains(key) {
+            return true;
+        }
+        if self
+            .tray
+            .restore(key.to_owned(), app.path.clone(), managed)
+            .is_err()
+        {
+            return false;
+        }
+        self.restoring.insert(key.to_owned());
+        true
+    }
+
     fn activate_tray(&mut self, dock: &DockWindow, id: &str, context: bool) {
         if dock.get_active_system_tab() != TRAY_TAB
             || !self.morph.open
@@ -685,6 +710,9 @@ impl QuickPanel {
                         Ok(()) => (),
                     }
                 }
+            }
+            ResultEvent::Restored(key) => {
+                self.restoring.remove(&key);
             }
             ResultEvent::Notifications(result) => {
                 self.notification_in_flight = false;

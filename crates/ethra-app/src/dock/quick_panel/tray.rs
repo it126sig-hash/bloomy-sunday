@@ -107,6 +107,11 @@ pub(super) struct Entry {
 
 enum Request {
     Refresh(u64),
+    Restore {
+        key: String,
+        path: String,
+        managed: bool,
+    },
     Activate {
         id: String,
         context: bool,
@@ -117,6 +122,7 @@ enum Request {
 
 pub(super) enum ResultEvent {
     Entries(u64, Vec<Entry>),
+    Restored(String),
     Activation {
         generation: u64,
         context: bool,
@@ -170,6 +176,10 @@ impl TrayWorker {
                             context,
                             result: interact(&id, context, worker_host.as_ref()),
                         },
+                        Request::Restore { key, path, managed } => {
+                            restore_or_launch(&key, &path, managed, &worker_host);
+                            ResultEvent::Restored(key)
+                        }
                         Request::Notifications => ResultEvent::Notifications(open_action_center()),
                     };
                     if events.send(event).is_err() {
@@ -202,6 +212,10 @@ impl TrayWorker {
             context,
             generation,
         })
+    }
+
+    pub fn restore(&self, key: String, path: String, managed: bool) -> Result<(), String> {
+        self.send(Request::Restore { key, path, managed })
     }
 
     pub fn open_notifications(&self) -> Result<(), String> {
@@ -237,6 +251,72 @@ impl Drop for TrayWorker {
     }
 }
 
+pub(super) fn can_restore(path: &str) -> bool {
+    let exe = Path::new(path);
+    exe.is_absolute()
+        && exe
+            .extension()
+            .is_some_and(|ext| ext.eq_ignore_ascii_case("exe"))
+        && !ethra_core::dock::is_browser_host(path)
+}
+
+fn unique_target<'a>(path: &str, apps: &'a [ethra_core::tray::TrayApp]) -> Option<&'a str> {
+    let mut ids = apps
+        .iter()
+        .filter(|app| app.path.eq_ignore_ascii_case(path))
+        .flat_map(|app| app.tray_ids.iter());
+    let id = ids.next()?;
+    ids.next().is_none().then_some(id.as_str())
+}
+
+fn restore_or_launch(key: &str, path: &str, managed: bool, host: &DockTrayHost) {
+    use crate::dock::{menu, read_items};
+    use ethra_core::dock::item_key;
+
+    let apps = enumerate_with_name_resolver(friendly_name);
+    // Re-resolve the pin after the scan and before a fallback. A window may
+    // have appeared while the click was queued behind another interaction.
+    let resolve = || {
+        if host.cancel_menu_wait() {
+            return None;
+        }
+        read_items(None)
+            .into_iter()
+            .find(|item| item_key(&item.app) == key && item.app.path.eq_ignore_ascii_case(path))
+            .map(|item| item.app)
+    };
+    let Some(mut app) = resolve() else { return };
+    if app.hwnd.is_none() {
+        if let Some(id) = unique_target(path, &apps) {
+            // Do not show arbitrary hidden HWNDs (often message-only).
+            // Use the same UIA default action as a left click in the tray.
+            match interact(id, false, host) {
+                Ok(()) => {
+                    // UIA acknowledgement may precede the restored top-level
+                    // window. Keep repeated clicks coalesced while it appears.
+                    for _ in 0..5 {
+                        thread::sleep(std::time::Duration::from_millis(80));
+                        let Some(current) = resolve() else { return };
+                        if let Some(hwnd) = current.hwnd {
+                            let _ = ethra_win32::alttab::switch_to_window(hwnd);
+                            break;
+                        }
+                    }
+                    return;
+                }
+                Err(error) => eprintln!("Dock tray restore failed: {error}"),
+            }
+            let Some(current) = resolve() else { return };
+            app = current;
+        }
+    }
+    if let Some(hwnd) = app.hwnd {
+        let _ = ethra_win32::alttab::switch_to_window(hwnd);
+    } else {
+        menu::launch(&app, managed);
+    }
+}
+
 fn friendly_name(path: &str) -> String {
     Path::new(path)
         .file_stem()
@@ -264,6 +344,29 @@ fn read_entries(active: impl Fn() -> bool) -> Vec<Entry> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn restore_matches_only_one_icon_by_full_executable_path() {
+        let mut app = ethra_core::tray::TrayApp {
+            name: "Chat".into(),
+            path: r"C:\Apps\Chat.exe".into(),
+            tray_ids: vec!["42".into()],
+            window_handles: vec![],
+        };
+        assert!(can_restore(&app.path));
+        assert!(!can_restore(r"C:\Apps\chrome.exe"));
+        assert!(!can_restore("app!pwa"));
+        assert_eq!(
+            unique_target(r"c:\apps\CHAT.EXE", std::slice::from_ref(&app)),
+            Some("42")
+        );
+        assert_eq!(
+            unique_target(r"C:\Other\Chat.exe", std::slice::from_ref(&app)),
+            None
+        );
+        app.tray_ids.push("43".into());
+        assert_eq!(unique_target(r"C:\Apps\Chat.exe", &[app]), None);
+    }
 
     #[test]
     fn shutdown_cancels_menu_wait_but_retains_lease_until_exposure_drops() {

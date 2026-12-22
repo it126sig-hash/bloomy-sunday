@@ -469,6 +469,7 @@ pub fn run(managed: bool) -> Result<(), Box<dyn Error>> {
         use slint::winit_030::winit::platform::windows::WindowExtWindows;
         native_window.set_skip_taskbar(true);
     });
+    let activation_panel = Rc::downgrade(&quick_panel);
     window.on_activate_app(move |key| {
         let Some(item) = read_items(None)
             .into_iter()
@@ -479,6 +480,13 @@ pub fn run(managed: bool) -> Result<(), Box<dyn Error>> {
         if let Some(hwnd) = item.app.hwnd {
             let _ = ethra_win32::alttab::switch_to_window(hwnd);
         } else {
+            // Explicit Run app again bypasses restoration. A normal click on
+            // a dormant executable pin may belong to a running tray app.
+            if let Some(panel) = activation_panel.upgrade() {
+                if panel.borrow_mut().restore_pin(key.as_str(), &item.app, managed) {
+                    return;
+                }
+            }
             menu::launch(&item.app, managed);
         }
     });
