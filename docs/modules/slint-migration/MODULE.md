@@ -6,6 +6,9 @@ Migrasikan Bloom dari Tauri + React ke host Slint secara bertahap, sambil menjag
 
 ## Batas Arsitektur
 
+- `ethra-updater` membaca kanal HTTPS dan kunci publik saat kompilasi. Settings dan launcher memakai kanal ini untuk memeriksa paket, memverifikasi metadata Ed25519 serta ukuran dan SHA-256 installer sebelum pemasangan. Konfigurasi ada di [checklist](../../../RELEASE_CHECKLIST.md#desktop-candidate-preparation-048).
+- Versi desktop mengikuti `workspace.package.version` di Cargo.toml. Installer per pengguna dan kanal Ethra terpisah dari rilis Tauri. Folder `website/` tetap mandiri beserta React dan lockfile miliknya.
+
 - `ethra-core`: DTO, event typed, settings store, dan logika platform-agnostik.
 - `ethra-win32`: operasi Windows dan adapter `WindowController` berbasis HWND.
 - `ethra-app`: launcher pilot Slint. Startup tanpa argumen membuka Dock, Notch, dan Overlay. Tray Bloom membuka Settings dan menangani Quit.
@@ -22,6 +25,8 @@ Migrasikan Bloom dari Tauri + React ke host Slint secara bertahap, sambil menjag
 - Settings Slint memakai catalog `SETTINGS.md` dan `%APPDATA%/bloom/settings.json`; key `bloom-*` dan nilai string tetap kompatibel. Tauri/React tetap aktif sampai cutover Fase 7.
 
 ## Change Log
+
+- [2026-12-22] [#048 REFACTOR + FEATURE] Fase A–D lulus QA lokal dengan 247 tes. CI desktop `34244dd`, versi `0bd7265`, tes dock `27b9d0c`, updater `7f45eff` hingga `856312c`, kandidat installer `e045e41`. Workflow manual hanya menghasilkan artefak. Fase E dan F tertahan sampai ada bukti distribusi Slint serta upgrade N−1 nyata melalui Settings. Uji instal ulang versi sama belum memenuhi syarat itu.
 
 - #045: `./build-installer.ps1` membangun installer Ethra dan memilih sertifikat untuk identitas notifikasi dari store pengguna.
 

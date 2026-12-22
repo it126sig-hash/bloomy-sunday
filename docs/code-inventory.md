@@ -7,6 +7,13 @@
 
 ---
 
+## Migrasi desktop Ethra [#048](./2026-12-22-048-rust-slint-cutover.md), 2026-12-22
+
+- Workspace Rust memiliki lima crate termasuk `crates/ethra-updater`. Versi saat audit `0.1.0`. `scripts/set-ethra-version.ps1` menyinkronkan manifest dan lockfile secara offline. `scripts/build-slint-installer.ps1` memeriksa artefak Cargo kedua executable.
+- `crates/ethra-updater/src/lib.rs` menangani kanal dan autentikasi paket. `src/bin/ethra-update.rs` di crate itu menyediakan `sign`, `verify` dan `verify-channel`. Integrasi melalui `crates/ethra-app/src/{settings_updates,updates}.rs`, `ui/windows/settings.slint` dan `installer/bloom-slint.nsi`.
+- CI menjalankan pemeriksaan desktop Rust bersama jalur lama. `.github/workflows/slint-installer.yml` menyediakan kandidat manual. `scripts/test-slint-installer.ps1` hanya untuk runner Windows GitHub sementara. Lihat [checklist](../RELEASE_CHECKLIST.md#desktop-candidate-preparation-048) untuk variabel, secret dan batas validasi.
+- QA lokal A–D lulus 247 tes. Publikasi dan verifikasi N−1 belum terpenuhi. Pertahankan Tauri serta React desktop sampai fase E lulus. `website/` dikecualikan dari seluruh penghapusan.
+
 ## Dock Slint dan Win+D — [#043](./2026-12-21-043-dock.md), 2026-12-21
 
 - `crates/ethra-app/src/dock/menu.rs` menangani menu native aplikasi dan latar. `launcher.rs` menerima permintaan Settings dan Quit. `dock.rs` dan `dock_model.rs` mengelola urutan ikon dari `ui/windows/dock.slint`.

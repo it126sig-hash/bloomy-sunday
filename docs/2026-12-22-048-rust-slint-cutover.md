@@ -37,3 +37,7 @@ Check, Clippy dan 5 tes dengan kunci uji lulus. Belum ada kanal publik.
 ### D · setelah 856312c
 
 Validasi YAML dan PowerShell lulus. Mode kandidat bertanda tangan opsional. Tidak ada publikasi.
+
+### G1 · setelah e045e41
+
+QA lokal 247 tes, Clippy, check, build frontend dan installer lulus. CI jarak jauh sedang diuji. E dan F tertahan sampai rilis nyata dan N−1.

@@ -54,6 +54,36 @@ silently. Run this checklist for every release, every time.
 
 ## Slint migration installer pilot
 
+### Desktop candidate preparation (#048)
+
+- [ ] Use the Rust workspace version (currently `0.1.0`). For an approved version
+      change only, run `./scripts/set-ethra-version.ps1 -Version x.y.z` with a
+      numeric version. Review Cargo.toml and Cargo.lock together. The GitHub
+      release `v0.5.0` alone does not establish a previous Slint installation.
+- [ ] Run `cargo build --release --locked -p ethra-app -p ethra-overlay`.
+      Packaging validates both Cargo artifacts against the workspace version.
+      Keep the website and its independent frontend dependencies intact.
+
+The manual workflow defaults to an unsigned pilot without notification identity
+or a configured update channel. No secrets are required. To exercise signed
+candidates, select `signed_candidate` with the following repository configuration.
+
+| Scope | Name | Value |
+| --- | --- | --- |
+| Variable | `ETHRA_UPDATE_BASE_URL` | HTTPS directory without credentials, query or fragment |
+| Variable | `ETHRA_UPDATE_PUBLIC_KEY` | Base64 Ed25519 public key, 32 bytes before encoding |
+| Secret | `ETHRA_SIGNING_PFX`, `ETHRA_SIGNING_PASSWORD` | Base64 notification identity certificate bundle and password |
+| Secret | `ETHRA_UPDATE_SIGNING_KEY` | Base64 matching 32-byte signing seed, only for the signer step |
+
+The two variables are compiled into the desktop update client. Signing the
+notification identity and update metadata does not sign the installer executable.
+The workflow runs `cargo build --locked -p ethra-updater --bin ethra-update`
+before `./target/debug/ethra-update.exe sign artifacts`. Verify a downloaded
+signed candidate with `./target/debug/ethra-update.exe verify artifacts` using
+the trusted public key environment variable. With both variables available,
+`./target/debug/ethra-update.exe verify-channel` checks an existing live channel.
+These commands do not publish releases.
+
 Run `./build-installer.ps1` from the repository root in PowerShell to build Ethra
 and Overlay, sign the notification identity package using a matching certificate
 in the current user's Personal store, and write the installer and checksum to
@@ -64,9 +94,17 @@ it does not publish a stable release or replace the Tauri release workflow.
 
 - [ ] Run `.github/workflows/slint-installer.yml`; check workspace, Clippy,
       tests, release build and NSIS packaging all pass.
+- [ ] Record a successful hosted Windows smoke run. The guarded script
+      `scripts/test-slint-installer.ps1` checks SHA-256, fresh installation,
+      same-version reinstall, file hashes, registry entries, shortcut and uninstall.
+      Never run this script on a developer machine.
 - [ ] Download the installer and SHA-256 artifact. Verify the checksum and
-      install. Open Bloom from Start, exercise Dock, Notch, and Overlay, then
-      open Settings and choose Quit Bloom from the tray. Confirm the shell
+      install. Open Ethra from Start, exercise Dock, Notch, and Overlay, then
+      open Settings and choose Quit Ethra from the tray. Confirm the shell
       processes stop and uninstall removes the Start shortcut and registry entry.
+- [ ] Record the actual shipped Slint version, signed channel verification and
+      a distinct installed N−1 build discovering and applying N in Settings.
+      Confirm restart, preserved data and taskbar restoration. Save both version
+      numbers, run links and test results. Same-version reinstall cannot satisfy this gate.
 - [ ] Keep the Tauri release path until a Slint installer has shipped and the
       N-1 install/upgrade gate above passes. Only then remove React/Tauri files.
