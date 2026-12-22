@@ -2,7 +2,7 @@
 use super::{finish_load, OverlayWindow, UI_STATE};
 use ethra_core::alttab::AltTabOpenPayload;
 use ethra_win32::alttab::{get_alttab_windows, HookThreadError};
-use ethra_win32::icon::get_window_icon_rgba;
+use ethra_win32::icon::switcher_icon;
 use slint::Weak;
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -65,7 +65,7 @@ impl WindowLoader {
                         if worker.generation.load(Ordering::Acquire) != request.generation {
                             break;
                         }
-                        icons.insert(window.hwnd, get_window_icon_rgba(window.hwnd, &window.path));
+                        icons.insert(window.hwnd, switcher_icon(window.hwnd, &window.path));
                     }
                     if worker.generation.load(Ordering::Acquire) != request.generation {
                         continue;

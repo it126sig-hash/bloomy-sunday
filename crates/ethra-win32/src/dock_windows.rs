@@ -139,18 +139,9 @@ unsafe fn dock_app_for_hwnd(hwnd: HWND) -> Option<AppInfo> {
         None
     };
     let pwa = browser && aumid.as_deref().is_some_and(is_browser_pwa_aumid);
-    let profile_id = if browser {
-        unsafe { window_property(hwnd, 2) }
-            .as_deref()
-            .and_then(profile_from_relaunch_command)
-            .or_else(|| {
-                aumid
-                    .as_deref()
-                    .and_then(|id| profile_from_aumid(id, &path_lower))
-            })
-    } else {
-        None
-    };
+    let profile_id = browser
+        .then(|| browser_profile(hwnd, aumid.as_deref(), &path_lower))
+        .flatten();
     let name = if pwa || uwp_frame || stem == "SystemSettings" {
         clean_title_name(&title)
     } else {
@@ -304,6 +295,19 @@ unsafe fn window_property(hwnd: HWND, pid: u32) -> Option<String> {
     });
     let _ = unsafe { PropVariantClear(&mut prop) };
     result.filter(|value| !value.is_empty())
+}
+
+fn browser_profile(hwnd: HWND, aumid: Option<&str>, path_lower: &str) -> Option<String> {
+    unsafe { window_property(hwnd, 2) }
+        .as_deref()
+        .and_then(profile_from_relaunch_command)
+        .or_else(|| aumid.and_then(|id| profile_from_aumid(id, path_lower)))
+}
+
+pub(crate) fn chrome_identity(hwnd: HWND, path: &str) -> (Option<String>, Option<String>) {
+    let aumid = unsafe { window_property(hwnd, 5) };
+    let profile = browser_profile(hwnd, aumid.as_deref(), &path.to_ascii_lowercase());
+    (profile, aumid.filter(|id| is_browser_pwa_aumid(id)))
 }
 
 fn profile_from_relaunch_command(command: &str) -> Option<String> {

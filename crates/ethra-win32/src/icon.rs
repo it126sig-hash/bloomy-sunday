@@ -21,7 +21,7 @@ fn icon_cache() -> &'static Mutex<HashMap<String, Option<RgbaImageData>>> {
     ICON_CACHE.get_or_init(|| Mutex::new(HashMap::new()))
 }
 
-/// Read Chrome assets only on the dock's rendering worker. A dormant pin must
+/// Read Chrome assets only on rendering workers. A dormant pin must
 /// never cache an empty HWND lookup in place of the running web app's icon.
 pub fn chrome_dock_image(profile: &str, web_app: Option<&str>) -> Option<RgbaImageData> {
     if profile.is_empty() || profile.contains(['/', '\\', ':']) || matches!(profile, "." | "..") {
@@ -245,6 +245,53 @@ fn icon_source(hwnd: isize, path: &str) -> (isize, String) {
     (hwnd, path.to_lowercase())
 }
 
+/// The Alt+Tab cards use one image, so composite the badge on the worker.
+pub fn switcher_icon(hwnd: isize, path: &str) -> Option<RgbaImageData> {
+    if !is_chrome_browser(path) {
+        return get_window_icon_rgba(hwnd, path);
+    }
+    let (profile, app) = crate::dock_windows::chrome_identity(HWND(hwnd as *mut _), path);
+    if let Some(id) = app {
+        return chrome_dock_image(profile.as_deref().unwrap_or("Default"), Some(&id))
+            .or_else(|| get_window_icon_rgba(hwnd, ""));
+    }
+    let mut base = get_window_icon_rgba(0, path)?;
+    if let Some(profile) = profile {
+        stamp_profile(&mut base, &profile, chrome_dock_image(&profile, None));
+    }
+    Some(base)
+}
+
+fn stamp_profile(base: &mut RgbaImageData, profile: &str, avatar: Option<RgbaImageData>) {
+    let size = base.width.min(base.height).div_ceil(2);
+    let photo = avatar
+        .and_then(|a| image::RgbaImage::from_raw(a.width, a.height, a.rgba))
+        .map(|img| {
+            image::imageops::resize(&img, size, size, image::imageops::FilterType::Triangle)
+        });
+    let hash = profile
+        .bytes()
+        .fold(0u32, |h, b| h.wrapping_mul(16777619) ^ u32::from(b));
+    let hash = hash.wrapping_mul(0x9e3779b9);
+    let fallback = [hash as u8, (hash >> 8) as u8, (hash >> 16) as u8, 255];
+    for y in 0..size {
+        for x in 0..size {
+            let distance = (2 * x + 1).abs_diff(size).pow(2) + (2 * y + 1).abs_diff(size).pow(2);
+            if distance > size.pow(2) {
+                continue;
+            }
+            let pixel = if distance > size.saturating_sub(2).pow(2) {
+                [32, 32, 32, 255]
+            } else {
+                photo.as_ref().map_or(fallback, |img| img.get_pixel(x, y).0)
+            };
+            let start =
+                (((base.height - size + y) * base.width + base.width - size + x) * 4) as usize;
+            base.rgba[start..start + 4].copy_from_slice(&pixel);
+        }
+    }
+}
+
 pub fn get_window_icon_rgba(hwnd: isize, path: &str) -> Option<RgbaImageData> {
     let (hwnd, cache_key) = icon_source(hwnd, path);
 
@@ -316,6 +363,20 @@ unsafe fn extract_icon_for_window(hwnd: HWND, path: &str) -> Option<RgbaImageDat
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn switcher_stamps_only_the_lower_right() {
+        let mut icon = RgbaImageData {
+            width: 16,
+            height: 16,
+            rgba: vec![0; 16 * 16 * 4],
+        };
+        stamp_profile(&mut icon, "Profile 1", None);
+        assert!(icon.rgba[..16 * 8 * 4].iter().all(|&v| v == 0));
+        let first = icon.rgba.clone();
+        stamp_profile(&mut icon, "Profile 2", None);
+        assert_ne!(icon.rgba, first);
+    }
 
     #[test]
     fn chrome_profiles_share_only_the_clean_executable_icon() {
