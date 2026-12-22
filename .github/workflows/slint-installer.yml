@@ -2,6 +2,11 @@ name: Slint installer
 
 on:
   workflow_dispatch:
+    inputs:
+      signed_candidate:
+        description: Build signed notification identity and update manifest (artifact only)
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -22,6 +27,20 @@ jobs:
         with:
           workspaces: . -> target
 
+      - name: Configure candidate update channel
+        if: inputs.signed_candidate
+        shell: pwsh
+        env:
+          ETHRA_UPDATE_PUBLIC_KEY: ${{ vars.ETHRA_UPDATE_PUBLIC_KEY }}
+          ETHRA_UPDATE_BASE_URL: ${{ vars.ETHRA_UPDATE_BASE_URL }}
+        run: |
+          if ($env:ETHRA_UPDATE_PUBLIC_KEY -cnotmatch '^[A-Za-z0-9+/]{43}=$' -or
+              $env:ETHRA_UPDATE_BASE_URL -notmatch '^https://\S+$') {
+            throw "Configure the update public key and HTTPS base URL for signed candidates."
+          }
+          "ETHRA_UPDATE_PUBLIC_KEY=$env:ETHRA_UPDATE_PUBLIC_KEY" >> $env:GITHUB_ENV
+          "ETHRA_UPDATE_BASE_URL=$env:ETHRA_UPDATE_BASE_URL" >> $env:GITHUB_ENV
+
       - name: Check Slint workspace
         run: cargo check --workspace --locked
 
@@ -41,14 +60,17 @@ jobs:
         id: installer
         shell: pwsh
         env:
-          ETHRA_SIGNING_PFX: ${{ secrets.ETHRA_SIGNING_PFX }}
-          ETHRA_SIGNING_PASSWORD: ${{ secrets.ETHRA_SIGNING_PASSWORD }}
+          SIGNED_CANDIDATE: ${{ inputs.signed_candidate }}
+          ETHRA_SIGNING_PFX: ${{ inputs.signed_candidate && secrets.ETHRA_SIGNING_PFX || '' }}
+          ETHRA_SIGNING_PASSWORD: ${{ inputs.signed_candidate && secrets.ETHRA_SIGNING_PASSWORD || '' }}
         run: |
-          if ($env:ETHRA_SIGNING_PFX) {
+          if ($env:SIGNED_CANDIDATE -eq 'true') {
+            if (!$env:ETHRA_SIGNING_PFX) { throw "Signed mode requires ETHRA_SIGNING_PFX." }
             $pfx = Join-Path $env:RUNNER_TEMP "ethra-signing.pfx"
             try {
               [IO.File]::WriteAllBytes($pfx, [Convert]::FromBase64String($env:ETHRA_SIGNING_PFX))
               $password = ConvertTo-SecureString $env:ETHRA_SIGNING_PASSWORD -AsPlainText -Force
+              Remove-Item Env:ETHRA_SIGNING_PFX,Env:ETHRA_SIGNING_PASSWORD
               $cert = Import-PfxCertificate -FilePath $pfx -CertStoreLocation Cert:\CurrentUser\My -Password $password |
                 Where-Object HasPrivateKey | Select-Object -First 1
               if (!$cert) { throw "The signing PFX does not contain a private key." }
@@ -62,11 +84,32 @@ jobs:
             "artifact=ethra-windows-x64-without-notification-identity" >> $env:GITHUB_OUTPUT
           }
 
+      - name: Smoke test fresh install, reinstall and uninstall
+        shell: pwsh
+        env:
+          ETHRA_RUNNER_KIND: ${{ runner.environment }}
+        run: ./scripts/test-slint-installer.ps1
+
+      - name: Build update tooling
+        if: inputs.signed_candidate
+        run: cargo build --locked -p ethra-updater --bin ethra-update
+
+      - name: Sign candidate metadata
+        if: inputs.signed_candidate
+        env:
+          ETHRA_UPDATE_SIGNING_KEY: ${{ secrets.ETHRA_UPDATE_SIGNING_KEY }}
+        run: ./target/debug/ethra-update.exe sign artifacts
+
+      - name: Verify candidate offline
+        if: inputs.signed_candidate
+        run: ./target/debug/ethra-update.exe verify artifacts
+
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: ${{ steps.installer.outputs.artifact }}
           path: |
             artifacts/Ethra_*_x64-setup.exe
             artifacts/Ethra_*_x64-setup.exe.sha256
+            artifacts/ethra-latest.json
           if-no-files-found: error
           retention-days: 30

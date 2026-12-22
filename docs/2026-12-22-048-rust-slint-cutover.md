@@ -33,3 +33,7 @@ Status kanal, versi dan pemasangan manual di worker. Check, Clippy dan 73 tes lu
 ### C3 · setelah 86581ad
 
 Check, Clippy dan 5 tes dengan kunci uji lulus. Belum ada kanal publik.
+
+### D · setelah 856312c
+
+Validasi YAML dan PowerShell lulus. Mode kandidat bertanda tangan opsional. Tidak ada publikasi.
