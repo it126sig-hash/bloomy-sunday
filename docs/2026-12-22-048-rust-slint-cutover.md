@@ -1,0 +1,11 @@
+# Migrasi desktop Ethra
+
+2026-12-22 · #048 · FULL · Base Commit `534ccd0` · IN PROGRESS
+
+[Plan](../implementation_plan-048-rust-slint-cutover.md). Tree website awal `ee54bfa93d3fcca578ce115e9b4b7adb80246613`. Jalur lama dilindungi sampai fase E lulus.
+
+## Log verifikasi
+
+### A · setelah 8ee0954
+
+YAML, check, Clippy, tes dan build kedua executable lulus lokal. Pengguna mengizinkan push branch dan workflow tanpa publikasi.
