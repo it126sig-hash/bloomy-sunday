@@ -253,8 +253,8 @@ component TrayTile inherits Rectangle {
     accessible-action-default => { root.activate(false); }
 
     if root.entry.icon.width > 0: Image {
-        width: 22px;
-        height: 22px;
+        width: 16px;
+        height: 16px;
         x: (parent.width - self.width) / 2;
         y: (parent.height - self.height) / 2;
         source: root.entry.icon;
@@ -263,7 +263,7 @@ component TrayTile inherits Rectangle {
     if root.entry.icon.width == 0: Text {
         text: root.entry.glyph;
         color: #ffffffd9;
-        font-size: 17px;
+        font-size: 14px;
         font-weight: 700;
         horizontal-alignment: center;
         vertical-alignment: center;
