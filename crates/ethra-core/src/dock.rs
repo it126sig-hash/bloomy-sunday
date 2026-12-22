@@ -10,6 +10,18 @@ use std::sync::Mutex;
 
 static PINNED_APPS_LOCK: Mutex<()> = Mutex::new(());
 
+/// Native focus and tray ownership use window handles, never display names.
+pub fn owns_window(app: &AppInfo, hwnd: isize) -> bool {
+    hwnd != 0
+        && app.is_running
+        && (app.hwnd == Some(hwnd)
+            || app
+                .all_hwnds
+                .iter()
+                .flatten()
+                .any(|(handle, _)| *handle == hwnd))
+}
+
 /// The Tauri v2 application config directory uses its `com.sehaz.bloom`
 /// identifier, while Bloom settings live in the separate `bloom` directory.
 pub fn default_pinned_apps_path() -> io::Result<PathBuf> {
@@ -496,6 +508,23 @@ mod tests {
             all_hwnds: Some(vec![(hwnd, title.into())]),
             ..AppInfo::default()
         }
+    }
+
+    #[test]
+    fn focus_uses_live_handles_even_when_names_and_titles_overlap() {
+        let mut app = window(
+            "Visual Studio Code",
+            "Code.exe",
+            101,
+            "bloom - Visual Studio Code",
+        );
+        app.all_hwnds.as_mut().unwrap().push((102, "Code".into()));
+        assert!(owns_window(&app, 101));
+        assert!(owns_window(&app, 102));
+        assert!(!owns_window(&app, 0));
+        assert!(!owns_window(&app, 103));
+        app.is_running = false;
+        assert!(!owns_window(&app, 101));
     }
 
     #[test]

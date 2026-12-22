@@ -13,3 +13,7 @@ YAML, check, Clippy, tes dan build kedua executable lulus lokal. Pengguna mengiz
 ### B1 · setelah 34244dd
 
 Fixture build offline, rollback, versi salah dan mismatch lulus. Versi tetap 0.1.0.
+
+### B2 · setelah 172325e
+
+146 tes lulus, fokus memakai HWND. Rekonsiliasi tray dan pengeditan folder di core belum terhubung ke UI Slint.

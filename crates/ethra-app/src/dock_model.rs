@@ -1,4 +1,4 @@
-use ethra_core::dock::{is_same_app, item_key};
+use ethra_core::dock::{is_same_app, item_key, owns_window};
 use ethra_core::types::AppInfo;
 
 #[derive(Clone)]
@@ -23,15 +23,6 @@ fn matches_pin(pin: &AppInfo, running: &AppInfo) -> bool {
         && running.name.eq_ignore_ascii_case("Microsoft Edge")
 }
 
-fn contains_foreground(app: &AppInfo, foreground: isize) -> bool {
-    foreground != 0
-        && (app.hwnd == Some(foreground)
-            || app
-                .all_hwnds
-                .as_ref()
-                .is_some_and(|windows| windows.iter().any(|(hwnd, _)| *hwnd == foreground)))
-}
-
 pub fn combine_apps(pins: &[AppInfo], running: &[AppInfo], foreground: isize) -> Vec<DockItem> {
     let mut used = vec![false; running.len()];
     let mut items = Vec::with_capacity(pins.len() + running.len());
@@ -47,7 +38,7 @@ pub fn combine_apps(pins: &[AppInfo], running: &[AppInfo], foreground: isize) ->
             app.is_running = true;
             app.hwnd = active.hwnd;
             app.all_hwnds = active.all_hwnds.clone();
-            focused = contains_foreground(active, foreground);
+            focused = owns_window(active, foreground);
         } else {
             app.is_running = false;
             app.hwnd = None;
@@ -64,7 +55,7 @@ pub fn combine_apps(pins: &[AppInfo], running: &[AppInfo], foreground: isize) ->
             items.push(DockItem {
                 app: app.clone(),
                 pinned: false,
-                focused: contains_foreground(app, foreground),
+                focused: owns_window(app, foreground),
             });
         }
     }

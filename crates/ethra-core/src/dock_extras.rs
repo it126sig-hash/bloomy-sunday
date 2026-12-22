@@ -10,7 +10,7 @@ pub struct DockExtra {
     pub removable: bool,
 }
 
-#[derive(Deserialize, Clone, Debug, PartialEq)]
+#[derive(Deserialize, Serialize, Clone, Debug, PartialEq)]
 pub struct CustomFolder {
     pub name: String,
     pub path: String,
@@ -32,7 +32,71 @@ const DRIVE_DEFAULT_NAMES: &[(u32, &str)] = &[
 ];
 
 pub fn parse_custom_folders(raw: &str) -> Vec<CustomFolder> {
-    serde_json::from_str::<Vec<CustomFolder>>(raw).unwrap_or_default()
+    serde_json::from_str::<Vec<serde_json::Value>>(raw)
+        .unwrap_or_default()
+        .into_iter()
+        .filter_map(|entry| serde_json::from_value(entry).ok())
+        .collect()
+}
+
+pub fn folder_name_from_path(path: &str) -> &str {
+    path.trim_end_matches(['/', '\\'])
+        .rsplit(['/', '\\'])
+        .next()
+        .filter(|name| !name.is_empty())
+        .unwrap_or(path)
+}
+
+pub fn set_custom_folder(folders: &mut Vec<CustomFolder>, path: &str, enabled: bool) {
+    let key = path.to_lowercase();
+    let matches = |folder: &CustomFolder| folder.path.to_lowercase() == key;
+    if !enabled {
+        folders.retain(|folder| !matches(folder));
+    } else if !path.is_empty() && !folders.iter().any(matches) {
+        folders.push(CustomFolder {
+            name: folder_name_from_path(path).into(),
+            path: path.into(),
+        });
+    }
+}
+
+const KNOWN_FOLDERS: [&str; 6] = [
+    "desktop",
+    "downloads",
+    "documents",
+    "pictures",
+    "music",
+    "videos",
+];
+
+pub fn enabled_folders(raw: Option<&str>) -> Vec<String> {
+    parse_enabled_folders(raw.unwrap_or("downloads"))
+        .into_iter()
+        .filter(|id| id != "none")
+        .collect()
+}
+
+pub fn serialize_enabled_folders(ids: &[String]) -> String {
+    KNOWN_FOLDERS
+        .into_iter()
+        .filter(|id| ids.iter().any(|item| item == id))
+        .collect::<Vec<_>>()
+        .join(",")
+}
+
+pub fn toggle_enabled_folder(raw: Option<&str>, id: &str) -> String {
+    let mut ids = enabled_folders(raw);
+    if ids.iter().any(|item| item == id) {
+        ids.retain(|item| item != id);
+    } else {
+        ids.push(id.into());
+    }
+    let saved = serialize_enabled_folders(&ids);
+    if saved.is_empty() {
+        "none".into()
+    } else {
+        saved
+    }
 }
 
 pub fn parse_enabled_folders(raw: &str) -> Vec<String> {
@@ -118,6 +182,48 @@ mod tests {
         );
         assert_eq!(parse_enabled_folders("none"), vec!["none"]);
         assert!(parse_enabled_folders("").is_empty());
+    }
+
+    #[test]
+    fn folder_preferences_round_trip_in_canonical_order() {
+        assert_eq!(enabled_folders(None), ["downloads"]);
+        for empty in ["", "none"] {
+            assert!(enabled_folders(Some(empty)).is_empty());
+            assert_eq!(toggle_enabled_folder(Some(empty), "music"), "music");
+        }
+        assert_eq!(
+            serialize_enabled_folders(&enabled_folders(Some("videos,downloads,bogus"))),
+            "downloads,videos"
+        );
+        let mut raw = "downloads".to_owned();
+        for (id, expected) in [
+            ("pictures", "downloads,pictures"),
+            ("downloads", "pictures"),
+            ("pictures", "none"),
+        ] {
+            raw = toggle_enabled_folder(Some(&raw), id);
+            assert_eq!(raw, expected);
+        }
+    }
+
+    #[test]
+    fn custom_folder_edits_preserve_spelling_and_ignore_case() {
+        let mut folders = parse_custom_folders("");
+        for path in [r"D:\Projects", r"E:\Media\", r"d:\projects"] {
+            set_custom_folder(&mut folders, path, true);
+        }
+        assert_eq!(folders.len(), 2);
+        assert_eq!(folders[0].path, r"D:\Projects");
+        assert_eq!(folders[1].name, "Media");
+        assert_eq!(
+            folder_name_from_path("C:/Users/sehaj/Documents"),
+            "Documents"
+        );
+        let raw = serde_json::to_string(&folders).unwrap();
+        assert_eq!(parse_custom_folders(&raw), folders);
+        set_custom_folder(&mut folders, r"d:\projects", false);
+        assert_eq!(folders.len(), 1);
+        assert_eq!(folders[0].path, r"E:\Media\");
     }
 
     #[test]
