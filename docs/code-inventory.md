@@ -21,6 +21,10 @@
 | `crates/ethra-win32/src/` | `lib.rs` mengekspor `notch_devices.rs` untuk USB dan Bluetooth. `audio.rs` dan `brightness.rs` menyediakan fungsi baca/tulis dengan hasil aktual. |
 | `ui/` | `windows/notch.slint` menampilkan pratinjau. `panels/notification_panel.slint` membatasi isi kartu dan `panels/control_panel.slint` menangani input slider. |
 
+## Systray Slint #047 (2026-12-22)
+
+Di `ui/windows/dock.slint`, klik kanan tombol memanggil `open-native-tray`. Adapter `crates/ethra-app/src/dock/quick_panel.rs` meneruskannya ke worker `dock/quick_panel/tray.rs` dengan COM MTA aktif. `crates/ethra-win32/src/tray.rs` menangani tampilan dan penutupan panel Windows serta pemeriksaan ulang panel kosong. Ukuran ikon Ethra berada di TrayTile pada `ui/windows/dock-quick-panel.slint`.
+
 ## Dock dan overlay Slint #046 (2026-12-22)
 
 - `ui/windows/app.slint` mendaftarkan `dock-menu.slint`. Menu memakai `crates/ethra-app/src/dock/menu.rs`, sedangkan `dock.slint` dan `dock.rs` menangani fokus dan animasi.

@@ -10,6 +10,7 @@
 
 | Urutan | Tanggal | Modul / Area | Mode / Tier | Judul Pekerjaan | Status | Work Doc / Referensi | Commit |
 |---|---|---|---|---|---|---|---|
+| `#047` | 2026-12-22 | Dock dan systray | BUGFIX + FEATURE + UI_POLISH / FULL | Inisialisasi COM, ikon dan tray Windows | COMPLETED, 234 tes | [Laporan](./2026-12-22-047-systray.md) | `178a8c7` sampai `ae804fb` |
 | `#046` | 2026-12-22 | Dock dan overlay | BUGFIX + FEATURE + UI_POLISH / FULL | Avatar Chrome, menu dan tray | COMPLETED, 231 tes | [Laporan](./2026-12-22-046-dock-overlay.md) | `3265e00` sampai `76739d0` |
 | `#045` | `2026-12-21` | Ethra installer | `FEATURE` / `LITE` | Satu perintah build installer dengan signing notifikasi | Skrip root memilih sertifikat sesuai manifest, membangun kedua executable dan menjalankan NSIS. | [release checklist](../RELEASE_CHECKLIST.md) | - |
 | `#044` | `2026-12-21` | Notch Slint | UI_POLISH / LITE | Ikon, teks berjalan dan batas merah baterai | COMPLETED — QA PASS | [modul](./modules/notch/MODULE.md) | LITE |
@@ -64,6 +65,10 @@
 ---
 
 ## Rincian Pekerjaan yang Sudah Dikerjakan
+
+### #047 - 2026-12-22 Systray
+
+Worker menyiapkan COM sebelum refresh. Ikon diperkecil ke 16 px dengan area klik 48 px. Klik kanan tombol membuka panel Windows dan klik kiri tetap membuka tray Ethra. Fase 3B memvalidasi ulang panel kosong. QA otomatis lulus, klik langsung belum diuji.
 
 ### #046 - 2026-12-22 Dock dan overlay
 

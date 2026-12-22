@@ -40,7 +40,13 @@ Taskbar takeover memiliki satu mode aman awal. Sebelum konfigurasi didukung, jal
 - `tray.rs` mencari elemen UI Automation langsung sebelum membuka overflow dan memindahkan menu tanpa mengambil fokus. Saat Explorer pertama kali membuat overflow, panel masih bisa terlihat sejenak.
 - `dock/quick_panel/tray.rs` mencoba memulihkan pin executable non-browser yang cocok dengan satu ID tray. Klik berulang digabung selama permintaan berlangsung. Beberapa aplikasi memerlukan menu asli jika aksi bawaan tidak membuka jendela. Run app again tetap meluncurkan ulang. IPC dan pengaturan tidak berubah.
 
+## Systray sejak #047
+
+Klik kiri tombol membuka tray Ethra. Klik kanan tombol membuka panel ikon tersembunyi Windows. Klik kanan ikon di tray Ethra tetap membuka menu aplikasi. Ikon 16 px dan huruf pengganti 14 px berada di area klik 48 px. Worker menjaga mode COM MTA sejak sebelum refresh pertama hingga berhenti. Saat panel Windows ditutup, Ethra memulihkan keadaan shell.
+
 ## Change Log
+
+- [2026-12-22] [BUGFIX + FEATURE + UI_POLISH] [#047](../../2026-12-22-047-systray.md) COM, ikon dan akses tray Windows (`178a8c7` sampai `ae804fb`).
 
 - [2026-12-22] [BUGFIX + FEATURE + UI_POLISH] #046 Avatar, menu, animasi, fokus dan tray (`3265e00` sampai `76739d0`).
 
