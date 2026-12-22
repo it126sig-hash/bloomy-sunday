@@ -142,6 +142,7 @@ pub(super) struct TrayWorker {
 impl TrayWorker {
     pub fn start(host: Arc<DockTrayHost>) -> io::Result<Self> {
         let (commands, requests) = mpsc::channel();
+        let (ready, startup) = mpsc::channel();
         let (events, results) = mpsc::channel();
         let generation = Arc::new(AtomicU64::new(0));
         let worker_host = Arc::clone(&host);
@@ -149,6 +150,17 @@ impl TrayWorker {
         let handle = thread::Builder::new()
             .name("dock-native-tray".into())
             .spawn(move || {
+                // Shell icon reads can otherwise select an incompatible apartment before UIA.
+                let _apartment = match ethra_win32::tray::ComApartment::enter_mta() {
+                    Ok(apartment) => apartment,
+                    Err(error) => {
+                        let _ = ready.send(Err(io::Error::other(error)));
+                        return;
+                    }
+                };
+                if ready.send(Ok(())).is_err() {
+                    return;
+                }
                 while let Ok(request) = requests.recv() {
                     if worker_host.stopping.load(Ordering::Acquire) {
                         break;
@@ -187,6 +199,7 @@ impl TrayWorker {
                     }
                 }
             })?;
+        startup.recv().map_err(io::Error::other)??;
         Ok(Self {
             commands: Some(commands),
             results,

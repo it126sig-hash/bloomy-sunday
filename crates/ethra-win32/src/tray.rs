@@ -287,14 +287,16 @@ pub trait TrayHost {
     }
 }
 
-struct ComApartment;
+/// Keep COM initialized on this thread, including between Shell and UIA calls.
+#[must_use]
+pub struct ComApartment(std::marker::PhantomData<std::rc::Rc<()>>);
 
 impl ComApartment {
-    unsafe fn new() -> Result<Self, String> {
-        CoInitializeEx(None, COINIT_MULTITHREADED)
+    pub fn enter_mta() -> Result<Self, String> {
+        unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) }
             .ok()
             .map_err(|error| error.to_string())?;
-        Ok(Self)
+        Ok(Self(std::marker::PhantomData))
     }
 }
 
@@ -750,7 +752,7 @@ unsafe fn find_promoted_icon(
 /// Activate a live notification icon through its UI Automation element.
 pub fn activate_tray_icon(key: &str, host: &dyn TrayHost) -> Result<(), String> {
     unsafe {
-        let _com = ComApartment::new()?;
+        let _com = ComApartment::enter_mta()?;
         let windows = process_windows();
         let icons = live_icons(&windows, true);
         let icon = icons
@@ -939,7 +941,7 @@ unsafe fn wait_for_menu_close(menu: HWND, host: &dyn TrayHost) {
 /// taskbar exposure guard until the popup closes or the focus fallback ends.
 pub fn show_tray_context_menu(key: &str, host: &dyn TrayHost) -> Result<(), String> {
     unsafe {
-        let _com = ComApartment::new()?;
+        let _com = ComApartment::enter_mta()?;
         let windows = process_windows();
         let icons = live_icons(&windows, true);
         let icon = icons
@@ -1020,6 +1022,28 @@ pub fn interact(key: &str, context_menu: bool, host: &dyn TrayHost) -> Result<()
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn tray_worker_keeps_mta_between_operations_and_releases_it_on_exit() {
+        std::thread::spawn(|| {
+            let worker = ComApartment::enter_mta().unwrap();
+            for _ in 0..2 {
+                drop(ComApartment::enter_mta().unwrap());
+                let mut mode = APTTYPE::default();
+                let mut qualifier = APTTYPEQUALIFIER::default();
+                unsafe { CoGetApartmentType(&mut mode, &mut qualifier) }.unwrap();
+                assert_eq!(mode, APTTYPE_MTA);
+            }
+            drop(worker);
+            // A leaked nested S_FALSE initialization would prevent switching to STA.
+            unsafe {
+                CoInitializeEx(None, COINIT_APARTMENTTHREADED).ok().unwrap();
+                CoUninitialize();
+            }
+        })
+        .join()
+        .unwrap();
+    }
+
     use super::*;
 
     #[test]
