@@ -6,7 +6,7 @@ param(
 $ErrorActionPreference = "Stop"
 $repoRoot = (Resolve-Path (Join-Path $PSScriptRoot "..")).Path
 $workspaceManifest = Get-Content -LiteralPath (Join-Path $repoRoot "Cargo.toml") -Raw
-$versionMatch = [regex]::Match($workspaceManifest, '(?ms)^\[workspace\.package\]\s*.*?^version\s*=\s*"(?<version>\d+\.\d+\.\d+)"')
+$versionMatch = [regex]::Match($workspaceManifest, '(?ms)^\[workspace\.package\]\s*[^\[]*?^version\s*=\s*"(?<version>\d+\.\d+\.\d+)"')
 if (-not $versionMatch.Success) {
     throw "Could not read the Rust workspace package version from Cargo.toml."
 }
@@ -18,11 +18,33 @@ $script = Join-Path $repoRoot "installer\bloom-slint.nsi"
 $outputRoot = Join-Path $repoRoot $OutputDirectory
 $outputFile = Join-Path $outputRoot "Ethra_$($Version)_x64-setup.exe"
 
-if (-not (Test-Path -LiteralPath $exe -PathType Leaf)) {
-    throw "Missing release binary: $exe. Build ethra-app with --release first."
-}
-if (-not (Test-Path -LiteralPath $overlay -PathType Leaf)) {
-    throw "Missing release binary: $overlay. Build ethra-overlay with --release first."
+# These executables have no PE version resource. Require Cargo to identify
+# both release artifacts instead of trusting files left by an earlier build.
+Push-Location -LiteralPath $repoRoot
+try {
+    $metadata = cargo metadata --locked --format-version 1 --no-deps | ConvertFrom-Json
+    if ($LASTEXITCODE -or !$metadata.packages) { throw "Cannot read Cargo metadata." }
+    $binaries = @{ 'ethra-app' = $exe; 'ethra-overlay' = $overlay }
+    foreach ($name in $binaries.Keys) {
+        $package = $metadata.packages | Where-Object name -eq $name
+        if ($package.version -ne $Version) { throw "$name version does not match workspace $Version." }
+    }
+    $built = cargo build --locked --release -p ethra-app -p ethra-overlay --message-format=json-render-diagnostics |
+        ForEach-Object { $_ | ConvertFrom-Json } |
+        Where-Object { $_.reason -eq 'compiler-artifact' -and $_.executable }
+    if ($LASTEXITCODE) { throw "Cargo release build failed." }
+    foreach ($name in $binaries.Keys) {
+        $package = $metadata.packages | Where-Object name -eq $name
+        $artifact = $built | Where-Object {
+            $_.package_id -eq $package.id -and $_.target.name -eq $name -and
+            $_.executable -eq $binaries[$name]
+        }
+        if (!$artifact -or !(Test-Path -LiteralPath $binaries[$name] -PathType Leaf)) {
+            throw "Missing verified release artifact for $name $Version."
+        }
+    }
+} finally {
+    Pop-Location
 }
 if (-not (Test-Path -LiteralPath $icon -PathType Leaf)) {
     throw "Missing installer icon: $icon"

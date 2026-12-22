@@ -9,3 +9,7 @@
 ### A · setelah 8ee0954
 
 YAML, check, Clippy, tes dan build kedua executable lulus lokal. Pengguna mengizinkan push branch dan workflow tanpa publikasi.
+
+### B1 · setelah 34244dd
+
+Fixture build offline, rollback, versi salah dan mismatch lulus. Versi tetap 0.1.0.
