@@ -56,6 +56,13 @@ silently. Run this checklist for every release, every time.
 
 ### Desktop candidate preparation (#048)
 
+Evidence for `codex/048-ethra-desktop` on 2026-12-22 is scoped to each tested commit.
+
+- [CI passed](https://github.com/it126sig-hash/bloomy-sunday/actions/runs/51017835498) at `9876796`.
+- [Unsigned installer smoke passed](https://github.com/it126sig-hash/bloomy-sunday/actions/runs/51018252564) at `6056aa3` on a hosted Windows runner. Fresh install, same-version reinstall and uninstall passed. Downloaded installer SHA-256 was `D6264DC452F2917239ECDE528E399572A9294E1CC811BB8D5EEE4790441B4980`.
+- [CodeQL failed](https://github.com/it126sig-hash/bloomy-sunday/actions/runs/51012527916) because code scanning was disabled. The Rust analysis was cancelled. Enable scanning with repository approval and repeat the checks.
+- Publication is outside the current authorization. Signed production delivery, interactive shell checks and live N−1 upgrade evidence remain outstanding. Retain both desktop paths and leave `website/` intact.
+
 - [ ] Use the Rust workspace version (currently `0.1.0`). For an approved version
       change only, run `./scripts/set-ethra-version.ps1 -Version x.y.z` with a
       numeric version. Review Cargo.toml and Cargo.lock together. The GitHub

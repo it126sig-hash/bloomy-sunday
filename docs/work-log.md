@@ -11,6 +11,7 @@
 | Urutan | Tanggal | Modul / Area | Mode / Tier | Judul Pekerjaan | Status | Work Doc / Referensi | Commit |
 |---|---|---|---|---|---|---|---|
 | `#047` | 2026-12-22 | Dock dan systray | BUGFIX + FEATURE + UI_POLISH / FULL | Inisialisasi COM, ikon dan tray Windows | COMPLETED, 234 tes | [Laporan](./2026-12-22-047-systray.md) | `178a8c7` sampai `ae804fb` |
+| `#048` | 2026-12-22 | Migrasi Slint | REFACTOR + FEATURE / FULL | CI, versi Cargo, updater dan kandidat installer | IN PROGRESS · A–D selesai, E/F tertahan, G parsial | [Laporan](./2026-12-22-048-rust-slint-cutover.md) | Cabang kandidat `ad0f161` sampai `dafdcfc` |
 | `#046` | 2026-12-22 | Dock dan overlay | BUGFIX + FEATURE + UI_POLISH / FULL | Avatar Chrome, menu dan tray | COMPLETED, 231 tes | [Laporan](./2026-12-22-046-dock-overlay.md) | `3265e00` sampai `76739d0` |
 | `#045` | `2026-12-21` | Ethra installer | `FEATURE` / `LITE` | Satu perintah build installer dengan signing notifikasi | Skrip root memilih sertifikat sesuai manifest, membangun kedua executable dan menjalankan NSIS. | [release checklist](../RELEASE_CHECKLIST.md) | - |
 | `#044` | `2026-12-21` | Notch Slint | UI_POLISH / LITE | Ikon, teks berjalan dan batas merah baterai | COMPLETED — QA PASS | [modul](./modules/notch/MODULE.md) | LITE |
@@ -69,6 +70,10 @@
 ### #047 - 2026-12-22 Systray
 
 Worker menyiapkan COM sebelum refresh. Ikon diperkecil ke 16 px dengan area klik 48 px. Klik kanan tombol membuka panel Windows dan klik kiri tetap membuka tray Ethra. Fase 3B memvalidasi ulang panel kosong. QA otomatis lulus, klik langsung belum diuji.
+
+### #048 - 2026-12-22 Migrasi desktop Ethra
+
+QA lokal lulus 247 tes. CI Windows dan instalasi baru, instalasi ulang versi sama serta uninstall kandidat tanpa tanda tangan lulus di GitHub. CodeQL tertahan oleh pengaturan code scanning. Kanal produksi dan upgrade N−1 nyata belum terverifikasi. Izin terbatas pada cabang dan workflow tanpa publikasi. Tauri, React desktop serta seluruh `website/` tetap dipertahankan.
 
 ### #046 - 2026-12-22 Dock dan overlay
 
