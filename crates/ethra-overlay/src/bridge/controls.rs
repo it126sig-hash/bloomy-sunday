@@ -7,9 +7,7 @@ use ethra_win32::audio::{
     get_audio_sessions, get_master_volume, hide_native_osd, set_app_mute, set_app_volume,
     set_master_volume, start_volume_poll_worker,
 };
-use ethra_win32::brightness::{
-    get_brightness, set_brightness, start_brightness_poll_worker,
-};
+use ethra_win32::brightness::{get_brightness, set_brightness, start_brightness_poll_worker};
 use ethra_win32::icon::get_window_icon_rgba;
 use slint::{ComponentHandle, Image, ModelRc, SharedString, Timer, TimerMode, VecModel};
 use std::cell::RefCell;
@@ -232,13 +230,17 @@ fn schedule_auto_hide(ui: &OverlayWindow, state_ref: &Rc<RefCell<ControlsUiState
     let weak = ui.as_weak();
     let timer = Timer::default();
     let state_weak = Rc::clone(state_ref);
-    timer.start(TimerMode::SingleShot, Duration::from_millis(2000), move || {
-        if let Some(ui) = weak.upgrade() {
-            if !ui.get_mixer_expanded() {
-                hide_controls(&ui, &state_weak);
+    timer.start(
+        TimerMode::SingleShot,
+        Duration::from_millis(2000),
+        move || {
+            if let Some(ui) = weak.upgrade() {
+                if !ui.get_mixer_expanded() {
+                    hide_controls(&ui, &state_weak);
+                }
             }
-        }
-    });
+        },
+    );
     state_ref.borrow_mut().hide_timer = Some(timer);
 }
 

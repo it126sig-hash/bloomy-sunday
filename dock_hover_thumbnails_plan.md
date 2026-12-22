@@ -17,7 +17,7 @@ Summary: Plan FULL untuk menampilkan thumbnail window aplikasi Dock Slint dengan
 ## 2. Tujuan & Masalah
 
 Saat pointer hover ke aplikasi yang sedang berjalan di rail Dock, tampilkan panel di sisi kanan rail berisi thumbnail dan judul setiap window milik aplikasi itu. Panel muncul dan menghilang dengan easing, memberi jeda singkat saat pointer berpindah dari ikon Dock ke panel. Capture thumbnail memakai API HWND yang sudah ada dan berjalan di worker agar UI tidak macet.
-
+  
 ## 3. Keputusan yang Perlu Review User
 
 > [!IMPORTANT]
