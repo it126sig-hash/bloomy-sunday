@@ -11,6 +11,7 @@ export struct DockEntry {
     badge: string,
     pinned: bool,
     running: bool,
+    launching: bool,
     focused: bool,
     show-divider: bool,
 }
@@ -51,6 +52,18 @@ export component DockWindow inherits Window {
     preferred-height: 900px;
 
     in property <[DockEntry]> apps: [];
+    in property <bool> snapshot-ready;
+    private property <int> launch-tick: 0;
+    public function play-launch() {
+        if root.drag-key == "" { root.launch-tick = 1; }
+    }
+    Timer {
+        running: root.launch-tick > 0;
+        interval: 16ms;
+        triggered => {
+            root.launch-tick = root.launch-tick >= 21 || root.drag-key != "" ? 0 : root.launch-tick + 1;
+        }
+    }
     in property <string> focus-name: "Desktop";
     in property <bool> desktop-active;
     in property <string> clock-hour: "00";
@@ -228,6 +241,10 @@ export component DockWindow inherits Window {
                                         width: root.tile-width;
                                         height: 34px;
                                         property <bool> hovered: item-touch.has-hover && root.drag-key == "";
+                                        property <length> press: item-touch.pressed && item-touch.source == app.key && !item-touch.dragged ? 3px : 0px;
+                                        animate press { duration: 85ms; easing: ease-out; }
+                                        property <length> lift: app.launching && root.drag-key == ""
+                                            ? 4px * Math.sin(180deg * root.launch-tick / 21) : 0px;
                                         property <length> center-y: self.absolute-position.y - root.absolute-position.y + self.height / 2;
                                         changed center-y => {
                                             if app.running && self.hovered {
@@ -264,8 +281,8 @@ export component DockWindow inherits Window {
 
                                         item-touch := TouchArea {
                                             private property <length> start-y;
-                                            private property <string> source;
-                                            private property <bool> dragged;
+                                            property <string> source;
+                                            property <bool> dragged;
                                             moved => {
                                                 if self.pressed && self.source != "" {
                                                     root.pointer-y = self.mouse-y + self.absolute-position.y - viewport.absolute-position.y;
@@ -302,17 +319,17 @@ export component DockWindow inherits Window {
 
                                         if app.has-icon: Image {
                                             x: (tile.width - self.width) / 2;
-                                            y: (tile.height - self.height) / 2;
-                                            width: root.icon-size;
-                                            height: root.icon-size;
+                                            y: (tile.height - self.height) / 2 - tile.lift;
+                                            width: root.icon-size - tile.press;
+                                            height: self.width;
                                             source: app.icon;
                                             image-fit: contain;
                                         }
                                         if !app.has-icon: Rectangle {
                                             x: (tile.width - self.width) / 2;
-                                            y: (tile.height - self.height) / 2;
-                                            width: root.icon-size;
-                                            height: root.icon-size;
+                                            y: (tile.height - self.height) / 2 - tile.lift;
+                                            width: root.icon-size - tile.press;
+                                            height: self.width;
                                             border-radius: 7px;
                                             background: #2b2b32;
 
@@ -328,7 +345,7 @@ export component DockWindow inherits Window {
 
                                         if app.badge != "": Rectangle {
                                             x: tile.width - self.width - 2px;
-                                            y: tile.height - self.height - 1px;
+                                            y: tile.height - self.height - 1px - tile.lift;
                                             width: 14px;
                                             height: 14px;
                                             border-radius: 7px;

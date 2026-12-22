@@ -378,6 +378,7 @@ fn to_entry(render: RenderItem) -> DockEntry {
         badge: render.badge.into(),
         pinned: render.item.pinned,
         running: render.item.app.is_running,
+        launching: false,
         focused: render.item.focused,
         show_divider: false,
     }
@@ -733,6 +734,17 @@ pub fn run(managed: bool) -> Result<(), Box<dyn Error>> {
                                             preview::update_groups(&groups_for_ui, &items);
                                             let mut entries: Vec<_> =
                                                 items.into_iter().map(to_entry).collect();
+                                            // Compare identities, not row positions: focus, pinning
+                                            // and reorder all change the model without a launch.
+                                            let previous = window.get_apps();
+                                            if window.get_snapshot_ready() {
+                                                for entry in &mut entries {
+                                                    entry.launching = entry.running && !previous.iter()
+                                                        .any(|old| old.running && old.key == entry.key);
+                                                }
+                                            }
+                                            window.set_snapshot_ready(true);
+                                            let animate = entries.iter().any(|entry| entry.launching);
                                             let order: Vec<_> = window
                                                 .get_apps()
                                                 .iter()
@@ -744,6 +756,9 @@ pub fn run(managed: bool) -> Result<(), Box<dyn Error>> {
                                                 e.key.as_str()
                                             });
                                             display_entries(&window, entries);
+                                            if animate {
+                                                window.invoke_play_launch();
+                                            }
                                         }
                                     }
                                 }
