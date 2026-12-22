@@ -228,15 +228,26 @@ pub(super) fn install(
 
     let rail = dock.as_weak();
     let weak = Rc::downgrade(&panel);
+    let dismiss_preview = Rc::new(dismiss_preview);
+    let dismiss_before_tab = Rc::clone(&dismiss_preview);
     dock.on_system_tab(move |tab| {
         if let (Some(panel), Some(dock)) = (weak.upgrade(), rail.upgrade()) {
             let mut panel = panel.borrow_mut();
             if dock.get_active_system_tab() == tab && panel.morph.open {
                 panel.close(&dock);
             } else {
-                dismiss_preview();
+                dismiss_before_tab();
                 panel.open(&dock, tab);
             }
+        }
+    });
+
+    let rail = dock.as_weak();
+    let weak = Rc::downgrade(&panel);
+    dock.on_open_native_tray(move || {
+        if let (Some(panel), Some(dock)) = (weak.upgrade(), rail.upgrade()) {
+            dismiss_preview();
+            panel.borrow_mut().open_native_tray(&dock);
         }
     });
 
@@ -643,7 +654,6 @@ impl QuickPanel {
         true
     }
 
-    #[allow(dead_code)] // Bound by the dock button in phase D.
     fn open_native_tray(&mut self, dock: &DockWindow) {
         if self.tray_interaction {
             return;

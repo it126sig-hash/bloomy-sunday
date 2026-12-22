@@ -22,6 +22,7 @@ component SystemButton inherits Rectangle {
     in property <bool> selected;
     in property <bool> enabled-status: true;
     callback activate();
+    callback context-activate();
     width: 28px;
     height: 26px;
     border-radius: 13px;
@@ -39,7 +40,22 @@ component SystemButton inherits Rectangle {
         colorize: root.enabled-status || root.selected ? EthraTheme.accent : #ffffff8c;
     }
 
-    touch := TouchArea { clicked => { root.activate(); } }
+    touch := TouchArea {
+        private property <bool> right-pressed;
+        clicked => { root.activate(); }
+        pointer-event(event) => {
+            if event.kind == PointerEventKind.cancel {
+                self.right-pressed = false;
+            } else if event.button == PointerEventButton.right {
+                if event.kind == PointerEventKind.down {
+                    self.right-pressed = true;
+                } else if event.kind == PointerEventKind.up {
+                    if self.right-pressed && self.has-hover { root.context-activate(); }
+                    self.right-pressed = false;
+                }
+            }
+        }
+    }
 }
 
 export component DockWindow inherits Window {
@@ -95,6 +111,7 @@ export component DockWindow inherits Window {
     ];
     callback system-tab(int);
     callback open-notifications();
+    callback open-native-tray();
     callback open-start-menu();
 
     Rectangle {
@@ -431,6 +448,7 @@ export component DockWindow inherits Window {
                         enabled-status: false;
                         selected: root.active-system-tab == 5;
                         activate => { root.system-tab(5); }
+                        context-activate => { root.open-native-tray(); }
                     }
                 }
 
