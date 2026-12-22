@@ -17,3 +17,7 @@ Fixture build offline, rollback, versi salah dan mismatch lulus. Versi tetap 0.1
 ### B2 · setelah 172325e
 
 146 tes lulus, fokus memakai HWND. Rekonsiliasi tray dan pengeditan folder di core belum terhubung ke UI Slint.
+
+### C1 · setelah 27b9d0c
+
+Ed25519 untuk metadata, batas ukuran, versi, target dan SHA-256. Check, Clippy dan 4 tes lulus.
