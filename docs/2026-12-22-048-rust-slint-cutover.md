@@ -25,3 +25,7 @@ Ed25519 untuk metadata, batas ukuran, versi, target dan SHA-256. Check, Clippy d
 ### C2a · setelah 7f45eff
 
 Pembaruan otomatis sesuai preferensi, verifikasi ulang dan tunggu launcher. Check, Clippy, 73 tes dan kompilasi NSIS lulus.
+
+### C2b · setelah 37fd46c
+
+Status kanal, versi dan pemasangan manual di worker. Check, Clippy dan 73 tes lulus.

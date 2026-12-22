@@ -20,7 +20,8 @@ use tray_icon::menu::MenuEvent;
 const SETTINGS_REFERENCE: &str = include_str!("../../../SETTINGS.md");
 const LIFECYCLE_KEYS: [&str; 2] = ["bloom-first-run", "bloom-app-version"];
 const MAX_SETTINGS_IMPORT_BYTES: u64 = 1024 * 1024;
-const RELEASES_URL: &str = "https://github.com/it126sig-hash/bloomy-sunday/releases/latest";
+#[path = "settings_updates.rs"]
+mod settings_updates;
 
 #[derive(Clone, Debug, PartialEq)]
 struct SettingDescriptor {
@@ -1010,6 +1011,7 @@ pub fn run(managed: bool) -> Result<(), Box<dyn Error>> {
     }
 
     let window = SettingsWindow::new()?;
+    settings_updates::bind(&window, managed);
     refresh_entries(&window, &path, &descriptors)?;
 
     match ethra_win32::autostart::ethra_is_enabled() {
@@ -1093,19 +1095,6 @@ pub fn run(managed: bool) -> Result<(), Box<dyn Error>> {
         "export" => {
             if let Some(window) = window_weak.upgrade() {
                 export_settings(&window, &path_for_action);
-            }
-        }
-        "check-updates" => {
-            if let Some(window) = window_weak.upgrade() {
-                let opened = ethra_win32::alttab::launch_new_instance(RELEASES_URL);
-                set_status(
-                    &window,
-                    if opened {
-                        "Opened Bloom releases in your browser."
-                    } else {
-                        "Could not open the Bloom releases page."
-                    },
-                );
             }
         }
         "quit" => {

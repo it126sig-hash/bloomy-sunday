@@ -82,6 +82,11 @@ export component SettingsWindow inherits Window {
 
     in-out property <int> active-tab: 0;
     in-out property <string> status-text: "";
+    in property <string> app-version;
+    in property <string> update-status;
+    in property <string> update-version;
+    in property <bool> update-enabled;
+    callback update-requested();
     in-out property <bool> autostart-enabled: false;
     in property <[SettingsEntry]> entries: [];
     private property <[string]> tab-names: ["General", "Appearance", "Notch", "Dock", "Overlays", "About"];
@@ -206,7 +211,7 @@ export component SettingsWindow inherits Window {
                             spacing: 8px;
 
                             Text {
-                                text: "Ethra";
+                                text: "Ethra " + root.app-version;
                                 color: EthraTheme.text-primary;
                                 font-size: 20px * EthraTheme.scale;
                                 font-weight: 600;
@@ -234,19 +239,32 @@ export component SettingsWindow inherits Window {
                                 }
                             }
 
+                            if root.update-status != "": Text {
+                                text: root.update-status;
+                                color: EthraTheme.text-muted;
+                                wrap: word-wrap;
+                            }
                             Rectangle {
                                 height: 34px;
                                 border-radius: 8px;
                                 background: EthraTheme.settings-control-bg;
-                                Text {
+                                opacity: root.update-enabled ? 1 : 0.5;
+                                accessible-role: button;
+                                accessible-label: update-label.text;
+                                accessible-enabled: root.update-enabled;
+                                accessible-action-default => { if root.update-enabled { root.update-requested(); } }
+                                update-label := Text {
                                     x: 12px;
                                     width: parent.width - 24px;
                                     height: parent.height;
-                                    text: "View Releases";
+                                    text: root.update-version == "" ? "Check for updates" : "Install Ethra " + root.update-version;
                                     color: EthraTheme.text-primary;
                                     vertical-alignment: center;
                                 }
-                                TouchArea { clicked => { root.action-requested("check-updates"); } }
+                                TouchArea {
+                                    enabled: root.update-enabled;
+                                    clicked => { root.update-requested(); }
+                                }
                             }
                         }
                     }

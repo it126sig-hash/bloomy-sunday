@@ -75,12 +75,10 @@ pub(super) fn start_automatic() {
 }
 
 // Settings supplies the release the user actually reviewed. Re-check it on install.
-#[allow(dead_code)]
 pub(super) fn check() -> Result<Option<Release>, String> {
     Channel::configured()?.check(VERSION)
 }
 
-#[allow(dead_code)]
 pub(super) fn install(release: Release) -> Result<(), String> {
     let launcher = std::env::var("ETHRA_LAUNCHER_PID")
         .ok()
