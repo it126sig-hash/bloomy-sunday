@@ -4,6 +4,7 @@
 
 Unicode True
 !include "LogicLib.nsh"
+!include "FileFunc.nsh"
 Name "Ethra ${APP_VERSION}"
 OutFile "${OUTPUT_FILE}"
 InstallDir "$LOCALAPPDATA\Programs\Ethra"
@@ -39,6 +40,21 @@ UninstPage instfiles
 !macroend
 
 Function .onInit
+  ; The signed updater starts this process while holding a read lock on the
+  ; verified file. Wait for launcher cleanup before replacing any executable.
+  ${GetParameters} $R0
+  ${GetOptions} $R0 "/ETHRAWAIT=" $R1
+  ${IfNot} ${Errors}
+    System::Call 'kernel32::OpenProcess(i 0x00100000, i 0, i R1) p.r0'
+    ${If} $0 != 0
+      System::Call 'kernel32::WaitForSingleObject(p r0, i 30000) i.r1'
+      System::Call 'kernel32::CloseHandle(p r0)'
+      ${If} $1 != 0
+        SetErrorLevel 1
+        Abort
+      ${EndIf}
+    ${EndIf}
+  ${EndIf}
   !insertmacro RequireLauncherClosed
 FunctionEnd
 

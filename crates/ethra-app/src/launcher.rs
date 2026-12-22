@@ -109,6 +109,7 @@ impl Drop for Workers {
 fn spawn(executable: &Path, args: &[&str]) -> io::Result<Child> {
     Command::new(executable)
         .args(args)
+        .env("ETHRA_LAUNCHER_PID", std::process::id().to_string())
         .arg(ethra_core::managed_process::FLAG)
         .stdin(Stdio::piped())
         .spawn()
@@ -179,6 +180,7 @@ pub(super) fn run() -> Result<(), Box<dyn Error>> {
             }
         }
     });
+    super::updates::start_automatic();
     slint::run_event_loop_until_quit()?;
     Ok(())
 }

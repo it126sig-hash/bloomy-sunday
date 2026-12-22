@@ -1301,12 +1301,14 @@ name = "ethra-app"
 version = "0.1.0"
 dependencies = [
  "ethra-core",
+ "ethra-updater",
  "ethra-win32",
  "i-slint-backend-testing",
  "rfd",
  "serde_json",
  "slint",
  "slint-build",
+ "tempfile",
  "tray-icon",
  "windows 0.62.2",
 ]

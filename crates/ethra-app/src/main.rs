@@ -8,6 +8,7 @@ pub mod event_sink;
 mod launcher;
 mod notch;
 mod settings;
+mod updates;
 pub mod weather;
 
 use ethra_core::types::RgbaImageData;

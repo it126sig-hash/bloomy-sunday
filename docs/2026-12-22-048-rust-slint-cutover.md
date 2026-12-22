@@ -21,3 +21,7 @@ Fixture build offline, rollback, versi salah dan mismatch lulus. Versi tetap 0.1
 ### C1 · setelah 27b9d0c
 
 Ed25519 untuk metadata, batas ukuran, versi, target dan SHA-256. Check, Clippy dan 4 tes lulus.
+
+### C2a · setelah 7f45eff
+
+Pembaruan otomatis sesuai preferensi, verifikasi ulang dan tunggu launcher. Check, Clippy, 73 tes dan kompilasi NSIS lulus.

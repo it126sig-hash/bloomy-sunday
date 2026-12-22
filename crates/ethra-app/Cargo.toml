@@ -6,6 +6,8 @@ license.workspace = true
 
 [dependencies]
 ethra-core = { path = "../ethra-core" }
+ethra-updater = { path = "../ethra-updater" }
+tempfile = "3"
 ethra-win32 = { path = "../ethra-win32" }
 rfd.workspace = true
 serde_json.workspace = true
