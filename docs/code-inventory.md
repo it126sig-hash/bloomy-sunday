@@ -7,6 +7,12 @@
 
 ---
 
+## Dock Slint dan Win+D — [#043](./2026-12-21-043-dock.md), 2026-12-21
+
+- `crates/ethra-app/src/dock/menu.rs` menangani menu native aplikasi dan latar. `launcher.rs` menerima permintaan Settings dan Quit. `dock.rs` dan `dock_model.rs` mengelola urutan ikon dari `ui/windows/dock.slint`.
+- `crates/ethra-core/src/dock.rs`, `crates/ethra-win32/src/dock_windows.rs` dan `icon.rs` menangani identitas Chrome dan PWA. Guard di `window.rs` dipakai oleh dock dan notch.
+- `crates/ethra-app/src/dock/quick_panel/holidays.rs` memasok kalender lokal. `quick_panel.rs` dan `ui/windows/dock-quick-panel.slint` menghubungkan panel ke `crates/ethra-win32/src/dock_quick_system.rs` melalui QuickCommand dan QuickSnapshot. Tidak ada kontrak Tauri atau key baru.
+
 ## Notch Slint — [#042](./2026-12-21-042-notch.md), 2026-12-21
 
 | Lokasi | Tanggung jawab |

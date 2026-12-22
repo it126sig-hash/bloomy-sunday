@@ -12,6 +12,7 @@
 |---|---|---|---|---|---|---|---|
 | `#045` | `2026-12-21` | Ethra installer | `FEATURE` / `LITE` | Satu perintah build installer dengan signing notifikasi | Skrip root memilih sertifikat sesuai manifest, membangun kedua executable dan menjalankan NSIS. | [release checklist](../RELEASE_CHECKLIST.md) | - |
 | `#044` | `2026-12-21` | Notch Slint | UI_POLISH / LITE | Ikon, teks berjalan dan batas merah baterai | COMPLETED — QA PASS | [modul](./modules/notch/MODULE.md) | LITE |
+| `#043` | `2026-12-21` | Dock Slint dan notch | FEATURE + BUGFIX + UI_POLISH / FULL | Menu, ikon Chrome, urutan aplikasi, panel dan Win+D | COMPLETED — QA PASS, 227 tes | [laporan](./2026-12-21-043-dock.md) | `1f4338d` hingga `3514883` |
 | `#042` | `2026-12-21` | Notch Slint | `BUGFIX + FEATURE + UI_POLISH` / `FULL` | Pratinjau notifikasi dan kontrol Windows | `COMPLETED` — QA PASS, 149 tes | [plan #042](../implementation_plan-042-notch.md), [work doc #042](./2026-12-21-042-notch.md) | `077083f` |
 | `#040` | `2026-12-21` | Installer / Dock / Notch | `BUGFIX` / `FULL` | Nama Ethra, Task View, dan notifikasi Notch | Upgrade, style HWND, toast sintetis dan 212 tes PASS. Kartu Win+Tab belum teramati. | [plan #040](../implementation_plan-040-ethra-task-view-notifications.md), [work doc #040](./2026-12-21-040-ethra-task-view-notifications.md) | `29195ab` |
 | `#041` | `2026-12-21` | Dock Slint | `UI_POLISH` / `LITE` | Hapus tombol close dari Dock | `COMPLETED` — tombol visual dihapus, callback window tetap ada; check PASS | [modul Dock](./modules/dock/MODULE.md) | TBD |
@@ -62,6 +63,13 @@
 ---
 
 ## Rincian Pekerjaan yang Sudah Dikerjakan
+
+### #043 — 2026-12-21 · Dock dan Win+D
+
+- Menambahkan pemulihan dock dan notch saat Show Desktop, penanda fokus, batas daftar, badge profil Chrome dan ikon PWA.
+- Menambahkan menu ikon dan latar, memindahkan pin ke menu serta mendukung seret di dalam grup masing-masing.
+- Memisahkan aksi koneksi dan lupa perangkat, menyesuaikan tinggi daftar, merapikan baterai, menyinkronkan slider Windows dan menampilkan libur Indonesia 2026–2027.
+- QA otomatis lulus. Uji langsung pada desktop dan perangkat masih diperlukan. Lihat [catatan setiap fase](./2026-12-21-043-dock.md).
 
 ### #044 — 2026-12-21 · Pratinjau notch
 

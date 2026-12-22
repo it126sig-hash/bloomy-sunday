@@ -4,7 +4,7 @@ Pada installer Ethra (#040), Dock memakai style tool window tanpa flag app windo
 
 ## Status
 
-Dock Slint mandiri tersedia melalui `ethra-app --dock` sebagai rail vertikal di tepi kiri. Untuk satu monitor dan setelan `bloom-dock-enabled=true`, `bloom-dock-mode=fixed`, `bloom-dock-position=left`, `bloom-dock-display=primary`, Dock mengambil alih taskbar native dan menghitung sisa ruang untuk AppBar setelah takeover. Taskbar memiliki marker kompatibel Tauri, restore saat close normal, dan child watchdog untuk force-kill; smoke Windows mengonfirmasi taskbar serta bounds awal kembali. Mode smart/peek, edge lain, dan multi-monitor mempertahankan taskbar native. Shell menampilkan pin dari `%APPDATA%/com.sehaz.bloom/pinned_apps.json` dan window aktif native; klik dapat fokus atau meluncurkan aplikasi, serta pin/unpin tersimpan dengan format Tauri. Hover pada aplikasi berjalan membuka panel thumbnail di kanan rail. Klik kartu memilih satu HWND dari grup aplikasi. Parity klik kedua untuk minimize/siklus multi-window, profile-aware launch, reorder, dan extras masih tersisa.
+Dock Slint mandiri tersedia melalui `ethra-app --dock` sebagai rail vertikal di tepi kiri. Untuk satu monitor dan setelan `bloom-dock-enabled=true`, `bloom-dock-mode=fixed`, `bloom-dock-position=left`, `bloom-dock-display=primary`, Dock mengambil alih taskbar native dan menghitung sisa ruang untuk AppBar setelah takeover. Taskbar memiliki marker kompatibel Tauri, restore saat close normal, dan child watchdog untuk force-kill; smoke Windows mengonfirmasi taskbar serta bounds awal kembali. Mode smart/peek, edge lain, dan multi-monitor mempertahankan taskbar native. Shell menampilkan pin dari `%APPDATA%/com.sehaz.bloom/pinned_apps.json` dan window aktif native; klik dapat fokus atau meluncurkan aplikasi, serta pin/unpin tersimpan dengan format Tauri. Hover pada aplikasi berjalan membuka panel thumbnail di kanan rail. Klik kartu memilih satu HWND dari grup aplikasi. Parity klik kedua untuk minimize/siklus multi-window, dan extras masih tersisa.
 
 Slider `bloom-dock-width` mengubah lebar Dock 40–64 px logis (awal 48) tanpa restart. Ikon, area klik, dan area kerja Windows mengikuti lebar aktual. Pada desktop uji, bingkai jendela yang baru dimaksimalkan menempel ke Dock di x=40. Saat Dock menyusut dari 64 ke 40 px, jendela uji yang sudah maximized bertahan di x=48 sampai dimaksimalkan ulang.
 
@@ -27,7 +27,16 @@ Taskbar takeover memiliki satu mode aman awal. Sebelum konfigurasi didukung, jal
 - Panah rail membuka System Tray pada tab 5 dengan grid lima kolom dan kontur serta animasi panel sistem. `crates/ethra-app/src/dock/quick_panel/tray.rs` mengelola worker ikon native. Aktivasi dan menu memakai UI Automation tanpa mengubah style Explorer atau menyuntikkan klik.
 - Saat keluar, Dock memulihkan AppBar dan taskbar sebelum menunggu worker berhenti. Callback Slint memakai kontrak internal tanpa IPC, event Tauri, atau pengaturan Bloom baru.
 
+## Interaksi dock dan panel sejak #043
+
+- Titik menunjukkan aplikasi berjalan dan garis aksen menunjukkan fokus. Daftar bergulir dengan scrollbar tersembunyi. Seret ikon dalam grup pin untuk menyimpan urutan. Grup aplikasi berjalan menyimpan urutan selama sesi. Klik kanan ikon untuk membuka ulang aplikasi, menutup jendela tertentu atau mengubah pin. Profil Chrome dan PWA memiliki identitas ikon tersendiri.
+- Klik kanan area kosong atau pemisah untuk Task Manager, Settings Ethra atau Quit Ethra. `dock/menu.rs` dan `launcher.rs` meneruskan permintaan keluar ke jalur cleanup. `ShellVisibilityGuard` memeriksa kondisi minimisasi dan posisi topmost tanpa mengambil fokus. Saat menguji Win+D berulang, periksa juga perilaku sembunyi otomatis.
+- Wi-Fi dan Bluetooth memakai baris yang dapat diperluas. `DeviceAction` memeriksa ulang status sebelum mengubah koneksi. Forget memerlukan konfirmasi. Baterai menampilkan status daya dan persentase bila tersedia.
+- `LevelInput` menggabungkan perubahan selama 65 ms dan menahan pembaruan berkala selama 450 ms setelah pengiriman. Periksa dukungan perangkat jika kontrol menampilkan Unavailable. Kalender memakai `dock/quick_panel/holidays.rs` dengan data [2026](https://setneg.go.id/baca/index/inilah_skb_3_menteri_libur_nasional_dan_cuti_bersama_2026) dan [2027](https://setneg.go.id/baca/index/inilah_skb_3_menteri_libur_nasional_dan_cuti_bersama_2027). Tambahkan data tahun berikutnya setelah SKB terbit.
+
 ## Change Log
+
+- [2026-12-21] [FEATURE + BUGFIX + UI_POLISH] [#043](../../2026-12-21-043-dock.md) · Win+D, menu, ikon, panel dan seret ikon. Checkpoint `1f4338d` hingga `3514883`. QA otomatis lulus, uji langsung belum dilakukan.
 
 - 2026-12-21 — [#041](../../work-log.md) menghapus tombol `×` hover-only dari rail Dock. Callback native `close-requested` tetap tersedia agar penutupan window OS tetap bekerja.
 
