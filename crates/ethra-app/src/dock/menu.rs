@@ -3,46 +3,12 @@ use ethra_core::types::AppInfo;
 use slint::ComponentHandle;
 use std::{process::Command, rc::Rc};
 use windows::{
-    core::{Result, HSTRING},
+    core::HSTRING,
     Win32::{
         Foundation::{HWND, POINT},
         UI::WindowsAndMessaging::*,
     },
 };
-
-struct Menu(HMENU);
-impl Drop for Menu {
-    fn drop(&mut self) {
-        unsafe {
-            let _ = DestroyMenu(self.0);
-        }
-    }
-}
-impl Menu {
-    fn new() -> Result<Self> {
-        unsafe { CreatePopupMenu().map(Self) }
-    }
-    fn add(&self, id: usize, label: &str) -> Result<()> {
-        unsafe { AppendMenuW(self.0, MF_STRING, id, &HSTRING::from(label)) }
-    }
-    fn show(&self, owner: HWND) -> Result<usize> {
-        let mut point = POINT::default();
-        unsafe {
-            GetCursorPos(&mut point)?;
-            let _ = SetForegroundWindow(owner);
-            Ok(TrackPopupMenu(
-                self.0,
-                TPM_RETURNCMD | TPM_RIGHTBUTTON,
-                point.x,
-                point.y,
-                None,
-                owner,
-                None,
-            )
-            .0 as usize)
-        }
-    }
-}
 
 fn targets(app: &AppInfo) -> Vec<(isize, String)> {
     let mut list = app.all_hwnds.clone().unwrap_or_default();
@@ -52,34 +18,6 @@ fn targets(app: &AppInfo) -> Vec<(isize, String)> {
         }
     }
     list
-}
-
-fn choose(owner: HWND, pinned: bool, windows: &[(isize, String)]) -> Result<usize> {
-    let menu = Menu::new()?;
-    menu.add(1, "Run app again")?;
-    match windows.len() {
-        0 => unsafe { AppendMenuW(menu.0, MF_GRAYED, 3, &HSTRING::from("Close"))? },
-        1 => menu.add(3, "Close")?,
-        _ => {
-            let sub = Menu::new()?;
-            for (i, (_, title)) in windows.iter().enumerate() {
-                sub.add(i + 3, &format!("{}  {}", i + 1, title.replace('&', "&&")))?;
-            }
-            unsafe {
-                AppendMenuW(menu.0, MF_POPUP, sub.0 .0 as usize, &HSTRING::from("Close"))?;
-            }
-            std::mem::forget(sub); // Parent menu now owns this submenu.
-        }
-    }
-    menu.add(
-        2,
-        if pinned {
-            "Unpin from dock"
-        } else {
-            "Pin to dock"
-        },
-    )?;
-    menu.show(owner)
 }
 
 fn settings(managed: bool) -> bool {
@@ -118,12 +56,14 @@ pub(super) fn launch(app: &AppInfo, managed: bool) {
     }
 }
 
-fn system_menu(owner: HWND, managed: bool) -> Result<()> {
-    let menu = Menu::new()?;
-    menu.add(1, "Task Manager")?;
-    menu.add(2, "Settings")?;
-    menu.add(3, "Quit Ethra")?;
-    let success = match menu.show(owner)? {
+use super::preview::{contains, window_rect};
+use crate::DockMenu;
+use slint::winit_030::{winit::platform::windows::WindowExtWindows, WinitWindowAccessor};
+use slint::{PhysicalPosition, SharedString, Timer, TimerMode};
+use windows::Win32::UI::Input::KeyboardAndMouse::{GetAsyncKeyState, VK_LBUTTON, VK_RBUTTON};
+
+fn system_action(owner: HWND, managed: bool, id: i32) {
+    let success = match id {
         1 => Command::new("taskmgr.exe").spawn().is_ok(),
         2 => settings(managed),
         3 if managed => crate::launcher::request_quit().is_ok(),
@@ -140,49 +80,157 @@ fn system_menu(owner: HWND, managed: bool) -> Result<()> {
             );
         }
     }
-    Ok(())
+}
+
+fn show(dock: &DockWindow, popup: &DockMenu, watcher: &Timer) {
+    watcher.stop();
+    let win = popup.window();
+    let Some(hwnd) = hwnd_from_handle(&win.window_handle()) else {
+        return;
+    };
+    let mut cursor = POINT::default();
+    if unsafe { GetCursorPos(&mut cursor) }.is_err() {
+        return;
+    }
+    let monitor = super::get_target_monitor_rect(Some("primary"));
+    let scale = dock.window().scale_factor();
+    let x = cursor
+        .x
+        .min(monitor.x + monitor.width - (242.0 * scale).ceil() as i32)
+        .max(monitor.x);
+    let y = cursor
+        .y
+        .min(monitor.y + monitor.height - (126.0 * scale).ceil() as i32)
+        .max(monitor.y);
+    win.with_winit_window(|native| native.set_skip_taskbar(true));
+    super::exclude_from_shell_switchers(hwnd);
+    win.set_position(PhysicalPosition::new(x, y));
+    if popup.show().is_err() {
+        return;
+    }
+    win.set_position(PhysicalPosition::new(x, y));
+    super::exclude_from_shell_switchers(hwnd);
+    unsafe {
+        let _ = SetForegroundWindow(hwnd);
+    }
+    popup.invoke_reset_menu();
+    let weak = popup.as_weak();
+    let mut focused = false;
+    watcher.start(
+        TimerMode::Repeated,
+        std::time::Duration::from_millis(32),
+        move || {
+            let Some(menu) = weak.upgrade() else { return };
+            let active = unsafe { GetForegroundWindow() } == hwnd;
+            let outside = unsafe {
+                (GetAsyncKeyState(VK_LBUTTON.0 as i32) < 0
+                    || GetAsyncKeyState(VK_RBUTTON.0 as i32) < 0)
+                    && GetCursorPos(&mut cursor).is_ok()
+                    && window_rect(menu.window()).is_some_and(|rect| !contains(rect, cursor))
+            };
+            if outside || (focused && !active) {
+                menu.invoke_choose(0);
+            }
+            focused |= active;
+        },
+    );
 }
 
 pub(super) fn install(window: &DockWindow, managed: bool, dismiss: Rc<dyn Fn()>) {
+    let Ok(popup) = DockMenu::new() else {
+        eprintln!("Could not initialize dock menu");
+        return;
+    };
+    let watcher = Rc::new(Timer::default());
     let weak = window.as_weak();
-    let dismiss_system = dismiss.clone();
-    window.on_dock_menu(move || {
-        let Some(window) = weak.upgrade() else { return };
-        let Some(owner) = hwnd_from_handle(&window.window().window_handle()) else {
-            return;
-        };
-        dismiss_system();
-        if let Err(error) = system_menu(owner, managed) {
-            eprintln!("Dock menu failed: {error}");
-        }
-    });
-    let weak = window.as_weak();
-    window.on_app_menu(move |key| {
+    let open = Rc::new(move |key: Option<SharedString>| {
         let Some(window) = weak.upgrade() else { return };
         let Some(owner) = hwnd_from_handle(&window.window().window_handle()) else {
             return;
         };
         dismiss();
-        let lookup = || {
-            read_items(None)
+        let mut windows = Vec::new();
+        let actions = if let Some(key) = &key {
+            let Some(item) = read_items(None)
                 .into_iter()
                 .find(|i| item_key(&i.app) == key.as_str())
+            else {
+                return;
+            };
+            windows = targets(&item.app);
+            [
+                "Run app again",
+                if windows.len() > 1 {
+                    "Close   ›"
+                } else {
+                    "Close"
+                },
+                if item.pinned {
+                    "Unpin from dock"
+                } else {
+                    "Pin to dock"
+                },
+            ]
+        } else {
+            ["Task Manager", "Settings", "Quit Ethra"]
         };
-        let Some(item) = lookup() else { return };
-        let windows = targets(&item.app);
-        match choose(owner, item.pinned, &windows) {
-            Ok(0) => {}
-            Ok(1) => launch(&item.app, managed),
-            Ok(2) => window.invoke_toggle_pin(key),
-            Ok(id) => {
-                if let Some((hwnd, _)) = windows.get(id - 3) {
-                    // The user can close a window while the native menu is open.
-                    if lookup().is_some_and(|i| targets(&i.app).iter().any(|(h, _)| h == hwnd)) {
-                        ethra_win32::alttab::close_window(*hwnd);
+        let mut labels = Vec::new();
+        if windows.len() > 1 {
+            labels.push(SharedString::from("‹  Back"));
+            labels.extend(
+                windows
+                    .iter()
+                    .enumerate()
+                    .map(|(i, (_, title))| SharedString::from(format!("{}  {}", i + 1, title))),
+            );
+        }
+        popup.set_application(key.is_some());
+        popup.set_actions(
+            Rc::new(slint::VecModel::from(
+                actions.map(SharedString::from).to_vec(),
+            ))
+            .into(),
+        );
+        popup.set_targets(Rc::new(slint::VecModel::from(labels)).into());
+        let weak_menu = popup.as_weak();
+        let weak_dock = window.as_weak();
+        let stop = watcher.clone();
+        popup.on_choose(move |id| {
+            stop.stop();
+            if let Some(menu) = weak_menu.upgrade() {
+                let _ = menu.hide();
+            }
+            if id == 0 {
+                return;
+            }
+            let Some(window) = weak_dock.upgrade() else {
+                return;
+            };
+            let Some(key) = &key else {
+                system_action(owner, managed, id);
+                return;
+            };
+            let Some(item) = read_items(None)
+                .into_iter()
+                .find(|i| item_key(&i.app) == key.as_str())
+            else {
+                return;
+            };
+            match id {
+                1 => launch(&item.app, managed),
+                2 => window.invoke_toggle_pin(key.clone()),
+                _ => {
+                    if let Some((hwnd, _)) = windows.get((id - 3) as usize) {
+                        if targets(&item.app).iter().any(|(h, _)| h == hwnd) {
+                            ethra_win32::alttab::close_window(*hwnd);
+                        }
                     }
                 }
             }
-            Err(e) => eprintln!("Dock menu failed: {e}"),
-        }
+        });
+        show(&window, &popup, &watcher);
     });
+    let system = open.clone();
+    window.on_dock_menu(move || system(None));
+    window.on_app_menu(move |key| open(Some(key)));
 }
