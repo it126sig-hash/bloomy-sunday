@@ -317,6 +317,10 @@ struct TrayExposure<'a> {
     parked_overflow: Option<RECT>,
 }
 
+fn user_opened_overflow(owned: Option<HWND>, current: HWND, visible: bool) -> bool {
+    visible && owned != Some(current)
+}
+
 impl<'a> TrayExposure<'a> {
     unsafe fn new(host: &'a dyn TrayHost) -> Result<Self, String> {
         let mut guard = Self::reserve(host)?;
@@ -430,7 +434,9 @@ impl<'a> TrayExposure<'a> {
             })
         };
         if let Ok(hwnd) = find_overflow() {
-            if IsWindowVisible(hwnd).as_bool() {
+            // A failed first attempt may have shown an empty flyout. Retry
+            // its UIA icon check after exposing the taskbar.
+            if user_opened_overflow(self.overflow, hwnd, IsWindowVisible(hwnd).as_bool()) {
                 // Do not toggle or later hide a flyout opened by the user.
                 return Ok(());
             }
@@ -1111,6 +1117,16 @@ pub fn interact(key: &str, context_menu: bool, host: &dyn TrayHost) -> Result<()
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn retry_revalidates_own_visible_overflow_but_preserves_user_flyouts() {
+        let ours = HWND(1usize as _);
+        let other = HWND(2usize as _);
+        assert!(!user_opened_overflow(None, ours, false));
+        assert!(!user_opened_overflow(Some(ours), ours, true));
+        assert!(user_opened_overflow(None, other, true));
+        assert!(user_opened_overflow(Some(ours), other, true));
+    }
+
     #[test]
     fn native_tray_is_clamped_to_the_selected_work_area() {
         let area = RECT {
