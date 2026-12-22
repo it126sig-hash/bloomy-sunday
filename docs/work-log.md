@@ -10,6 +10,7 @@
 
 | Urutan | Tanggal | Modul / Area | Mode / Tier | Judul Pekerjaan | Status | Work Doc / Referensi | Commit |
 |---|---|---|---|---|---|---|---|
+| `#046` | 2026-12-22 | Dock dan overlay | BUGFIX + FEATURE + UI_POLISH / FULL | Avatar Chrome, menu dan tray | COMPLETED, 231 tes | [Laporan](./2026-12-22-046-dock-overlay.md) | `3265e00` sampai `76739d0` |
 | `#045` | `2026-12-21` | Ethra installer | `FEATURE` / `LITE` | Satu perintah build installer dengan signing notifikasi | Skrip root memilih sertifikat sesuai manifest, membangun kedua executable dan menjalankan NSIS. | [release checklist](../RELEASE_CHECKLIST.md) | - |
 | `#044` | `2026-12-21` | Notch Slint | UI_POLISH / LITE | Ikon, teks berjalan dan batas merah baterai | COMPLETED — QA PASS | [modul](./modules/notch/MODULE.md) | LITE |
 | `#043` | `2026-12-21` | Dock Slint dan notch | FEATURE + BUGFIX + UI_POLISH / FULL | Menu, ikon Chrome, urutan aplikasi, panel dan Win+D | COMPLETED — QA PASS, 227 tes | [laporan](./2026-12-21-043-dock.md) | `1f4338d` hingga `3514883` |
@@ -63,6 +64,13 @@
 ---
 
 ## Rincian Pekerjaan yang Sudah Dikerjakan
+
+### #046 - 2026-12-22 Dock dan overlay
+
+- Satu avatar Chrome di dock dan Alt+Tab, ikon terpisah untuk PWA, menu bertema Ethra, nama aplikasi fokus dan animasi tekan serta peluncuran.
+- Klik kanan tray mencari elemen langsung. Klik pin mencoba aksi bawaan aplikasi tersembunyi berdasarkan path lengkap dan satu ID tray. Close diuji untuk nol, satu dan beberapa jendela.
+- QA otomatis lulus. Interaksi desktop belum diuji langsung.
+
 
 ### #043 — 2026-12-21 · Dock dan Win+D
 

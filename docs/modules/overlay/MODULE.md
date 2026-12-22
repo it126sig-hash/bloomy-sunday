@@ -26,7 +26,13 @@ Overlay legacy memakai webview Tauri `overlay` (`src/Overlay.tsx`); hybrid Slint
 - Uji manual user 2026-12-17 PASS untuk physical edge trigger, pencarian, menu klik kanan, dan kelancaran animasi dev hybrid dengan WGPU. Transparansi tidak dilaporkan bermasalah. Posisi kiri/kanan lintas monitor/DPI, detail kontur, dan exact DWM cadence masih membutuhkan verifikasi tersendiri.
 - User mengonfirmasi PASS pada 2026-12-17 untuk kelompok smoke #003: visual/interaksi Overlay, Quit/Restart dan pemulihan taskbar/AppBar, serta tray dan domain native (Dock Extras, audio, brightness, thumbnail, Wi-Fi/Bluetooth, Shelf/OLE/WebView2/live HWND). Ini adalah konfirmasi manual user; exact DWM present-rate belum diukur dan tetap terpisah sebagai polish #004.
 
+## Ikon Alt+Tab sejak #046
+
+`bridge/alttab/loader.rs` memakai identitas profil dari `dock_windows.rs` dan ikon dari `icon.rs`. Chrome memakai ikon executable polos dan satu avatar dengan warna cadangan stabil. Ikon PWA terpisah berdasarkan identitas aplikasi dan jendela. Tidak ada perubahan IPC, event atau pengaturan.
+
 ## Change log
+
+- [2026-12-22] [BUGFIX] #046 Selaraskan ikon Chrome dan PWA dengan dock (`e4d9c08`).
 
 - [2026-12-19] [BUGFIX] #027 membatasi hit region `in_edge_band()` di `crates/ethra-win32/src/mouse.rs` agar tepat sesuai `AltTabEdgeBar` di `ui/panels/alttab.slint` (`3×84` idle, `6×120` hovered) pada tepi `work` area (`visual_edge`), sehingga Alt+Tab hanya terbuka saat kursor hover di atas trigger bar. QA (`bloom-qa`) PASS.
 

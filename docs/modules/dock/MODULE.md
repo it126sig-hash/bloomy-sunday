@@ -34,7 +34,15 @@ Taskbar takeover memiliki satu mode aman awal. Sebelum konfigurasi didukung, jal
 - Wi-Fi dan Bluetooth memakai baris yang dapat diperluas. `DeviceAction` memeriksa ulang status sebelum mengubah koneksi. Forget memerlukan konfirmasi. Baterai menampilkan status daya dan persentase bila tersedia.
 - `LevelInput` menggabungkan perubahan selama 65 ms dan menahan pembaruan berkala selama 450 ms setelah pengiriman. Periksa dukungan perangkat jika kontrol menampilkan Unavailable. Kalender memakai `dock/quick_panel/holidays.rs` dengan data [2026](https://setneg.go.id/baca/index/inilah_skb_3_menteri_libur_nasional_dan_cuti_bersama_2026) dan [2027](https://setneg.go.id/baca/index/inilah_skb_3_menteri_libur_nasional_dan_cuti_bersama_2027). Tambahkan data tahun berikutnya setelah SKB terbit.
 
+## Perilaku sejak #046
+
+- `dock-menu.slint` dan `dock/menu.rs` menangani menu Ethra dan navigasi keyboard. Close nonaktif tanpa jendela, langsung menutup satu target atau menawarkan pilihan untuk beberapa target. Nama aplikasi fokus berada di tengah dock. Tekanan ikon berlangsung 85 ms dan pantulan peluncuran 4 px.
+- `tray.rs` mencari elemen UI Automation langsung sebelum membuka overflow dan memindahkan menu tanpa mengambil fokus. Saat Explorer pertama kali membuat overflow, panel masih bisa terlihat sejenak.
+- `dock/quick_panel/tray.rs` mencoba memulihkan pin executable non-browser yang cocok dengan satu ID tray. Klik berulang digabung selama permintaan berlangsung. Beberapa aplikasi memerlukan menu asli jika aksi bawaan tidak membuka jendela. Run app again tetap meluncurkan ulang. IPC dan pengaturan tidak berubah.
+
 ## Change Log
+
+- [2026-12-22] [BUGFIX + FEATURE + UI_POLISH] #046 Avatar, menu, animasi, fokus dan tray (`3265e00` sampai `76739d0`).
 
 - [2026-12-21] [FEATURE + BUGFIX + UI_POLISH] [#043](../../2026-12-21-043-dock.md) · Win+D, menu, ikon, panel dan seret ikon. Checkpoint `1f4338d` hingga `3514883`. QA otomatis lulus, uji langsung belum dilakukan.
 

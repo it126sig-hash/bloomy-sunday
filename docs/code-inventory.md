@@ -21,6 +21,11 @@
 | `crates/ethra-win32/src/` | `lib.rs` mengekspor `notch_devices.rs` untuk USB dan Bluetooth. `audio.rs` dan `brightness.rs` menyediakan fungsi baca/tulis dengan hasil aktual. |
 | `ui/` | `windows/notch.slint` menampilkan pratinjau. `panels/notification_panel.slint` membatasi isi kartu dan `panels/control_panel.slint` menangani input slider. |
 
+## Dock dan overlay Slint #046 (2026-12-22)
+
+- `ui/windows/app.slint` mendaftarkan `dock-menu.slint`. Menu memakai `crates/ethra-app/src/dock/menu.rs`, sedangkan `dock.slint` dan `dock.rs` menangani fokus dan animasi.
+- `dock/quick_panel.rs` dan `dock/quick_panel/tray.rs` meneruskan pemulihan ke worker. `ethra-win32/src/tray.rs` mengatur menu asli aplikasi. `ethra-win32/src/{icon,dock_windows}.rs` menyediakan ikon Chrome untuk dock dan `ethra-overlay/src/bridge/alttab/loader.rs`.
+
 ## 1. Ringkasan Metrik Codebase
 
 | Kategori | Jumlah | Keterangan |
